@@ -1,5 +1,6 @@
 import { computed, onScopeDispose, ref, watch } from 'vue'
 import { validMaterialVersion } from './materialVersion.js'
+import { scopeIdentity } from './requirementScope.js'
 import { pointAndStartLong } from './hallPointAndStartIntent.js'
 
 // The shared workspace picker uses canonical strings; the edit wire uses int32 numbers.
@@ -33,9 +34,9 @@ export function useHallRequirementEdit({ agentApi, task, identity, enabled, onSa
       return false
     } finally { if (current()) { busy.value = false; controller = null } }
   }
-  const load = () => run(async (id, options, current) => {
+  const load = (includeScopeOptions = false) => run(async (id, options, current) => {
     if (pending.value) return false
-    const value = await agentApi.get(`/tasks/${encodeURIComponent(id)}/requirements/edit`, undefined, options)
+    const value = await agentApi.get(`/tasks/${encodeURIComponent(id)}/requirements/edit`, includeScopeOptions ? { includeScopeOptions: true } : undefined, options)
     if (!current()) return false
     if (!enabled() || !validView(value, id) || (pointAndStartLong(task()?.taskVersion, true) && BigInt(value.taskVersion) < BigInt(task().taskVersion))) throw new Error('事项需求已变化，请重新读取。')
     snapshot.value = value
@@ -49,6 +50,10 @@ export function useHallRequirementEdit({ agentApi, task, identity, enabled, onSa
     if (![0n, 1n].includes(delta) || BigInt(value.requirementRevision) !== BigInt(command.expectedRequirementRevision) + delta ||
       value.title !== command.title || value.description !== command.description ||
       attachmentsKey(value.attachments) !== attachmentsKey(command.attachments)) return false
+    if (command.scopeConfirmation) {
+      try { if (scopeIdentity(value.confirmedScope) !== scopeIdentity(command.scopeConfirmation)) return false }
+      catch { return false }
+    }
     snapshot.value = value; pending.value = null; error.value = ''; onSaved(delta === 0n ? { ...value, changed: false } : value)
     return true
   }
@@ -59,6 +64,7 @@ export function useHallRequirementEdit({ agentApi, task, identity, enabled, onSa
         title: values.title.trim(), description: values.description.trim(), attachments: editAttachments(values.attachments) }
       if (!body.title) throw new Error('请填写事项标题。')
       if (!body.description && !body.attachments.length) throw new Error('请填写需求描述或选择资料。')
+      if (values.scopeConfirmation !== undefined) body.scopeConfirmation = JSON.parse(scopeIdentity(values.scopeConfirmation))
       pending.value = { key: crypto.randomUUID(), body }
     }
     const intent = pending.value

@@ -10,6 +10,11 @@
         <textarea v-else ref="field" v-model="description" rows="7" maxlength="20000" :disabled="blocked" />
       </label>
       <p v-else>所选资料修改尚待保存，请核对原保存结果。</p>
+      <details v-if="lastField === 'description'" :open="scopeExpanded" class="requirement-scope-details">
+        <summary>交付范围（用于费用预估）</summary>
+        <HallRequirementScopeFields v-model="scopeModel" :options="snapshot?.scopeOptions" :attachments="materials" :disabled="blocked" />
+      </details>
+      <p v-if="snapshot?.confirmedScope" class="requirement-edit-hint">此事项已有确认范围。正文或资料变化时，未重新确认的范围将失效。</p>
       <p class="requirement-edit-hint">内容变化后重新推荐承办，不会自动开始办理。</p>
       <p v-if="error" class="requirement-edit-error" role="alert">{{ error }}</p>
       <footer>
@@ -25,10 +30,14 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { agentApi } from '@/composables/useHttp'
 import { requirementPickerMaterials, useHallRequirementEdit } from '@/composables/juyiting/useHallRequirementEdit.js'
 import HallMaterialPicker from './HallMaterialPicker.vue'
+import HallRequirementScopeFields from './HallRequirementScopeFields.vue'
+import { scopeDraft, buildScopeConfirmation } from '@/composables/juyiting/requirementScope.js'
 const props = defineProps({ task: { type: Object, required: true }, enabled: Boolean, identityScope: { type: String, default: '' }, identityEpoch: { type: [Number, String], default: 0 } })
 const emit = defineEmits(['saved', 'busy'])
 const picker = ref(null), dialog = ref(null), field = ref(null), dialogOpen = ref(false), lastField = ref('title')
 const title = ref(''), description = ref(''), materials = ref([])
+const scopeModel = ref(scopeDraft()), scopeExpanded = ref(false)
+watch([title, description, materials], () => { scopeModel.value.confirmed = false }, { flush: 'sync' })
 let returnFocus = () => null
 const { snapshot, busy, error, pending, blocked, load, save, check } = useHallRequirementEdit({
   agentApi, task: () => props.task, identity: () => `${props.identityScope}\u0000${props.identityEpoch}`,
@@ -44,16 +53,21 @@ const open = async (name, resolveTrigger) => {
   if (!props.enabled || busy.value) return
   const trigger = document.activeElement
   returnFocus = typeof resolveTrigger === 'function' ? resolveTrigger : () => trigger
-  lastField.value = name
+  lastField.value = name === 'scope' ? 'description' : name
+  scopeExpanded.value = name === 'scope'
   if (pending.value) { await showDialog(); return }
-  if (!await load()) return
+  if (!await load(lastField.value === 'description')) return
   title.value = snapshot.value.title; description.value = snapshot.value.description || ''
   materials.value = requirementPickerMaterials(snapshot.value.attachments)
+  scopeModel.value = scopeDraft(snapshot.value.confirmedScope)
   if (name === 'files') { await nextTick(); picker.value?.open(returnFocus()) } else await showDialog()
 }
 const close = () => { if (busy.value) return; dialog.value?.close(); dialogOpen.value = false; const target = returnFocus(); if (target?.isConnected) target.focus() }
 const saveText = async () => {
-  if (await save({ title: title.value, description: description.value, attachments: materials.value })) close()
+  try {
+    const scopeConfirmation = pending.value ? undefined : buildScopeConfirmation(scopeModel.value, snapshot.value?.scopeOptions, materials.value)
+    if (await save({ title: title.value, description: description.value, attachments: materials.value, scopeConfirmation })) close()
+  } catch (cause) { error.value = cause.message || '请核对交付范围。' }
 }
 const checkSave = async () => { if (await check()) close() }
 const saveMaterials = async selected => {
@@ -108,6 +122,8 @@ defineExpose({ open })
   font: inherit;
 }
 .requirement-edit-dialog textarea { resize: vertical; }
+.requirement-scope-details { margin-top: 16px; border-top: 1px solid var(--hall-border, #e3e5dc); padding-top: 12px; }
+.requirement-scope-details summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--hall-brand, #923f30); }
 .requirement-edit-dialog .requirement-edit-hint { margin: 8px 0; color: var(--hall-text-muted, #68716b); font-size: 12px; line-height: 1.7; }
 .requirement-edit-dialog footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--hall-border, #e3e5dc); }
 .requirement-edit-dialog button { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 44px; padding: 6px 8px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--hall-text-muted, #68716b); box-shadow: none; font: inherit; font-size: 13px; line-height: 1.5; cursor: pointer; }

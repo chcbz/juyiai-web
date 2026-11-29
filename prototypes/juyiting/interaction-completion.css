@@ -831,3 +831,7 @@ body[data-current-page=workspace] .treasure-intro p { margin:6px 0 0; color:#596
  .home-overview .bounty-panel .task-status-tabs{padding-block:4px 6px!important}
 }
 @media(max-width:520px){.home-overview .panel-overlay.theme-workbench .bounty-panel[data-ui-sync] .task-query-toolbar{grid-template-columns:minmax(0,1fr) auto 44px!important}.home-overview .bounty-panel .task-search{grid-column:1/-1}}
+
+.matter-scope-fields{border-top:1px solid var(--hall-border,#e3e5dc);padding-top:12px;margin-top:12px}.matter-scope-fields label{display:grid;gap:6px;margin:12px 0}.matter-scope-fields :is(input,select,textarea){max-width:100%;min-width:0;box-sizing:border-box;font:inherit;padding:8px}.matter-scope-fields input[type=checkbox]{width:auto;justify-self:start}
+
+.matter-edit-button.matter-scope-trigger{width:auto;min-height:44px;padding:8px 0}

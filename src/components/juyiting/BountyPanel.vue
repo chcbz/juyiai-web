@@ -168,6 +168,7 @@
                     <div><dt>资料 / 成果</dt><dd>{{ matterResourceSummary?.taskId === String(detailTask.id) ? (['completed', 'archived'].includes(detailTask.status) ? `${matterResourceSummary.materials} 份资料 · 成果见验收记录` : `${matterResourceSummary.materials} 份资料 · ${matterResultCount ?? matterResourceSummary.outputs} 份${matterResultCount == null ? '成果引用' : '成果'}`) : '见下方资料与成果' }}</dd></div>
                   </dl>
                   <p v-if="hasTaskAction(detailTask, 'ASSIGN') && matterAgent?.recommendationReason" class="matter-selected-reason">{{ matterAgent.recommendationReason }}</p>
+                  <button v-if="canEditRequirement" type="button" class="matter-edit-button matter-scope-trigger" :disabled="requirementEditBusy" @click="requirementEditor?.open('scope')">确认交付范围</button>
                   <HallInitialAction v-if="budgetTarget" :key="JSON.stringify([identityScope, authorizationGeneration, detailTask.id, detailTask.taskVersion, budgetTarget])"
                     :task-id="detailTask.id" :task-version="detailTask.taskVersion" :agent-id="budgetTarget" />
                   <p v-if="hasTaskAction(detailTask, 'ASSIGN') && matterAgent && !isFundedTask(detailTask)" class="matter-quote" role="status">{{ budgetStatusText || taskQuoteText(selectedQuote) }}<template v-if="isAvailableTaskQuote(selectedQuote)"> · 确认承办时预占，验收后扣除</template> <button v-if="budgetAction" type="button" @click="emit('request-budgets', detailTask, budgetIds, budgetAction.mode)">{{ budgetAction.label }}</button></p>
@@ -1879,5 +1880,6 @@ button:disabled {
 .matter-edit-button,
 .matter-edit-button:hover:not(:disabled) { background: transparent; border: 1px solid transparent; box-shadow: none; color: var(--hall-text-muted, #68716b); cursor: pointer; }
 .matter-edit-button:focus-visible { outline: 2px solid var(--hall-brand, #923f30); outline-offset: 2px; }
+.matter-edit-button.matter-scope-trigger { width: auto; min-height: 44px; padding: 8px 0; }
 .matter-edit-button:disabled { opacity: .55; cursor: default; }
 </style>

@@ -763,7 +763,7 @@ function openMatterRequirementEditor(field){
  if(field==='files'){openMaterials('task-requirement',state.task.files||[]);return;}
  if(!['title','description'].includes(field))return;
  const task=state.task,label=field==='title'?'事项标题':'需求描述';
- const d=dialog('修改'+label,`<label class="matter-edit-field">${label}${field==='title'?`<input data-requirement-value value="${esc(task[field]||'')}" required>`:`<textarea data-requirement-value rows="7">${esc(task[field]||'')}</textarea>`}</label><p class="mmd-muted">保存后仍为待承办，不会自动开始办理。</p><p data-edit-error role="alert" hidden></p>`,button('取消','close-dialog')+button('保存','complete-save-requirement','class="mmd-primary"'));
+ const d=dialog('修改'+label,`<label class="matter-edit-field">${label}${field==='title'?`<input data-requirement-value value="${esc(task[field]||'')}" required>`:`<textarea data-requirement-value rows="7">${esc(task[field]||'')}</textarea>`}</label>${field==='description'?`<details class="matter-scope-fields"><summary>交付范围（用于费用预估）</summary><p>离线交互示例；正式页面只列出已发布的交付能力，不从需求自动填值。</p><label>交付能力<select data-scope-capability><option value="">请选择</option value="summary">文字摘要（示例规格 1）</option></select></label><label>交付字数<input data-scope-quantity inputmode="numeric" placeholder="例如：800"></label><label>验收要求<textarea data-scope-acceptance placeholder="请填写可检查的交付要求"></textarea></label><label><input type="checkbox" data-scope-consent>我已核对交付内容、数量和资料，按此范围预估费用</label></details>`:''}<p class="mmd-muted">保存后仍为待承办，不会自动开始办理。</p><p data-edit-error role="alert" hidden></p>`,button('取消','close-dialog')+button('保存','complete-save-requirement','class="mmd-primary"'));
  d.requirementEdit={task,field,original:task[field]};
  $('[data-requirement-value]',d).focus();
 }
@@ -774,8 +774,14 @@ function saveMatterRequirementEditor(t){
  if(edit.task[edit.field]!==edit.original)return fail('需求已变化，请关闭后重新编辑。');
  const input=$('[data-requirement-value]',d),value=input.value.trim();
  if(!value&&(edit.field==='title'||!(edit.task.files||[]).length)){fail(edit.field==='title'?'请填写事项标题。':'请填写需求描述或选择资料。');input.focus();return;}
+ const consent=$('[data-scope-consent]',d),beforeScope=edit.task.confirmedScope;
+ if(consent?.checked){
+  const capability=$('[data-scope-capability]',d).value,quantity=$('[data-scope-quantity]',d).value,acceptance=$('[data-scope-acceptance]',d).value.trim();
+  if(!capability||!/^[1-9][0-9]*$/.test(quantity)||!acceptance)return fail('请选择交付能力，填写数量和验收要求。');
+  edit.task.confirmedScope={capability,quantity,acceptance,offline:true};
+ }else if(value!==edit.original)edit.task.confirmedScope=null;
  edit.task[edit.field]=value;
- if(!persist()){edit.task[edit.field]=edit.original;return fail('浏览器会话保存失败，请重试；本次修改未保存。');}
+ if(!persist()){edit.task[edit.field]=edit.original;edit.task.confirmedScope=beforeScope;return fail('浏览器会话保存失败，请重试；本次修改未保存。');}
  state.task.assignmentCandidate=null;taskRecommendation();
  d.close();render();feedback('已保存并重新推荐承办（离线示例）。');
 }
@@ -783,7 +789,7 @@ function renderMatterOverview(card,unified){
  const v=matterDetailPresentation(),t=state.task||{};card.classList.add('matter-state-card','mmd');card.dataset.matterState=v.label;
  if(awaitingAssignment()){
   card.dataset.agentRecommendation='';
-  card.innerHTML=`<div class="matter-advice-heading"><span>事项进展</span><strong class="matter-state-badge tone-warning">待承办</strong></div><div class="matter-edit-row"><h3>${esc(t.title||taskTitle())}</h3>${canEditMatterRequirement()?matterEditButton('title','修改事项标题'):''}</div><div class="matter-edit-row matter-description-row"><p class="matter-request">${esc(t.description||taskTitle())}</p>${canEditMatterRequirement()?matterEditButton('description','修改需求描述'):''}</div><dl><div><dt>承办好汉</dt><dd>待确认</dd></div><div><dt>资料 / 结果</dt><dd>${t.files?.length||0} 份资料 · ${state.outputs.length} 份结果</dd></div></dl><p class="matter-state-guidance">事项已保存，尚未安排承办、未开始处理。返回或刷新后可继续确认。</p>${assignmentSection()}<div class="matter-primary-actions">${button('确认承办，进入议事','complete-agent-confirm','class="matter-primary-action mmd-primary"')}</div><p class="draft-hint">离线原型：仅保存到当前浏览器会话，不调用真实 Agent、不扣费。</p>`;
+  card.innerHTML=`<div class="matter-advice-heading"><span>事项进展</span><strong class="matter-state-badge tone-warning">待承办</strong></div><div class="matter-edit-row"><h3>${esc(t.title||taskTitle())}</h3>${canEditMatterRequirement()?matterEditButton('title','修改事项标题'):''}</div><div class="matter-edit-row matter-description-row"><p class="matter-request">${esc(t.description||taskTitle())}</p>${canEditMatterRequirement()?matterEditButton('description','修改需求描述'):''}</div><dl><div><dt>承办好汉</dt><dd>待确认</dd></div><div><dt>资料 / 结果</dt><dd>${t.files?.length||0} 份资料 · ${state.outputs.length} 份结果</dd></div></dl><p class="matter-state-guidance">事项已保存，尚未安排承办、未开始处理。返回或刷新后可继续确认。</p>${button('确认交付范围','complete-edit-requirement','data-field="description" class="matter-edit-button matter-scope-trigger"')}${assignmentSection()}<div class="matter-primary-actions">${button('确认承办，进入议事','complete-agent-confirm','class="matter-primary-action mmd-primary"')}</div><p class="draft-hint">离线原型：仅保存到当前浏览器会话，不调用真实 Agent、不扣费。</p>`;
   return;
  }
  delete card.dataset.agentRecommendation;

@@ -1,3 +1,4 @@
+import { scopeDraft, buildScopeConfirmation } from '../src/composables/juyiting/requirementScope.js'
 import { expect } from 'chai'
 import { readFileSync } from 'node:fs'
 import { parse, compileScript, compileStyle } from '@vue/compiler-sfc'
@@ -13,8 +14,10 @@ function editor (Picker = { render: () => null }) {
     .replace(/^import.*from ['"]@\/composables\/useHttp['"];?$/gm, 'var agentApi = {}')
     .replace(/^import.*from ['"][^'"]*useHallRequirementEdit.js['"];?$/gm, 'var useHallRequirementEdit = () => state; var requirementPickerMaterials = value => value')
     .replace(/^import HallMaterialPicker.*$/gm, "var HallMaterialPicker = Picker")
+    .replace(/^import HallRequirementScopeFields.*$/gm, 'var HallRequirementScopeFields = { render: () => null }')
+    .replace(/^import .*requirementScope.js.*$/gm, '')
     .replace('export default', 'return')
-  return { component: new Function('Vue', 'state', 'Picker', code)(Vue, state, Picker), state }
+  return { component: new Function('Vue', 'state', 'Picker', 'scopeDraft', 'buildScopeConfirmation', code)(Vue, state, Picker, scopeDraft, buildScopeConfirmation), state }
 }
 
 describe('pending matter editor prototype styling', () => {
