@@ -12,7 +12,12 @@
       <p v-else>所选资料修改尚待保存，请核对原保存结果。</p>
       <details v-if="lastField === 'description'" :open="scopeExpanded" class="requirement-scope-details">
         <summary>交付范围（用于费用预估）</summary>
-        <HallRequirementScopeFields v-model="scopeModel" :options="snapshot?.scopeOptions" :attachments="materials" :disabled="blocked" />
+        <HallRequirementScopeFields
+          v-model="scopeModel"
+          :options="snapshot?.scopeOptions"
+          :attachments="materials"
+          :disabled="blocked"
+        />
       </details>
       <p v-if="snapshot?.confirmedScope" class="requirement-edit-hint">此事项已有确认范围。正文或资料变化时，未重新确认的范围将失效。</p>
       <p class="requirement-edit-hint">内容变化后重新推荐承办，不会自动开始办理。</p>

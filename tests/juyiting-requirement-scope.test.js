@@ -62,6 +62,37 @@ describe('published delivery scope form and actual edit consumer', () => {
     expect(model.items[1].values).to.deep.equal({}); expect(model.items[1].dependsOn).to.deep.equal([])
     expect(model.items[1].inputRefs).to.deep.equal([])
   })
+  it('removes dependencies when their earlier item is removed and clears explicit consent', async () => {
+    let model = draft()
+    model.items.push({ ...fresh(model.items[0]), itemId: 'second', dependsOn: [model.items[0].itemId] })
+    wrapper = mount(ScopeFields, { props: { modelValue: model, options: initial().scopeOptions, attachments: initial().attachments,
+      'onUpdate:modelValue': value => { model = value; wrapper.setProps({ modelValue: value }) } } })
+    await wrapper.findAll('button').find(b => b.text() === '移除此项').trigger('click')
+    expect(model.items).to.have.length(1)
+    expect(model.items[0].itemId).to.equal('second')
+    expect(model.items[0].dependsOn).to.deep.equal([])
+    expect(model.confirmed).to.equal(false)
+  })
+  it('does not mistake a different confirmed scope for recovery of the pending save', async () => {
+    const saved = [], life = Vue.effectScope()
+    let read = initial()
+    const api = { get: async () => fresh(read), put: async () => { throw new Error('response lost') } }
+    const editor = life.run(() => useHallRequirementEdit({ agentApi: api, task: () => ({ id: '1' }), identity: () => 'owner', enabled: () => true, onSaved: v => saved.push(v) }))
+    try {
+      await editor.load(true)
+      expect(await editor.save({ ...initial(), scopeConfirmation: payload() })).to.equal(false)
+      const original = fresh(editor.pending.value)
+      read = fresh(wire.save.response.data)
+      read.confirmedScope.workItems[0].deliverables.words.value = '900'
+      expect(await editor.check()).to.equal(false)
+      expect(editor.pending.value).to.deep.equal(original)
+      expect(saved).to.have.length(0)
+      read = fresh(wire.save.response.data)
+      expect(await editor.check()).to.equal(true)
+      expect(editor.pending.value).to.equal(null)
+      expect(saved).to.have.length(1)
+    } finally { life.stop() }
+  })
   it('uses no declared capability fallback when discovery is empty, and can still edit ordinary text', () => {
     wrapper = mount(ScopeFields, { props: { modelValue: scopeHelpers.scopeDraft(), options: [] } })
     expect(wrapper.text()).to.include('暂未提供可确认的交付能力')

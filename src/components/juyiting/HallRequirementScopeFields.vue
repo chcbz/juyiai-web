@@ -19,8 +19,18 @@
           <template v-if="definition.type === 'BOOLEAN'"><option value="true">是</option><option value="false">否</option></template>
           <template v-else><option v-for="value in definition.values" :key="value" :value="value">{{ value }}</option></template>
         </select>
-        <textarea v-else-if="definition.type === 'TEXT'" :value="item.values[path] || ''" rows="2" @input="changeValue(index, path, $event.target.value)" />
-        <input v-else :value="item.values[path] || ''" :inputmode="definition.type === 'INTEGER' ? 'numeric' : 'decimal'" @input="changeValue(index, path, $event.target.value)" />
+        <textarea
+          v-else-if="definition.type === 'TEXT'"
+          :value="item.values[path] || ''"
+          rows="2"
+          @input="changeValue(index, path, $event.target.value)"
+        ></textarea>
+        <input
+          v-else
+          :value="item.values[path] || ''"
+          :inputmode="definition.type === 'INTEGER' ? 'numeric' : 'decimal'"
+          @input="changeValue(index, path, $event.target.value)"
+        />
         <small v-if="definition.min != null">允许范围：{{ definition.min }} — {{ definition.max }}</small>
         <small v-if="definition.maxLength != null">最多 {{ definition.maxLength }} 字符</small>
       </label>
@@ -38,8 +48,19 @@
       <button type="button" @click="remove(index)">移除此项</button>
     </fieldset>
     <button type="button" :disabled="disabled || !options?.length" @click="add">添加交付项</button>
-    <label>验收要求<textarea :value="modelValue.acceptanceText" :disabled="disabled" maxlength="20000" rows="3" @input="patch({ acceptanceText: $event.target.value })" /></label>
-    <label class="scope-check"><input type="checkbox" :checked="modelValue.confirmed" :disabled="disabled || !options?.length" @change="emit('update:modelValue', { ...modelValue, confirmed: $event.target.checked })" />我已核对交付内容、数量和资料，按此范围预估费用</label>
+    <label>验收要求<textarea
+      :value="modelValue.acceptanceText"
+      :disabled="disabled"
+      maxlength="20000"
+      rows="3"
+      @input="patch({ acceptanceText: $event.target.value })"
+    ></textarea></label>
+    <label class="scope-check"><input
+      type="checkbox"
+      :checked="modelValue.confirmed"
+      :disabled="disabled || !options?.length"
+      @change="emit('update:modelValue', { ...modelValue, confirmed: $event.target.checked })"
+    />我已核对交付内容、数量和资料，按此范围预估费用</label>
     <p class="scope-hint">未勾选时仅保存普通需求。正文或资料发生变化后，原确认范围失效；保存不会自动承办。</p>
   </section>
 </template>
