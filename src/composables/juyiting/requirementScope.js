@@ -53,7 +53,8 @@ export function buildScopeConfirmation (draft, options, attachments) {
       parameters: Object.create(null), deliverables: Object.create(null), inputRefs: [...item.inputRefs], dependsOn: [...item.dependsOn] }
     for (const [path, field] of Object.entries(option.fields)) {
       const value = item.values[path]
-      if (value === undefined || value === '') {
+      // A declared TEXT field may intentionally contain an empty string; absent is different.
+      if (value === undefined || (value === '' && field.type !== 'TEXT')) {
         if (field.required) throw new Error(`请填写${path.split('.').slice(1).join('.')}。`)
         continue
       }

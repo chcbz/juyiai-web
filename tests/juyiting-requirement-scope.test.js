@@ -109,6 +109,26 @@ describe('published delivery scope form and actual edit consumer', () => {
     const forward = draft(); forward.items[0].dependsOn = ['unknown']
     expect(() => scopeHelpers.buildScopeConfirmation(forward, initial().scopeOptions, initial().attachments)).to.throw('先前')
   })
+  it('preserves all declared scalar kinds and distinguishes empty text from an absent required field', () => {
+    const options = initial().scopeOptions
+    Object.assign(options[0].fields, {
+      'parameters.note': { type: 'TEXT', unit: 'unit/text', required: true, maxLength: 10 },
+      'parameters.ratio': { type: 'DECIMAL', unit: 'unit/ratio', required: true, min: '0', max: '2' },
+      'parameters.flag': { type: 'BOOLEAN', unit: 'unit/boolean', required: true },
+      'parameters.mode': { type: 'ENUM', unit: 'unit/mode', required: true, values: ['review'] }
+    })
+    const model = draft()
+    Object.assign(model.items[0].values, { 'parameters.ratio': '1.200', 'parameters.flag': 'false', 'parameters.mode': 'review' })
+    expect(() => scopeHelpers.buildScopeConfirmation(model, options, initial().attachments)).to.throw('请填写note')
+    model.items[0].values['parameters.note'] = ''
+    const parameters = scopeHelpers.buildScopeConfirmation(model, options, initial().attachments).workItems[0].parameters
+    expect(parameters.note).to.deep.equal({ type: 'TEXT', unit: 'unit/text', value: '' })
+    expect(parameters.ratio.value).to.equal('1.2')
+    expect(parameters.flag.value).to.equal('false')
+    expect(parameters.mode.value).to.equal('review')
+    model.items[0].values['parameters.mode'] = 'undeclared'
+    expect(() => scopeHelpers.buildScopeConfirmation(model, options, initial().attachments)).to.throw('有效取值')
+  })
   it('canonicalizes declared scalars without floating-point rounding and replays scope only after matching result', async () => {
     expect(scopeHelpers.scopeScalar('DECIMAL', 'unit/m', '12345678901234567890.1200').value).to.equal('12345678901234567890.12')
     expect(scopeHelpers.scopeScalar('INTEGER', 'unit/items', '9007199254740993').value).to.equal('9007199254740993')
