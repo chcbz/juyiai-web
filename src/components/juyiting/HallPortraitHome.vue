@@ -22,6 +22,7 @@
       </div>
     </header>
 
+    <RouterLink v-if="homeMode === 'overview'" to="/tools/white-square">快捷工具：改图尺寸 · 投稿字数</RouterLink>
     <p v-if="!unifiedShell" class="portrait-home-mode-hint" role="status">{{ homeMode === 'map' ? '厅中实景 · 可切办事概览' : '办事概览 · 地图与当前选择仍保留' }}</p>
 
     <section v-if="!$slots.overview" class="portrait-overview" aria-label="状态概览">

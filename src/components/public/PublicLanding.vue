@@ -14,6 +14,7 @@
           <div class="hero-actions">
             <RouterLink class="primary-action" :to="demoTarget">免登录看示例 →</RouterLink>
             <RouterLink class="secondary-action" :to="hallTarget">进入工作台</RouterLink>
+            <RouterLink class="secondary-action" :to="publicEntryTarget('/tools/white-square', route.query)">图片和文稿小工具</RouterLink>
           </div>
           <p class="entry-note">第一次来？先看协作示例，无需登录。要处理自己的任务，请进入工作台并登录。</p>
         </div>

@@ -1,3 +1,4 @@
+import { skillToolRoutes } from './skillToolRoutes.js'
 import PublicLanding from '@/components/public/PublicLanding.vue'
 import GuestDemo from '@/components/public/GuestDemo.vue'
 import OAuthCallback from '@/components/OAuthCallback.vue'
@@ -28,6 +29,7 @@ const capabilityRouteGuard = async requiredCapability => {
 }
 
 export default [
+  ...skillToolRoutes,
   {
     path: '/oauth2/callback',
     name: 'OAuthCallback',

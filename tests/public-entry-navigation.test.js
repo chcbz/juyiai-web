@@ -23,7 +23,7 @@ describe('public entry navigation and intent', () => {
   it('preserves portrait across home, demo, back, workbench and an auth return URL', async () => {
     const router = createRouter({
       history: createMemoryHistory(),
-      routes: ['/', '/demo', '/juyiting'].map(path => ({ path, component: { render: () => null } }))
+      routes: ['/', '/demo', '/juyiting', '/tools/white-square'].map(path => ({ path, component: { render: () => null } }))
     })
     await router.push('/?nativeOrientation=portrait&entry=direct&token=must-not-forward')
     for (const path of ['/demo', '/', '/demo', '/juyiting']) {
@@ -151,7 +151,7 @@ describe('public entry rendered interactions', () => {
 
   const routerAt = async path => {
     const router = createRouter({ history: createMemoryHistory(),
-      routes: ['/', '/demo', '/juyiting'].map(path => ({ path, component: { render: () => null } })) })
+      routes: ['/', '/demo', '/juyiting', '/tools/white-square'].map(path => ({ path, component: { render: () => null } })) })
     await router.push(path)
     return router
   }

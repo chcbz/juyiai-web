@@ -97,3 +97,9 @@ H5 `index.html` 在应用前同步加载 `public/mini-program-viewport.v2.js`。
 脚本文件名按不可变资源版本化；逻辑变更须换文件名并更新两个入口，避免现有 service worker 的静态资源 cache-first 返回旧策略。原型预览服务器仅映射该固定公共脚本路径，与产品共用实现，不复制策略。
 
 诊断：`node ./node_modules/mocha/bin/mocha.js --no-config --reporter spec --exit tests/mini-program-viewport.test.js`。浏览器/JSDOM只能证明环境分流和实际入口接线，不能证明微信原生按钮已消失。发布时须同时包含新 HTML 和此公共脚本（仅 H5 变化，不需要改原生包）；重新进入小程序后在问题安卓手机验收：四个底部导航无遮挡、输入键盘开合、横竖屏、下载/微信选材返回；对照普通浏览器仍可缩放。用户负责部署，本次排查不授权发布/重启。声明式 viewport 限制是否被具体平台内核遵循仍以真机为准，不全局阻止触摸事件来强制压制系统无障碍能力。
+
+## 图片与文稿快捷入口（2026-12-02，源码）
+
+同一原生入口 `pages/index/index?entry=white-square`、`?entry=image-resize`、`?entry=text-check` 分别打开免登录的加白边、改尺寸、投稿字数核对页面。普通启动不变，在产品介绍或聚义掌上办事概览可进入工具。微信分享卡片只携带公开工具标识，不携带原图、文稿或查询参数。仅发布 Web 不会更新已审核的小程序原生映射；先保证 Web 路由可用，再验证对应小程序体验版。
+
+功能来源是 `image-edit` 2.0.0 的离线 `image-process`（静态图片等比适配）与 `document-workbench` 1.0.5 的 `checked-text`（单行标题、正文汉字范围、UTF-8 输出）。页面在设备本地实现这些确定性操作，不是已调起 Agent、模型或已执行后台收费技能的回执；不做语义改图或 AI 写稿。原图、文稿均不会随入口或分享卡片传递。
