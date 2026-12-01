@@ -259,7 +259,7 @@ document.addEventListener('input',e=>{const t=e.target;if(t.matches('.overview-q
 document.addEventListener('change',e=>{const t=e.target;if(t.name==='picker-scope'&&picker){picker.scope=t.value;return;}if(t.matches('[data-local-files]')){addLocalFiles(t.files);return;}if(t.dataset.pick){picker.ids=t.checked?[...new Set([...picker.ids,t.dataset.pick])]:picker.ids.filter(id=>id!==t.dataset.pick);$('[data-action=confirm-materials]').textContent='确定（'+picker.ids.length+'）';}});
 document.addEventListener('click',e=>{
  const t=e.target.closest('[data-action],button,a,[data-prototype-page]');if(!t||t.disabled||t.matches('a[download]'))return;
- if(t.type==='submit'&&t.closest('form'))return;e.preventDefault();const action=t.dataset.action,id=t.dataset.id;
+ if(t.type==='submit'&&t.form)return;e.preventDefault();const action=t.dataset.action,id=t.dataset.id;
  if(action==='delivery-choice-more'){conversation().deliveryChoiceCount=51;renderChat();persist();return;}
  if(action==='composer-more'){dialog('更多',`<div class="mmd-more-menu">${button('添加资料','composer-materials')}${button('语音输入','voice-record')}${button('语音设置','voice-settings')}</div>`);return;}
  if(action==='composer-materials'){t.closest('dialog').close();openMaterials('chat');return;}
