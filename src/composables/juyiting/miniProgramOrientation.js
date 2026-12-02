@@ -1,8 +1,9 @@
+import miniConfig from '../../../miniprogram/juyiting/utils/app-config.json'
 import { ensureMiniProgramBridge } from '../../utils/miniProgramBridge.js'
 export const MINI_PROGRAM_ORIENTATION_ROUTES = Object.freeze({
-  landscape: '/pages/landscape/index?entry=portrait',
-  landscapeFallback: '/pages/landscape/index?entry=replace',
-  portraitFallback: '/pages/index/index?entry=fallback'
+  landscape: '/pages/landscape/index',
+  landscapeFallback: '/pages/landscape/index',
+  portraitFallback: `/pages/index/index?url=${encodeURIComponent(miniConfig.entries.landscape.default)}`
 })
 
 export { ensureMiniProgramBridge, nativeOrientationFromLocation, WECHAT_MINI_PROGRAM_SDK_URL } from '../../utils/miniProgramBridge.js'

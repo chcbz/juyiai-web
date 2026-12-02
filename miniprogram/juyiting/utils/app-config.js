@@ -16,7 +16,6 @@ module.exports = {
     ],
     "queryKeys": [
       "nativeOrientation",
-      "entry",
       "template",
       "view",
       "taskId",
@@ -29,12 +28,10 @@ module.exports = {
   },
   "entries": {
     "portrait": {
-      "default": "https://kit.chaoyoufan.cn/quick-tools",
-      "fallback": "https://kit.chaoyoufan.cn/juyiting?entry=fallback"
+      "default": "https://kit.chaoyoufan.cn/quick-tools"
     },
     "landscape": {
-      "default": "https://kit.chaoyoufan.cn/juyiting?entry=direct",
-      "portrait": "https://kit.chaoyoufan.cn/juyiting?entry=portrait"
+      "default": "https://kit.chaoyoufan.cn/juyiting"
     }
   },
   "importUploadUrl": "https://api.chaoyoufan.cn/agent/personal-workspace/files"

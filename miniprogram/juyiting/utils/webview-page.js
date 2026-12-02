@@ -37,9 +37,7 @@ const createWebViewPage = (config, orientation) => ({
       this.setData(url ? { url: withOrientation(url, orientation), message: '' } : { url: '', message: '工具不存在或已下架。' })
       return
     }
-    const entries = config.entries[orientation]
-    const legacyPath = orientation === 'portrait' && toolPath(options.entry)
-    const defaultUrl = legacyPath ? config.webPolicy.origins[0] + legacyPath : Object.prototype.hasOwnProperty.call(entries, options.entry) ? entries[options.entry] : entries.default
+    const defaultUrl = config.entries[orientation].default
     const url = validateWebUrl(options.url == null ? defaultUrl : decodeOption(options.url), config.webPolicy)
     this.setData(url ? { url: withOrientation(url, orientation), message: '' } : { url: '', message: '页面地址无效，请重新打开小程序。' })
   }

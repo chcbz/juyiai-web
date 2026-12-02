@@ -759,7 +759,7 @@ describe('Juyi Hall experience mode', () => {
       expect(mode.isVirtualLandscape.value).to.equal(false)
       expect(mode.experienceMode.value).to.equal('portrait-command')
       expect(await mode.requestLandscape()).to.equal(true)
-      expect(calls[0].url).to.equal('/pages/landscape/index?entry=portrait')
+      expect(calls[0].url).to.equal('/pages/landscape/index')
       expect(mode.isVirtualLandscape.value).to.equal(false)
       wrapper.unmount()
     } finally {

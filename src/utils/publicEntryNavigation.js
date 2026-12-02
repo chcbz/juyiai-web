@@ -4,9 +4,6 @@ export const publicEntryTarget = (path, sourceQuery = {}, extraQuery = {}) => {
   const query = { ...extraQuery }
   if (sourceQuery.nativeOrientation === 'portrait') {
     query.nativeOrientation = 'portrait'
-    if (sourceQuery.entry === 'direct' || sourceQuery.entry === 'fallback') {
-      query.entry = sourceQuery.entry
-    }
   }
   return { path, query }
 }

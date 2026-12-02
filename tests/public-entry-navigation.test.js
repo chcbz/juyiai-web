@@ -47,7 +47,7 @@ describe('public entry navigation and intent', () => {
       nativeOrientation: 'portrait', entry: ['direct'], access_token: 'secret', redirect: 'https://other.test'
     }).query).to.deep.equal({ nativeOrientation: 'portrait' })
     expect(publicEntryTarget('/juyiting', { nativeOrientation: 'portrait', entry: 'fallback' }).query)
-      .to.deep.equal({ nativeOrientation: 'portrait', entry: 'fallback' })
+      .to.deep.equal({ nativeOrientation: 'portrait' })
   })
 
   it('uses explicit product, demo and workbench labels and does not present static steps as live execution', () => {
@@ -94,14 +94,14 @@ const miniProject = process.env.MINIPROGRAM_PROJECT
   })
   it('keeps native landscape and portrait recovery in the workbench, not the introduction', () => {
     const portrait = loadPage('index')
-    portrait.onLoad({ entry: 'fallback' })
+    portrait.onLoad({ url: encodeURIComponent('https://kit.chaoyoufan.cn/juyiting') })
     expect(new URL(portrait.data.url).pathname).to.equal('/juyiting')
     const landscape = loadPage('landscape')
     landscape.onLoad({ entry: 'portrait' })
     const url = new URL(landscape.data.url)
     expect(url.pathname).to.equal('/juyiting')
     expect(url.searchParams.get('nativeOrientation')).to.equal('landscape')
-    expect(url.searchParams.get('entry')).to.equal('portrait')
+    expect(url.searchParams.get('entry')).to.equal(null)
     const app = JSON.parse(readFileSync(join(miniProject, 'app.json'), 'utf8'))
     for (const [name, orientation] of [['index', 'portrait'], ['landscape', 'landscape']]) {
       expect(app.pages).to.include(`pages/${name}/index`)
@@ -161,10 +161,10 @@ describe('public entry rendered interactions', () => {
     const router = await routerAt('/?nativeOrientation=portrait&entry=direct')
     const wrapper = mount(Home, { global: { plugins: [router], stubs: { 'var-icon': true } } })
     try {
-      expect(wrapper.get('.primary-action').attributes('href')).to.equal('/demo?nativeOrientation=portrait&entry=direct')
-      expect(wrapper.get('.secondary-action').attributes('href')).to.equal('/juyiting?nativeOrientation=portrait&entry=direct')
+      expect(wrapper.get('.primary-action').attributes('href')).to.equal('/demo?nativeOrientation=portrait')
+      expect(wrapper.get('.secondary-action').attributes('href')).to.equal('/juyiting?nativeOrientation=portrait')
       expect(wrapper.get('#quick-tools-title').text()).to.equal('快捷工具')
-      expect(wrapper.get('.tools-home li a').attributes('href')).to.equal('/tools/white-square?nativeOrientation=portrait&entry=direct')
+      expect(wrapper.get('.tools-home li a').attributes('href')).to.equal('/tools/white-square?nativeOrientation=portrait')
       expect(wrapper.text()).to.include('非真实执行')
     } finally { wrapper.unmount() }
   })
@@ -255,7 +255,7 @@ describe('public entry rendered interactions', () => {
         expect(scrolls).to.equal(3)
         expect(wrapper.get('.result-card').text()).to.include('非现场生成')
         expect(wrapper.get('.link-action').attributes('href'))
-          .to.equal(`/juyiting?template=${id}&nativeOrientation=portrait&entry=direct`)
+          .to.equal(`/juyiting?template=${id}&nativeOrientation=portrait`)
         await wrapper.findAll('.quiet-action')[0].trigger('click')
         expect(wrapper.get('.execution-stage').exists()).to.equal(true)
         await wrapper.get('button.next-action').trigger('click')
