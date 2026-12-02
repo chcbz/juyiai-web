@@ -69,6 +69,7 @@ const hallTarget = computed(() => publicEntryTarget('/juyiting', route.query))
 
 <style scoped>
 .landing-page {
+  --page-gutter: clamp(24px, 7vw, 112px);
   box-sizing: border-box;
   min-height: 100%;
   min-width: 0;
@@ -79,7 +80,7 @@ const hallTarget = computed(() => publicEntryTarget('/juyiting', route.query))
 
 .landing-hero {
   min-height: 560px;
-  padding: 28px clamp(24px, 7vw, 112px) 56px;
+  padding: 28px 0 56px;
   color: #fffaf0;
   background:
     radial-gradient(circle at 86% 15%, rgba(250, 202, 85, 0.28), transparent 25%),
@@ -88,11 +89,12 @@ const hallTarget = computed(() => publicEntryTarget('/juyiting', route.query))
 }
 
 .landing-nav,
-.hero-copy,
+.hero-layout,
 .use-cases,
 .landing-cta {
-  max-width: 1160px;
-  margin: 0 auto;
+  box-sizing: border-box;
+  width: min(1160px, calc(100% - 2 * var(--page-gutter)));
+  margin-inline: auto;
 }
 
 .landing-nav {
@@ -193,7 +195,7 @@ h1 span {
 }
 
 .use-cases {
-  padding: 88px clamp(24px, 7vw, 112px);
+  padding: 88px 0;
 }
 
 .section-heading {
@@ -253,7 +255,7 @@ h3 {
   align-items: center;
   justify-content: space-between;
   gap: 30px;
-  margin: 0 clamp(16px, 4vw, 56px) 48px;
+  margin-bottom: 48px;
   padding: clamp(28px, 5vw, 54px);
   border-radius: 24px;
   color: #fffaf0;
@@ -287,9 +289,8 @@ h3 {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
   gap: clamp(28px, 5vw, 72px);
-  align-items: center;
-  max-width: 1160px;
-  margin: 64px auto 0;
+  align-items: start;
+  margin-top: 64px;
 }
 .brand small {
   display: block;
@@ -371,12 +372,13 @@ h3 {
   flex-direction: column;
 }
 @media (max-width: 720px) {
+  .landing-page { --page-gutter: 20px; }
   .hero-layout {
     grid-template-columns: minmax(0, 1fr);
     margin-top: 34px;
   }
   .landing-hero {
-    padding: calc(20px + env(safe-area-inset-top, 0px)) 20px 32px;
+    padding: calc(20px + env(safe-area-inset-top, 0px)) 0 32px;
   }
   .tools-home { grid-row:1; }
   .hero-description {
@@ -386,7 +388,7 @@ h3 {
     margin-top: 22px;
   }
   .use-cases {
-    padding: 44px 20px;
+    padding: 44px 0;
   }
   .hero-example {
     padding: 22px;

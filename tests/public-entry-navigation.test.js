@@ -163,7 +163,7 @@ describe('public entry rendered interactions', () => {
     try {
       expect(wrapper.get('.primary-action').attributes('href')).to.equal('/demo?nativeOrientation=portrait')
       expect(wrapper.get('.secondary-action').attributes('href')).to.equal('/juyiting?nativeOrientation=portrait')
-      expect(wrapper.get('#quick-tools-title').text()).to.equal('快捷工具')
+      expect(wrapper.get('#quick-tools-title').text()).to.equal('顺手小工具')
       expect(wrapper.get('.tools-home li a').attributes('href')).to.equal('/tools/white-square?nativeOrientation=portrait')
       expect(wrapper.text()).to.include('非真实执行')
     } finally { wrapper.unmount() }

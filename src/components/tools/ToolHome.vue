@@ -1,6 +1,6 @@
 <template>
   <section class="tools-home" aria-labelledby="quick-tools-title">
-    <h2 id="quick-tools-title">快捷工具</h2>
+    <h2 id="quick-tools-title">顺手小工具</h2>
     <ul aria-label="可用工具">
       <li v-for="[key, label, detail, icon] in entries" :key="key">
         <RouterLink :to="publicEntryTarget(`/tools/${key}`, $route.query)">

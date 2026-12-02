@@ -1,5 +1,5 @@
 <template>
-  <nav aria-label="聚义快捷工具"><RouterLink :to="publicEntryTarget('/quick-tools', $route.query)">工具首页</RouterLink><RouterLink v-for="[key,label] in entries" :key="key" :to="publicEntryTarget(`/tools/${key}`, $route.query)">{{ label }}</RouterLink></nav>
+  <nav aria-label="聚义 · 顺手小工具"><RouterLink :to="publicEntryTarget('/quick-tools', $route.query)">工具首页</RouterLink><RouterLink v-for="[key,label] in entries" :key="key" :to="publicEntryTarget(`/tools/${key}`, $route.query)">{{ label }}</RouterLink></nav>
 </template>
 <script setup>
 import { publicEntryTarget } from '../../utils/publicEntryNavigation.js'

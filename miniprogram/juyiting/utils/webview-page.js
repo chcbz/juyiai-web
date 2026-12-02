@@ -24,7 +24,7 @@ const createWebViewPage = (config, orientation) => ({
     const key = clean && clean.slice(clean.lastIndexOf('/') + 1)
     const path = toolPath(key)
     return path && clean === origin + path
-      ? { title: '聚义快捷工具', path: '/pages/index/index?scene=' + key }
+      ? { title: '聚义 · 顺手小工具', path: '/pages/index/index?scene=' + key }
       : { title: config.applicationName, path: '/pages/index/index' }
   },
   backToTools() { this.setData({ url: withOrientation(config.entries.portrait.default, 'portrait'), message: '' }) },
