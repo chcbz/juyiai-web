@@ -23,7 +23,7 @@ describe('public entry navigation and intent', () => {
   it('preserves portrait across home, demo, back, workbench and an auth return URL', async () => {
     const router = createRouter({
       history: createMemoryHistory(),
-      routes: ['/', '/demo', '/juyiting', '/tools/white-square'].map(path => ({ path, component: { render: () => null } }))
+      routes: ['/', '/demo', '/juyiting', '/tools/white-square', '/tools/image-resize', '/tools/text-check'].map(path => ({ path, component: { render: () => null } }))
     })
     await router.push('/?nativeOrientation=portrait&entry=direct&token=must-not-forward')
     for (const path of ['/demo', '/', '/demo', '/juyiting']) {
@@ -131,7 +131,8 @@ describe('public entry rendered interactions', () => {
       for (const match of [...code.matchAll(/from (['"])([^'"]+)\1/g)]) {
         const name = match[2]
         let target
-        if (name.endsWith('.vue')) target = await compileUrl(join(dirname(file), name))
+        if (name.endsWith('/useHttp.js')) target = 'data:text/javascript,export const agentApi={get:async()=>[]}'
+        else if (name.endsWith('.vue')) target = await compileUrl(join(dirname(file), name))
         else if (name.startsWith('@/')) target = pathToFileURL(resolve('src', name.slice(2) + (name.endsWith('.js') ? '' : '.js'))).href
         else if (name.startsWith('.')) target = pathToFileURL(resolve(dirname(file), name)).href
         else target = pathToFileURL(createRequire(import.meta.url).resolve(name)).href
@@ -151,7 +152,7 @@ describe('public entry rendered interactions', () => {
 
   const routerAt = async path => {
     const router = createRouter({ history: createMemoryHistory(),
-      routes: ['/', '/demo', '/juyiting', '/tools/white-square'].map(path => ({ path, component: { render: () => null } })) })
+      routes: ['/', '/demo', '/juyiting', '/tools/white-square', '/tools/image-resize', '/tools/text-check'].map(path => ({ path, component: { render: () => null } })) })
     await router.push(path)
     return router
   }
@@ -162,6 +163,8 @@ describe('public entry rendered interactions', () => {
     try {
       expect(wrapper.get('.primary-action').attributes('href')).to.equal('/demo?nativeOrientation=portrait&entry=direct')
       expect(wrapper.get('.secondary-action').attributes('href')).to.equal('/juyiting?nativeOrientation=portrait&entry=direct')
+      expect(wrapper.get('#quick-tools-title').text()).to.equal('快捷工具')
+      expect(wrapper.get('.tools-home li a').attributes('href')).to.equal('/tools/white-square?nativeOrientation=portrait&entry=direct')
       expect(wrapper.text()).to.include('非真实执行')
     } finally { wrapper.unmount() }
   })

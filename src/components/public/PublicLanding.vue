@@ -14,21 +14,10 @@
           <div class="hero-actions">
             <RouterLink class="primary-action" :to="demoTarget">免登录看示例 →</RouterLink>
             <RouterLink class="secondary-action" :to="hallTarget">进入工作台</RouterLink>
-            <RouterLink class="secondary-action" :to="publicEntryTarget('/tools/white-square', route.query)">图片和文稿小工具</RouterLink>
           </div>
           <p class="entry-note">第一次来？先看协作示例，无需登录。要处理自己的任务，请进入工作台并登录。</p>
         </div>
-        <aside class="hero-example" aria-label="AI 协作示例预览">
-          <p class="example-badge">示例预览 · 非真实执行</p>
-          <h2>“帮我准备一套新品发布文案”</h2>
-          <ol>
-            <li><span>01</span><div><strong>提出需求</strong><p>说清目标，约定交付内容</p></div></li>
-            <li><span>02</span><div><strong>确认承办</strong><p>选择好汉，核对报价后开始</p></div></li>
-            <li><span>03</span><div><strong>议事与验收</strong><p>补充要求，检查成果并验收</p></div></li>
-          </ol>
-          <p class="example-result">示例产出：长文初稿、渠道短帖、检查表</p>
-          <RouterLink class="example-link" :to="demoTarget">选择一个协作示例 →</RouterLink>
-        </aside>
+        <ToolHome />
       </div>
     </section>
 
@@ -45,6 +34,20 @@
       </div>
     </section>
 
+    <section class="landing-cta example-section">
+        <aside class="hero-example" aria-label="AI 协作示例预览">
+          <p class="example-badge">示例预览 · 非真实执行</p>
+          <h2>“帮我准备一套新品发布文案”</h2>
+          <ol>
+            <li><span>01</span><div><strong>提出需求</strong><p>说清目标，约定交付内容</p></div></li>
+            <li><span>02</span><div><strong>确认承办</strong><p>选择好汉，核对报价后开始</p></div></li>
+            <li><span>03</span><div><strong>议事与验收</strong><p>补充要求，检查成果并验收</p></div></li>
+          </ol>
+          <p class="example-result">示例产出：长文初稿、渠道短帖、检查表</p>
+          <RouterLink class="example-link" :to="demoTarget">选择一个协作示例 →</RouterLink>
+        </aside>
+    </section>
+
     <section class="landing-cta">
       <div><p class="eyebrow">准备好处理自己的任务了？</p><h2>进入工作台，开始实际协作。</h2><p>需要登录；示例中的内容不会自动执行或保存为真实任务。</p></div>
       <RouterLink class="primary-action" :to="hallTarget">进入工作台 →</RouterLink>
@@ -53,6 +56,7 @@
 </template>
 
 <script setup>
+import ToolHome from '../tools/ToolHome.vue'
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { publicEntryTarget } from '@/utils/publicEntryNavigation'
@@ -309,6 +313,7 @@ h3 {
   border-radius: 22px;
   background: #234641;
 }
+.landing-cta.example-section { display:block; padding:0; background:none; }
 .example-badge {
   color: #f6d57a;
   font-size: 12px;
@@ -373,6 +378,7 @@ h3 {
   .landing-hero {
     padding: calc(20px + env(safe-area-inset-top, 0px)) 20px 32px;
   }
+  .tools-home { grid-row:1; }
   .hero-description {
     font-size: 16px;
   }
