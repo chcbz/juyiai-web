@@ -13,7 +13,8 @@ module.exports = {
       "/juyiting",
       "/tools/white-square",
       "/tools/image-resize",
-      "/tools/text-check"
+      "/tools/text-check",
+      "/quick-tools"
     ],
     "queryKeys": [
       "nativeOrientation",
@@ -30,7 +31,7 @@ module.exports = {
   },
   "entries": {
     "portrait": {
-      "default": "https://kit.chaoyoufan.cn/?entry=direct",
+      "default": "https://kit.chaoyoufan.cn/quick-tools",
       "fallback": "https://kit.chaoyoufan.cn/juyiting?entry=fallback",
       "white-square": "https://kit.chaoyoufan.cn/tools/white-square",
       "image-resize": "https://kit.chaoyoufan.cn/tools/image-resize",

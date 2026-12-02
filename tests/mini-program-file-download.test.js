@@ -447,7 +447,7 @@ describe('parameterized source return and reusable mini-program framework', () =
     }
   })
   it('uses configured home/workspace only for cold starts, not parameterized returns', () => {
-    const portrait = webPage(); portrait.onLoad(); expect(portrait.data.url).to.equal(businessConfig.entries.portrait.default + '&nativeOrientation=portrait')
+    const portrait = webPage(); portrait.onLoad(); expect(portrait.data.url).to.equal(businessConfig.entries.portrait.default + '?nativeOrientation=portrait')
     portrait.onLoad({ entry: 'fallback' }); expect(portrait.data.url).to.equal(businessConfig.entries.portrait.fallback + '&nativeOrientation=portrait')
     const landscape = webPage('landscape'); landscape.onLoad(); expect(landscape.data.url).to.equal(businessConfig.entries.landscape.default + '&nativeOrientation=landscape')
   })

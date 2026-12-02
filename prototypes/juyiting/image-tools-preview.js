@@ -10,3 +10,12 @@ if (location.hash === '#text-check') addEventListener('load', () => {
   document.body.innerHTML = `<main style="max-width:560px;margin:5vh auto;padding:24px;background:white"><small>聚义 · 文稿工具（交互示例）</small><h1>投稿字数核对</h1><label>正文<textarea></textarea></label><p role="status">正文汉字：0（不含标题、标点）</p></main>`
   const area = document.querySelector('textarea'); area.oninput = () => { document.querySelector('[role=status]').textContent = `正文汉字：${(area.value.match(/\p{Script=Han}/gu)||[]).length}（不含标题、标点）` }
 })
+if (location.hash === '#tool-home') addEventListener('load', () => {
+  document.body.innerHTML = `<main style="max-width:560px;margin:auto;padding:24px"><small>聚义 AI</small><h1>快捷工具</h1><p>选择工具，直接使用。</p><ul><li>方图加白边</li><li>图片改尺寸</li><li>投稿字数核对</li></ul><hr><button>进入工作台</button><p role="status"></p></main>`
+  document.querySelector('button').onclick = () => { document.querySelector('[role=status]').textContent = '工作台入口（离线示例）' }
+})
+if (location.hash === '#made-tool') addEventListener('load', () => {
+  document.body.innerHTML = `<main style="max-width:560px;margin:auto;padding:24px"><small>快捷工具 · 离线示例</small><h1>报名费均摊器</h1><label>总费用 <input type="number"></label><label>人数 <input type="number"></label><p role="status">请填写两项数值</p><details><summary>转为事项草稿</summary>确认后只保存草稿，不扣费。</details><a href="#tool-home">工具首页</a></main>`
+  const [sum, count] = document.querySelectorAll('input');document.body.oninput = () => { document.querySelector('[role=status]').textContent = sum.value && +count.value > 0 ? (+sum.value / +count.value).toFixed(2) : '请填写有效的费用和人数' }
+  document.querySelector('main a').onclick = () => { location.hash = '#tool-home'; location.reload() }
+})

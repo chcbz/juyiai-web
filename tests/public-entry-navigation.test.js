@@ -80,14 +80,14 @@ const miniProject = process.env.MINIPROGRAM_PROJECT
     page.setData = data => Object.assign(page.data, data)
     return page
   }
-  it('opens root on cold launch while carrying native portrait context', () => {
+  it('opens the tool directory on cold launch while carrying native portrait context', () => {
     const page = loadPage('index')
     expect(page.data.url).to.equal('') // Do not load the cold-launch URL before parameter validation.
     page.onLoad()
     const initial = page.data.url
     const url = new URL(page.data.url)
     expect(url.origin).to.equal('https://kit.chaoyoufan.cn')
-    expect(url.pathname).to.equal('/')
+    expect(url.pathname).to.equal('/quick-tools')
     expect(url.searchParams.get('nativeOrientation')).to.equal('portrait')
     page.onLoad({ entry: 'https://malicious.test', token: 'secret' })
     expect(page.data.url).to.equal(initial)
