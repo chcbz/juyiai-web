@@ -75,7 +75,7 @@ const createDownloadPage = config => ({
       success: () => {
         this.filePath = path
         this.previewPng = mime === 'image/png' && /\.png$/i.test(name) &&
-          ['white-square', 'image-resize'].some(key => config.entries?.portrait?.[key] === this.returnTarget?.url.split(/[?#]/)[0])
+          this.returnTarget?.url.startsWith(config.webPolicy.origins[0] + '/tools/')
         if (this.disposed || this.returning) { this.removeOwnFile(path); return }
         this.setData({ done: true, written: true, fileName: /^[.\s]*$/.test(record.name) ? '' : name, message: !this.data.canShare ? '当前微信版本不支持分享文件。' : '' })
       },

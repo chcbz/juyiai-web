@@ -11,9 +11,7 @@ module.exports = {
     "paths": [
       "/",
       "/juyiting",
-      "/tools/white-square",
-      "/tools/image-resize",
-      "/tools/text-check",
+      "/tools",
       "/quick-tools"
     ],
     "queryKeys": [
@@ -32,10 +30,7 @@ module.exports = {
   "entries": {
     "portrait": {
       "default": "https://kit.chaoyoufan.cn/quick-tools",
-      "fallback": "https://kit.chaoyoufan.cn/juyiting?entry=fallback",
-      "white-square": "https://kit.chaoyoufan.cn/tools/white-square",
-      "image-resize": "https://kit.chaoyoufan.cn/tools/image-resize",
-      "text-check": "https://kit.chaoyoufan.cn/tools/text-check"
+      "fallback": "https://kit.chaoyoufan.cn/juyiting?entry=fallback"
     },
     "landscape": {
       "default": "https://kit.chaoyoufan.cn/juyiting?entry=direct",

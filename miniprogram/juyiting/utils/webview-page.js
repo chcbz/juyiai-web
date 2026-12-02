@@ -9,32 +9,37 @@ const sceneCode = value => {
     return /^[A-Za-z0-9_-]{1,32}$/.test(decoded) ? decoded : null
   } catch { return null }
 }
-const toolKeys = ['white-square', 'image-resize', 'text-check']
+// H5 owns the tool catalogue. Native knows only the two public URL formats.
+const slug = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/
+const generated = /^t_[A-Za-z0-9_-]{22}$/
+const toolPath = key => typeof key !== 'string' || key.length > 32 ? null
+  : generated.test(key) ? '/quick-tools/' + key : slug.test(key) ? '/tools/' + key : null
 const createWebViewPage = (config, orientation) => ({
   data: { url: '', message: '' },
   onShareAppMessage(event = {}) {
     // Share only a known public tool identifier; never forward files, URLs or query state.
     const pageUrl = validateWebUrl(event.webViewUrl || this.data.url, config.webPolicy)
     const clean = pageUrl && pageUrl.split(/[?#]/)[0]
-    const prefix = config.entries.portrait.default + '/'
-    const code = clean && clean.startsWith(prefix) && clean.slice(prefix.length)
-    if (typeof code === 'string' && /^t_[A-Za-z0-9_-]{22}$/.test(code)) return { title: '聚义快捷工具', path: '/pages/index/index?scene=' + code }
-    const key = toolKeys.find(key => config.entries.portrait[key] === clean)
-    return { title: key === 'white-square' ? '方图加白边' : key === 'image-resize' ? '图片改尺寸' : key === 'text-check' ? '投稿字数核对' : config.applicationName,
-      path: '/pages/index/index' + (key ? '?scene=' + key : '') }
+    const origin = config.webPolicy.origins[0]
+    const key = clean && clean.slice(clean.lastIndexOf('/') + 1)
+    const path = toolPath(key)
+    return path && clean === origin + path
+      ? { title: '聚义快捷工具', path: '/pages/index/index?scene=' + key }
+      : { title: config.applicationName, path: '/pages/index/index' }
   },
   backToTools() { this.setData({ url: withOrientation(config.entries.portrait.default, 'portrait'), message: '' }) },
   onWebMessage(event) { acceptFileMessages(event, getApp().globalData); acceptImportMessages(event, getApp().globalData, config) },
   onLoad(options = {}) {
     if (orientation === 'portrait' && Object.prototype.hasOwnProperty.call(options, 'scene')) {
       const key = sceneCode(options.scene)
-      const target = toolKeys.includes(key) ? config.entries.portrait[key] : key && /^t_[A-Za-z0-9_-]{22}$/.test(key) ? config.entries.portrait.default + '/' + key : null
-      const url = validateWebUrl(target, config.webPolicy)
+      const path = toolPath(key)
+      const url = path && validateWebUrl(config.webPolicy.origins[0] + path, config.webPolicy)
       this.setData(url ? { url: withOrientation(url, orientation), message: '' } : { url: '', message: '工具不存在或已下架。' })
       return
     }
     const entries = config.entries[orientation]
-    const defaultUrl = Object.prototype.hasOwnProperty.call(entries, options.entry) ? entries[options.entry] : entries.default
+    const legacyPath = orientation === 'portrait' && toolPath(options.entry)
+    const defaultUrl = legacyPath ? config.webPolicy.origins[0] + legacyPath : Object.prototype.hasOwnProperty.call(entries, options.entry) ? entries[options.entry] : entries.default
     const url = validateWebUrl(options.url == null ? defaultUrl : decodeOption(options.url), config.webPolicy)
     this.setData(url ? { url: withOrientation(url, orientation), message: '' } : { url: '', message: '页面地址无效，请重新打开小程序。' })
   }
