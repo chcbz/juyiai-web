@@ -11,7 +11,8 @@ if (location.hash === '#text-check') addEventListener('load', () => {
   const area = document.querySelector('textarea'); area.oninput = () => { document.querySelector('[role=status]').textContent = `正文汉字：${(area.value.match(/\p{Script=Han}/gu)||[]).length}（不含标题、标点）` }
 })
 if (location.hash === '#tool-home') addEventListener('load', () => {
-  document.body.innerHTML = `<main style="max-width:560px;margin:auto;padding:24px"><small>聚义 AI</small><h1>快捷工具</h1><p>选择工具，直接使用。</p><ul><li>方图加白边</li><li>图片改尺寸</li><li>投稿字数核对</li></ul><hr><button>进入工作台</button><p role="status"></p></main>`
+  document.body.innerHTML = `<main style="box-sizing:border-box;max-width:544px;margin:0 auto;padding:20px;color:#302c28"><h1>快捷工具</h1><section style="border:1px solid #dedbd5;border-radius:16px;background:white">${[['方图加白边','不裁原图，补成正方形','#image-tools'],['图片改尺寸','按目标宽高调整图片','#image-tools'],['投稿字数核对','核对正文汉字数','#text-check']].map(([title,detail,href])=>`<a href="${href}" style="display:block;padding:14px 18px;text-decoration:none;color:inherit"><strong>${title}</strong><br><small>${detail}</small></a>`).join('')}</section><button style="margin-top:20px">进入工作台 →</button><p role="status"></p></main>`
+  document.querySelectorAll('main a').forEach(a=>a.onclick=()=>{location.hash=a.hash;location.reload()})
   document.querySelector('button').onclick = () => { document.querySelector('[role=status]').textContent = '工作台入口（离线示例）' }
 })
 if (location.hash === '#made-tool') addEventListener('load', () => {
