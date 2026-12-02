@@ -1,4 +1,5 @@
 import { ref } from 'vue'
+import { watchControllerUpdates } from './pwa-controller.js'
 
 const isInstallable = ref(false)
 const hasUpdate = ref(false)
@@ -81,9 +82,7 @@ export const registerPwa = async () => {
     isInstallable.value = false
   })
 
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    window.location.reload()
-  })
+  watchControllerUpdates(navigator.serviceWorker, () => window.location.reload())
 
   const serviceWorkerUrl = `${import.meta.env.BASE_URL}sw.js`
   const registration = await navigator.serviceWorker.register(serviceWorkerUrl)
