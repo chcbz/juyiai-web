@@ -20,7 +20,8 @@
       <button v-if="review.recoveryNeeded.value" :disabled="review.operation.value.busy" @click="review.checkOriginal()">核对原验收记录</button>
       <p role="status">{{ review.error.value || review.operation.value.message }}</p>
     </section>
-    <OutputList v-if="owned" :key="scope+taskId" :source="{type:'task',id:taskId}" :identity-fingerprint="scope" />
+    <TaskToolResults v-if="owned" :key="JSON.stringify([scope,taskId,api.authorizationGeneration])" :identity="scope" :task-id="taskId" :generation="api.authorizationGeneration" :review="review" />
+    <OutputList v-if="owned && review.context.value?.currentDelivery" :key="scope+taskId" :source="{type:'task',id:taskId}" :identity-fingerprint="scope" />
   </section>
 </template>
 <script setup>
@@ -32,6 +33,7 @@ import { createHydratedIdentityScope } from '../../utils/identityScope.js'
 import { agentApi } from '../../composables/useHttp.js'
 import { useUtilStore } from '../../stores/util.js'
 import { useHallDeliveryReview } from '../../composables/juyiting/useHallDeliveryReview.js'
+import TaskToolResults from './TaskToolResults.vue'
 import OutputList from '../outputs/OutputList.vue'
 const props=defineProps({code:{type:String,required:true},page:{type:Object,required:true}})
 const api=useApiStore(), global=useGlobalStore(), route=useRoute(),router=useRouter()
