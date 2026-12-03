@@ -6,7 +6,7 @@ import { fitRect, inspectImage } from '../src/components/tools/imageFit.js'
 const load = createMiniRuntimeLoader(fileURLToPath(new URL('../miniprogram/juyiting', import.meta.url)))
 function page () { let p; load('pages/index/index.js', { Page: value => { p = value } }); p.setData = data => Object.assign(p.data, data); return p }
 describe('image skill shortcuts', () => {
-  for (const key of ['white-square','image-resize','text-check','future-tool']) it(`opens and shares only the ${key} entry`, () => {
+  for (const key of ['white-square','image-resize','text-check','image-generate','bili-subtitles','future-tool']) it(`opens and shares only the ${key} entry`, () => {
     const p = page(); p.onLoad({ scene:key }); expect(new URL(p.data.url).pathname).to.equal(`/tools/${key}`)
     expect(p.onShareAppMessage().path).to.equal(`/pages/index/index?scene=${key}`)
     expect(p.onShareAppMessage({ webViewUrl:'https://evil.invalid/tools/'+key }).path).to.equal('/pages/index/index')

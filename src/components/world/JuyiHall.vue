@@ -3448,7 +3448,18 @@ onMounted(async () => {
     if (hasHydratedIdentity(globalStore.user)) emit('onboarding-auth-ready', initializationGeneration)
     pageReturn.refreshPending()
     if (pageReturn.explicit) await pageReturn.start()
-    else await activateHome()
+    else {
+      await activateHome()
+      if (initializationIsCurrent() && hasHydratedIdentity(globalStore.user) && router.currentRoute.value.query.compose === 'image-generate') {
+        try {
+          const key='juyi.image-request', handoff=JSON.parse(sessionStorage.getItem(key) || 'null')
+          sessionStorage.removeItem(key)
+          if (typeof handoff?.prompt === 'string' && handoff.prompt.trim() && handoff.prompt.length <= 1800 && Date.now()-handoff.at >= 0 && Date.now()-handoff.at < 900000) {
+            openReferencedRequirement({ originRef:'juyiting', instruction:'请使用图片生成技能生成图片，并交付可下载的图片文件。\n'+handoff.prompt })
+          }
+        } catch { /* Unsupported storage or expired handoff: keep the normal home. */ }
+      }
+    }
   } finally {
     // Include child picker activation in the gate; failures/auth changes must not
     // leave an invisible hall or a permanent loading screen.

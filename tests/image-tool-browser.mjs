@@ -19,7 +19,7 @@ try {
   await c.send('Page.navigate',{url:'http://127.0.0.1:18691/tools/white-square'});await waitForExpression(c,`document.querySelector('input[type=file]')` ,30000)
   const choose=`async(blob)=>{let f=new File([blob],'fixture.png',{type:'image/png'});let t=new DataTransfer();t.items.add(f);let input=document.querySelector('input');input.files=t.files;input.dispatchEvent(new Event('change',{bubbles:true}))}`
   for(const [i,w,h] of [[0,800,800],[1,800,600]]){
-    if(i){await evaluate(c,`document.querySelector('nav a:nth-child(2)').click()`);await waitForExpression(c,`document.querySelector('h1').innerText==='图片改尺寸' && !document.querySelector('section img')`)}
+    if(i){await evaluate(c,`document.querySelector('nav a[href*=image-resize]').click()`);await waitForExpression(c,`document.querySelector('h1').innerText==='图片改尺寸' && !document.querySelector('section img')`)}
     const start=performance.now();await evaluate(c,`(async()=>{const cv=document.createElement('canvas');cv.width=40;cv.height=20;const ctx=cv.getContext('2d');ctx.fillStyle='red';ctx.fillRect(0,0,40,20);await (${choose})(await new Promise(r=>cv.toBlob(r)))})()`)
     await waitForExpression(c,`document.querySelector('section img')?.naturalWidth===${w}`)
     const pixels=await evaluate(c,`(()=>{const im=document.querySelector('section img'),cv=document.createElement('canvas');cv.width=im.naturalWidth;cv.height=im.naturalHeight;const ctx=cv.getContext('2d');ctx.drawImage(im,0,0);return [cv.height,[...ctx.getImageData(0,0,1,1).data],[...ctx.getImageData(400,300,1,1).data]]})()`)
@@ -28,7 +28,7 @@ try {
     await evaluate(c,`document.querySelector('section button').click()`);let png;for(let n=0;n<40&&!png;n++){try{png=await readFile(join(dir,`聚义-${w}x${h}.png`))}catch{await sleep(100)}}assert.equal(png?.readUInt32BE(16),w);assert.equal(png.readUInt32BE(20),h)
   }
   await evaluate(c,`(${choose})(new Blob(['bad']))`);await waitForExpression(c,`!document.querySelector('section img')&&document.querySelector('[role=status]').innerText.includes('JPG')`)
-  await evaluate(c,`document.querySelector('nav a:last-child').click()`);await waitForExpression(c,`!!document.querySelector('textarea')`)
+  await evaluate(c,`document.querySelector('nav a[href*=text-check]').click()`);await waitForExpression(c,`!!document.querySelector('textarea')`)
   await evaluate(c,`(()=>{const set=(el,v)=>{el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}))};set(document.querySelector('textarea'),'春天，Hi 123！');set(document.querySelector('input[placeholder]'),'样稿');set(document.querySelector('input[type=number]'),'3')})()`)
   await waitForExpression(c,`document.body.innerText.includes('还差 1 字') && document.querySelector('button').disabled`)
   await evaluate(c,`const n=document.querySelector('input[type=number]');n.value='2';n.dispatchEvent(new Event('input',{bubbles:true}))`)
