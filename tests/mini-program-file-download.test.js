@@ -163,15 +163,6 @@ const nativeHarness = ({ record = payload(), delayedWrite = false, share = true,
 }
 
 describe('native file lifetime and terminal states', () => {
-  it('opens a generated tool PNG in native image preview, without changing ordinary file opening', () => {
-    const h = nativeHarness({ record: payload({ name: '成品.png', mime: 'image/png' }) })
-    const url = 'https://kit.chaoyoufan.cn/tools/white-square?nativeOrientation=portrait'
-    h.page.onLoad({ requestId, returnUrl: encodeURIComponent(url) })
-    let shown
-    h.wx.previewImage = options => { shown = options.urls; options.success() }
-    h.page.openFile()
-    expect(Array.from(shown)).to.deep.equal([h.page.filePath])
-  })
   it('shows the real safe filename without path prefixes or technical success notices', () => {
     const h = nativeHarness({ record: payload({ name: '聚义厅活动方案.pdf' }) }); h.page.onLoad({ requestId })
     expect(h.page.data).to.include({ fileName: '聚义厅活动方案.pdf', message: '' })

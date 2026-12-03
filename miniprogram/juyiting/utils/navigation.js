@@ -5,8 +5,6 @@ const validateWebUrl = (value, policy) => {
   if (!parts || !policy.origins.includes(parts[1].toLowerCase())) return null
   try {
     const path = decodeURIComponent(parts[2] || '/')
-    // /tools is a namespace of single public slugs, not an arbitrary subtree.
-    if ((path === '/tools' || path.startsWith('/tools/')) && !/^\/tools\/(?=[a-z0-9-]{1,32}$)[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/.test(path)) return null
     if (/[\\<>"\x00-\x20\x7f]/.test(path) || path.split('/').some(part => part === '.' || part === '..')) return null
     if (!policy.paths.some(allowed => path === allowed || (allowed !== '/' && path.startsWith(allowed + '/')))) return null
     const seen = new Set()

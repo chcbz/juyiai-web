@@ -23,7 +23,7 @@ describe('public entry navigation and intent', () => {
   it('preserves portrait across home, demo, back, workbench and an auth return URL', async () => {
     const router = createRouter({
       history: createMemoryHistory(),
-      routes: ['/', '/demo', '/juyiting', '/tools/white-square', '/tools/image-resize', '/tools/text-check'].map(path => ({ path, component: { render: () => null } }))
+      routes: ['/', '/demo', '/juyiting', '/quick-tools/:code'].map(path => ({ path, component: { render: () => null } }))
     })
     await router.push('/?nativeOrientation=portrait&entry=direct&token=must-not-forward')
     for (const path of ['/demo', '/', '/demo', '/juyiting']) {
@@ -131,7 +131,7 @@ describe('public entry rendered interactions', () => {
       for (const match of [...code.matchAll(/from (['"])([^'"]+)\1/g)]) {
         const name = match[2]
         let target
-        if (name.endsWith('/useHttp.js')) target = 'data:text/javascript,export const agentApi={get:async()=>[]}'
+        if (name.endsWith('/useHttp.js')) target = 'data:text/javascript,export const agentApi={get:async()=>globalThis.publicToolFixture||[]}'
         else if (name.endsWith('.vue')) target = await compileUrl(join(dirname(file), name))
         else if (name.startsWith('@/')) target = pathToFileURL(resolve('src', name.slice(2) + (name.endsWith('.js') ? '' : '.js'))).href
         else if (name.startsWith('.')) target = pathToFileURL(resolve(dirname(file), name)).href
@@ -152,21 +152,29 @@ describe('public entry rendered interactions', () => {
 
   const routerAt = async path => {
     const router = createRouter({ history: createMemoryHistory(),
-      routes: ['/', '/demo', '/juyiting', '/tools/white-square', '/tools/image-resize', '/tools/text-check'].map(path => ({ path, component: { render: () => null } })) })
+      routes: ['/', '/demo', '/juyiting', '/quick-tools/:code'].map(path => ({ path, component: { render: () => null } })) })
     await router.push(path)
     return router
   }
 
   it('renders unambiguous home links that retain the native host marker', async () => {
+    globalThis.publicToolFixture=[{code:"t_1234567890123456789012",title:"动态示例"}]
     const router = await routerAt('/?nativeOrientation=portrait&entry=direct')
     const wrapper = mount(Home, { global: { plugins: [router], stubs: { 'var-icon': true } } })
     try {
       expect(wrapper.get('.primary-action').attributes('href')).to.equal('/demo?nativeOrientation=portrait')
       expect(wrapper.get('.secondary-action').attributes('href')).to.equal('/juyiting?nativeOrientation=portrait')
       expect(wrapper.get('#quick-tools-title').text()).to.equal('顺手小工具')
-      expect(wrapper.get('.tools-home li a').attributes('href')).to.equal('/tools/white-square?nativeOrientation=portrait')
+      await nextTick(); await nextTick()
+      expect(wrapper.get('.tools-home li a').attributes('href')).to.equal('/quick-tools/t_1234567890123456789012?nativeOrientation=portrait')
       expect(wrapper.text()).to.include('非真实执行')
-    } finally { wrapper.unmount() }
+    } finally { delete globalThis.publicToolFixture; wrapper.unmount() }
+  })
+
+  it('shows no built-in entries for an empty public list', async () => {
+    const router = await routerAt('/')
+    const wrapper = mount(Home, { global: { plugins: [router] } })
+    try { await nextTick(); await nextTick(); expect(wrapper.findAll('.tools-home li')).to.have.length(0); expect(wrapper.text()).to.include('暂无公开工具') } finally { wrapper.unmount() }
   })
 
   it('matches actual workbench navigation and guards empty demand', async () => {

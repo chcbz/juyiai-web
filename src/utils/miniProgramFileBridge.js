@@ -12,8 +12,6 @@ export const validateReturnTarget = (value, current, policy) => {
     const url = new URL(value, current)
     if (url.protocol !== 'https:' || url.username || url.password || url.origin !== new URL(current).origin || !policy.origins.includes(url.origin)) return fail()
     const path = decodeURIComponent(url.pathname)
-    // /tools is a namespace of single public slugs, not an arbitrary subtree.
-    if ((path === '/tools' || path.startsWith('/tools/')) && !/^\/tools\/(?=[a-z0-9-]{1,32}$)[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/.test(path)) return fail()
     if ((/[\s\\<>"]/.test(path) || hasControl(path)) || !policy.paths.some(allowed => path === allowed || (allowed !== '/' && path.startsWith(allowed + '/')))) return fail()
     decodeURIComponent(url.search)
     const seen = new Set()

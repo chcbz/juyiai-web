@@ -9,11 +9,8 @@ const sceneCode = value => {
     return /^[A-Za-z0-9_-]{1,32}$/.test(decoded) ? decoded : null
   } catch { return null }
 }
-// H5 owns the tool catalogue. Native knows only the two public URL formats.
-const slug = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/
 const generated = /^t_[A-Za-z0-9_-]{22}$/
-const toolPath = key => typeof key !== 'string' || key.length > 32 ? null
-  : generated.test(key) ? '/quick-tools/' + key : slug.test(key) ? '/tools/' + key : null
+const toolPath = key => typeof key === 'string' && generated.test(key) ? '/quick-tools/' + key : null
 const createWebViewPage = (config, orientation) => ({
   data: { url: '', message: '' },
   onShareAppMessage(event = {}) {

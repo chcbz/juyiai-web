@@ -1,13 +1,7 @@
 <template>
   <section class="tools-home" aria-labelledby="quick-tools-title">
     <h2 id="quick-tools-title">顺手小工具</h2>
-    <ul aria-label="可用工具">
-      <li v-for="[key, label, detail, icon] in entries" :key="key">
-        <RouterLink :to="publicEntryTarget(`/tools/${key}`, $route.query)">
-          <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path :d="icon" /></svg></span>
-          <span class="copy"><strong>{{ label }}</strong><small>{{ detail }}</small></span><i aria-hidden="true" />
-        </RouterLink>
-      </li>
+    <ul v-if="published.length" aria-label="可用工具">
       <li v-for="tool in published" :key="tool.code"><RouterLink :to="publicEntryTarget(`/quick-tools/${tool.code}`, $route.query)"><span class="icon" aria-hidden="true">✦</span><strong class="copy">{{ tool.title }}</strong><i aria-hidden="true" /></RouterLink></li>
     </ul>
     <p v-if="notice" role="status">{{ notice }}</p>
@@ -18,11 +12,10 @@ import { publicEntryTarget } from '../../utils/publicEntryNavigation.js'
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { agentApi } from '../../composables/useHttp.js'
 import { validCode } from './madeTool.js'
-import { entries } from './toolEntries.js'
-const published=ref([]), notice=ref(''), cancel=new AbortController()
+const published=ref([]), notice=ref('正在读取工具…'), cancel=new AbortController()
 onMounted(async () => {
-  try { const result=await agentApi.get('/public-tools', {}, { needAuth:false, signal:cancel.signal }); published.value=result.filter(t => validCode(t.code)) }
-  catch { if (!cancel.signal.aborted) notice.value='暂时无法读取更多工具，以上工具仍可使用。' }
+  try { const result=await agentApi.get('/public-tools', {}, { needAuth:false, signal:cancel.signal }); published.value=result.filter(t => validCode(t.code)); notice.value=published.value.length ? '' : '暂无公开工具。' }
+  catch { if (!cancel.signal.aborted) notice.value='暂时无法读取工具，请稍后重试。' }
 })
 onBeforeUnmount(() => cancel.abort())
 </script>

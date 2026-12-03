@@ -11,7 +11,6 @@ module.exports = {
     "paths": [
       "/",
       "/juyiting",
-      "/tools",
       "/quick-tools"
     ],
     "queryKeys": [
