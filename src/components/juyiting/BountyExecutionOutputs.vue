@@ -10,10 +10,10 @@
   </template>
   <section v-else-if="enabled && (acceptance || allItems.length || scopedSteps.length || skillResults.results.value.length || skillResults.error.value)" class="bounty-output-gallery" aria-label="悬赏议事成果">
     <header class="output-gallery-heading">
-      <strong>议事成果</strong>
+      <strong>{{ autoPreview ? '制作成果' : '议事成果' }}</strong>
       <button
         type="button"
-        class="output-refresh hall-output-action"
+        v-if="!autoPreview || error" class="output-refresh hall-output-action"
         :disabled="loading"
         @click="refreshFromUser"
       >重新读取成果</button>
@@ -42,7 +42,7 @@
         @click="$emit('accept-output', item)"
       >验收此版</button>
       <small v-if="item.replaces">改稿关联：{{ item.replaces.outputId }}（原稿仍保留）</small>
-      <small v-if="!readOnly && !effectiveTaskCompleted">需要调整？直接在会话中告诉 Agent。</small>
+      <small v-if="!autoPreview && !readOnly && !effectiveTaskCompleted">需要调整？直接在会话中告诉 Agent。</small>
     </div>
     <p v-if="readOnly || effectiveTaskCompleted" role="status">{{ readOnly ? '历史成果仅供查看；事项状态以上方为准。' : '事项已完成，此处仅供查看成果。' }}</p>
   </section>
@@ -60,6 +60,7 @@ import { skillResultDataText, skillResultStatus, inlineSkillResults } from '../.
 const emit = defineEmits(['catalog-refresh-needed', 'outputs-change', 'accept-output', 'preview-ready'])
 const props = defineProps({
   acceptance: { type: Boolean, default: false },
+  autoPreview: { type: Boolean, default: false },
   filesOnly: { type: Boolean, default: false },
   readOnly: { type: Boolean, default: false },
   inline: { type: Boolean, default: false },
@@ -132,12 +133,12 @@ const list = async () => {
   try {
     const ids = [...new Set(catalogRequests.value.map(request => request.requestId))]
     const snapshots = []
-    if (props.inline) snapshots.push(...catalogRequests.value)
+    if (props.inline || props.autoPreview) snapshots.push(...catalogRequests.value)
     else for (const id of ids) snapshots.push(await fetchRequest(id, controller))
     if (generation !== epoch || controller.signal.aborted) return
     requestSnapshots.value = snapshots
     const catalog = []; const deliveries = []
-    if (props.taskId) for (const request of snapshots) {
+    if (props.taskId && !props.autoPreview) for (const request of snapshots) {
       for (const turn of request.turns || []) {
         if (turn.route !== 'CHAT' || !['FINAL_PERSISTED', 'PUBLISHED'].includes(turn.state)) continue
         let response
@@ -230,6 +231,11 @@ const loadPreview = item => {
   if (!item.downloadUrl) return
   patchMap(previewSources, outputItemKey(item), previewSource(item))
 }
+watch(displayItems, visible => {
+  if (!props.autoPreview) return
+  const image = visible.find(item => item.downloadUrl && previewKind(item.contentMimeType) === 'image')
+  if (image && !previewSources.value[outputItemKey(image)]) loadPreview(image)
+}, { flush: 'post' })
 const downloadOutput = async item => {
   const key = outputItemKey(item); const generation = epoch
   try {
@@ -262,7 +268,7 @@ const previewSelected = item => {
   if (!current) return
   emit('preview-ready', { item: current, text: current.messageSource ? current.text : '', source: current.messageSource ? null : previewSource(current) })
 }
-defineExpose({ previewSelected, loading, refresh: refreshFromUser })
+defineExpose({ refreshFiles: refresh, previewSelected, loading, refresh: refreshFromUser })
 const onVisibility = () => {
   if (pageVisible() && validRootRequest()) refresh()
 }

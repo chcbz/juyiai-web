@@ -14,3 +14,6 @@ if (location.hash === '#task-tool') addEventListener('load', () => {
   document.querySelector('.tool-workbench').onclick = () => { location.hash='#home'; location.reload() }
   document.querySelector('.tool-primary').onclick = () => { document.querySelector('[role=status]').textContent='离线预览，不发起登录。' }
 })
+if (location.hash === '#task-tool-progress') addEventListener('load', () => {
+  document.body.innerHTML = `<main class="tool-sheet"><header class="tool-heading"><h1>图片生成</h1></header><section class="tool-panel"><h2>制作进度</h2><p class="tool-progress" role="status">正在制作 · 完成后会自动显示</p><small>无需刷新或重复提交。</small></section></main>`
+})

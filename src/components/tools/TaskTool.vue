@@ -8,8 +8,8 @@
     <button v-if="taskId && !scope" @click="login">登录查看本人事项</button>
     <p role="status">{{ message }}</p>
     <section v-if="owned" aria-label="交付状态">
-      <p>{{ review.context.value?.taskState === 'COMPLETED' ? '事项已完成' : review.context.value?.currentDelivery ? '已有正式交付' : '等待 Agent 交付' }}</p>
-      <button :disabled="review.loading.value" @click="review.refresh()">刷新办理状态</button>
+      <p v-if="review.context.value?.taskState === 'COMPLETED'">事项已完成</p><p v-else-if="review.context.value?.currentDelivery">已有正式交付</p>
+      <button v-if="review.error.value" :disabled="review.loading.value" @click="review.refresh()">刷新办理状态</button>
       <button v-if="review.canReview.value && !review.dialogOpen.value" @click="review.openConfirmation()">核对本次交付</button>
       <div v-if="review.dialogOpen.value"><p>{{ review.frozenContext.value.currentDelivery.summary }}</p>
         <ul><li v-for="item in review.frozenContext.value.currentDelivery.items" :key="item.artifactId+':'+item.artifactVersion">{{ item.purpose }} · 版本 {{ item.artifactVersion }}</li></ul>

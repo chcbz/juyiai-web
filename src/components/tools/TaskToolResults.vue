@@ -1,8 +1,8 @@
 <template>
-  <section aria-label="本次制作成果">
-    <button type="button" @click="refresh">刷新制作成果</button>
-    <p v-if="error || source.error.value || source.catalog.error.value" role="alert">{{ error || source.error.value || source.catalog.error.value }}</p>
-    <BountyExecutionOutputs v-if="conversation" files-only :enabled="true" :conversation-id="conversation" :identity-key="identity" :task-id="taskId" :catalog="source.catalog.entries.value" :task-completed="review.context.value?.taskState==='COMPLETED'" :review-busy="selection.busy.value" @catalog-refresh-needed="refresh" @outputs-change="items=$event" @accept-output="selection.show" />
+  <section class="tool-results" aria-label="本次制作成果">
+    <p class="tool-progress" role="status">{{ progress }}</p>
+    <p v-if="error || source.error.value" role="alert">{{ error || source.error.value }}</p>
+    <BountyExecutionOutputs ref="gallery" v-if="ready" auto-preview files-only :enabled="true" :conversation-id="conversation" :identity-key="identity" :task-id="taskId" :catalog="entries" :task-completed="review.context.value?.taskState==='COMPLETED'" :review-busy="selection.busy.value" @catalog-refresh-needed="refresh" @outputs-change="items=$event.filter(x => !x.messageSource && x.downloadUrl)" @accept-output="selection.show" />
     <section v-if="selection.open.value"><p>确认验收以下成果并完成本事项？</p><p v-for="x in selection.selected.value" :key="x.outputId">{{ x.title }} · {{ x.sha256.slice(0,12) }}</p>
       <button :disabled="selection.busy.value" @click="selection.confirm()">确认验收所选成果</button><button :disabled="selection.busy.value" @click="selection.close()">返回</button></section>
     <p role="status">{{ selection.message.value }}</p>
@@ -10,13 +10,49 @@
 </template>
 <script setup>
 import {computed,onBeforeUnmount,ref,watch} from 'vue'
+import {catalogPage} from '../../composables/juyiting/bountyRequestCatalog.js'
 import {createApi,agentApi} from '../../composables/useHttp.js'
 import BountyExecutionOutputs from '../juyiting/BountyExecutionOutputs.vue'
 import {useHallBountyAcceptance} from '../../composables/juyiting/useHallBountyAcceptance.js'
 import {useHallSelectedOutputReview} from '../../composables/juyiting/useHallSelectedOutputReview.js'
-const props=defineProps({taskId:String,identity:String,generation:Number,review:Object});const api=createApi('/chat'),items=ref([]),error=ref('');let epoch=0,timer,request=0
+const props=defineProps({taskId:String,identity:String,generation:Number,review:Object});const api=createApi('/chat'),items=ref([]),error=ref('');let timer, active, disposed=false
 const source=useHallBountyAcceptance({api,taskId:()=>props.taskId,identityKey:()=>props.identity});const conversation=computed(()=>source.scope.value?.conversationId||'')
 const selection=useHallSelectedOutputReview({api:agentApi,review:props.review,taskId:()=>props.taskId,conversationId:conversation,identityKey:()=>props.identity,authorizationGeneration:()=>props.generation,candidates:items})
-async function refresh(){if(!conversation.value){await source.refresh();return}const ticket=epoch,n=++request;try{const x=await api.get(`/conversations/${encodeURIComponent(conversation.value)}/requests`,{},{autoLoading:false,needAuth:true});if(ticket!==epoch||n!==request)return;source.catalog.adoptPage(x);error.value=''}catch{if(ticket===epoch && n===request)error.value='暂未读到制作成果，请刷新重试。'}}
-watch(conversation,()=>{epoch++;clearInterval(timer);items.value=[];error.value='';if(conversation.value)void refresh();timer=setInterval(()=>{if(!document.hidden && !items.value.length)void refresh()},12000)},{immediate:true,flush:'sync'});onBeforeUnmount(()=>{epoch++;clearInterval(timer)})
+const gallery = ref(null), entries = ref([])
+const steps = computed(() => entries.value.flatMap(e => e.request.steps).filter(s => s.kind === 'EXECUTE'))
+const ready = computed(() => steps.value.some(s => ['RESULT_COMMITTED','OUTPUT_COMMITTED','COMPLETED'].includes(s.executionState)))
+const failed = computed(() => !ready.value && steps.value.some(s => ['FAILED','REVOKED','CANCELLED','ABANDONED'].includes(s.executionState)))
+const progress = computed(() => items.value.length ? '成果已就绪' : ready.value ? '正在读取成果…' : failed.value ? '本次制作未成功' : steps.value.length ? '正在制作 · 完成后会自动显示' : '已接单 · 正在准备制作')
+async function refresh() {
+  if (active || disposed || document.hidden || items.value.length) return
+  const controller = new AbortController(); active = controller
+  try {
+    if (!conversation.value && !source.loading.value) await source.refresh()
+    const id = conversation.value
+    if (!id || disposed) return
+    const response = await api.get(`/conversations/${encodeURIComponent(id)}/requests`, {}, { autoLoading:false, needAuth:true, signal:controller.signal })
+    if (disposed || conversation.value !== id) return
+    const page = catalogPage(response, { conversationId:id, taskId:props.taskId, after:'0' })
+    if (!page || page.hasMore) throw Error('catalog')
+    const wasReady = ready.value
+    entries.value = page.entries; error.value = ''
+    if (wasReady && ready.value) gallery.value?.refreshFiles()
+  } catch { if (!disposed) error.value='暂时无法读取制作进度，将自动重试。' }
+  finally { active=null; schedule() }
+}
+function schedule() {
+  clearTimeout(timer)
+  if (!disposed && !document.hidden && !items.value.length && !failed.value) timer=setTimeout(refresh, 3000)
+}
+function resume(){clearTimeout(timer); if(!document.hidden) void refresh()}
+watch(conversation, () => { entries.value=[]; items.value=[]; resume() }, {immediate:true})
+document.addEventListener('visibilitychange',resume)
+onBeforeUnmount(()=>{disposed=true;active?.abort();clearTimeout(timer);document.removeEventListener('visibilitychange',resume)})
 </script>
+<style scoped>
+.tool-results {margin-top:18px}
+.tool-results :deep(.bounty-output-gallery) {background:transparent;padding:0;gap:12px}
+.tool-results :deep(.bounty-output) {padding:14px;border-radius:12px;background:#fff}
+.tool-results :deep(.file-preview) {order:-1;flex-basis:100%;min-width:0}
+.tool-results :deep(.bounty-output button) {min-height:42px;border-radius:8px}
+</style>

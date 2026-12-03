@@ -15,3 +15,4 @@
 .tool-sheet .tool-primary:disabled {background:#dce4de;color:#58665c;cursor:default}
 .tool-sheet :is(input,textarea,button,a):focus-visible {outline:2px solid #85603b;outline-offset:3px}
 .tool-sheet p[role=status]:empty {margin:0}
+.tool-sheet .tool-progress {padding:12px 16px;border-radius:10px;background:#eaf1eb;color:#26483c;font-weight:600}
