@@ -17,3 +17,10 @@ if (location.hash === '#task-tool') addEventListener('load', () => {
 if (location.hash === '#task-tool-progress') addEventListener('load', () => {
   document.body.innerHTML = `<main class="tool-sheet"><header class="tool-heading"><h1>图片生成</h1></header><section class="tool-panel"><h2>制作进度</h2><p class="tool-progress" role="status">正在制作 · 完成后会自动显示</p><small>无需刷新或重复提交。</small></section></main>`
 })
+if (location.hash === '#armory') addEventListener('load', () => {
+  let published=false
+  document.body.innerHTML=`<main class="tool-sheet"><header class="tool-heading"><h1>兵工坊</h1><p>预览草稿，管理工具的公开版本。</p></header><article class="tool-panel"><strong>报名费均摊器</strong> · <small>未发布</small><hr><button>预览</button> <button>发布</button><p role="status"></p></article></main>`
+  const [preview,action]=document.querySelectorAll('main button'),note=document.querySelector('main [role=status]')
+  preview.onclick=()=>{note.textContent='草稿预览 · 输入费用和人数，计算每人的分摊金额。'}
+  action.onclick=()=>{if(!confirm(published?'确认下架？':'确认发布到首页？'))return;published=!published;document.querySelector('main small').textContent=published?'首页可见':'未发布';action.textContent=published?'下架':'发布';note.textContent='离线示例已更新。'}
+})
