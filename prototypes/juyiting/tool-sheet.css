@@ -1,0 +1,17 @@
+.tool-sheet {box-sizing:border-box;width:100%;max-width:640px;margin:0 auto;padding:clamp(16px,5vw,40px);color:#253b35;overflow-wrap:anywhere;font-family:system-ui,sans-serif}
+.tool-sheet .tool-nav {display:flex;justify-content:space-between;align-items:center;gap:12px}
+.tool-sheet .tool-nav a {display:inline-flex;align-items:center;gap:8px;min-height:44px;color:#52645d;font-size:14px;text-decoration:none}
+.tool-sheet .tool-back::before {content:'‹';font-size:22px}
+.tool-sheet .tool-heading {margin:20px 0 24px;border-left:3px solid #ad8860;padding-left:16px}
+.tool-sheet h1 {margin:0;font-size:clamp(26px,5vw,34px);line-height:1.25;letter-spacing:.02em}
+.tool-sheet .tool-heading p {margin:8px 0 0;color:#56645d;line-height:1.65}
+.tool-sheet .tool-panel {padding:clamp(16px,4vw,28px);background:#fffefa;border:1px solid #deded4;border-radius:18px;box-shadow:0 5px 20px #263c3110}
+.tool-sheet .tool-meta {display:flex;align-items:baseline;flex-wrap:wrap;gap:8px 12px;margin:0 0 20px;color:#55645b;font-size:14px}
+.tool-sheet .tool-meta strong {padding:4px 10px;border-radius:20px;background:#e6efe8;color:#315648}
+.tool-sheet .tool-field {display:block;margin:0 0 16px;font-weight:600}
+.tool-sheet .tool-field :is(textarea,input) {display:block;box-sizing:border-box;width:100%;padding:12px;margin-top:8px;border:1px solid #aebdb4;border-radius:10px;background:#fff;color:#253b35;font:400 16px/1.6 system-ui,sans-serif}
+.tool-sheet textarea {min-height:8em;resize:vertical}
+.tool-sheet .tool-primary {width:100%;min-height:46px;border:0;border-radius:10px;background:#214b40;color:white;font:600 16px system-ui,sans-serif;cursor:pointer}
+.tool-sheet .tool-primary:disabled {background:#dce4de;color:#58665c;cursor:default}
+.tool-sheet :is(input,textarea,button,a):focus-visible {outline:2px solid #85603b;outline-offset:3px}
+.tool-sheet p[role=status]:empty {margin:0}

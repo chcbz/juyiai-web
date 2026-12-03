@@ -1,10 +1,14 @@
 <template>
-  <main class="made-tool"><RouterLink :to="publicEntryTarget('/quick-tools', $route.query)">返回工具首页</RouterLink>
-    <template v-if="page"><h1>{{ page.title }}</h1><p>{{ page.description }}</p>
+  <main class="made-tool tool-sheet">
+    <nav class="tool-nav" aria-label="工具页导航">
+      <RouterLink class="tool-back" :to="publicEntryTarget('/quick-tools', $route.query)">返回工具首页</RouterLink>
+      <RouterLink :to="publicEntryTarget('/juyiting', $route.query)">进入工作台 <span aria-hidden="true">→</span></RouterLink>
+    </nav>
+    <template v-if="page"><header class="tool-heading"><h1>{{ page.title }}</h1><p>{{ page.description }}</p></header><div class="tool-panel">
       <TaskTool v-if="page.operation === 'task'" :key="code" :code="code" :page="page" />
-      <template v-else-if="page.operation !== 'none'"><label>{{ page.leftLabel }}<input v-model="left" type="number" inputmode="decimal" /></label><label>{{ page.rightLabel }}<input v-model="right" type="number" inputmode="decimal" /></label><p role="status">{{ evaluateTool(page,left,right) }}</p></template>
+      <template v-else-if="page.operation !== 'none'"><label class="tool-field">{{ page.leftLabel }}<input v-model="left" type="number" inputmode="decimal" /></label><label class="tool-field">{{ page.rightLabel }}<input v-model="right" type="number" inputmode="decimal" /></label><p role="status">{{ evaluateTool(page,left,right) }}</p></template>
       <ToolDraftAction v-if="page.operation === 'none' || numericResult" :key="code" :title="page.title" :text="draftText" />
-    </template><p v-else role="status">{{ status }}</p>
+    </div></template><p v-else role="status">{{ status }}</p>
   </main>
 </template>
 <script setup>
@@ -25,6 +29,4 @@ watch(() => props.code, async (code, _, cleanup) => {
   catch (error) { if (!cancel.signal.aborted) status.value=error.status===404?'工具不存在或已下架。':'暂时无法读取工具，请稍后重试。' }
 }, { immediate:true })
 </script>
-<style scoped>
-.made-tool{max-width:560px;margin:auto;padding:24px 18px;color:#30261d}.made-tool label{display:block;margin:1em 0}.made-tool input{display:block;padding:.5em;font:inherit;max-width:100%}.made-tool a{color:#71351e}
-</style>
+<style src="./tool-sheet.css"></style>

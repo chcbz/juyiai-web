@@ -1,9 +1,9 @@
 <template>
   <section aria-label="办理工具事项">
-    <p>每次 {{ page.priceWen }} 文 · {{ page.delivery }}</p>
-    <template v-if="!taskId"><label>{{ page.inputLabel }}<textarea v-model="text" maxlength="4000" :readonly="busy || !!intent" /></label>
-      <button v-if="!scope" @click="login">登录后办理</button>
-      <button v-else :disabled="busy || !text.trim()" @click="confirm">{{ intent ? '核对上次提交' : `确认按 ${page.priceWen} 文办理` }}</button>
+    <p class="tool-meta"><strong>每次 {{ page.priceWen }} 文</strong><span>{{ page.delivery }}</span></p>
+    <template v-if="!taskId"><label class="tool-field">{{ page.inputLabel }}<textarea v-model="text" maxlength="4000" :readonly="busy || !!intent" /></label>
+      <button class="tool-primary" v-if="!scope" @click="login">登录后办理</button>
+      <button class="tool-primary" v-else :disabled="busy || !text.trim()" @click="confirm">{{ intent ? '核对上次提交' : `确认按 ${page.priceWen} 文办理` }}</button>
     </template>
     <button v-if="taskId && !scope" @click="login">登录查看本人事项</button>
     <p role="status">{{ message }}</p>
@@ -66,4 +66,4 @@ async function confirm(){if(!scope.value || busy.value || taskId.value || !text.
   finally{if(ticket===generation)busy.value=false}
 }
 </script>
-<style scoped>textarea{display:block;box-sizing:border-box;width:100%;min-height:7em;padding:.7em;font:inherit}button{font:inherit;padding:.5em .9em}</style>
+<style scoped>button{font:inherit;padding:.5em .9em}</style>
