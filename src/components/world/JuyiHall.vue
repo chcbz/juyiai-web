@@ -600,6 +600,10 @@
             @replay="emit('open-onboarding', $event)"
           />
 
+          <HallArmory v-if="renderedPanel === 'armory' && hallIdentityScope"
+            :key="hallIdentityScope + ':' + apiStore.authorizationGeneration" :agents="operableRosterAgents"
+            @optimize="openMaterialDeliberation($event)" />
+          <p v-else-if="renderedPanel === 'armory'">请登录后查看自己的工具。</p>
           <HallMinePage
             v-if="panelFrames.includes('mine')"
             v-show="renderedPanel === 'mine'"
@@ -993,6 +997,7 @@ import OutputPreview from '@/components/outputs/OutputPreview.vue'
 import { isTerminalMatter } from '@/composables/juyiting/useHallOrdinaryCancellation'
 import HallOverview from '@/components/juyiting/HallOverview.vue'
 import { useHallPageReturn } from '../../composables/juyiting/useHallPageReturn.js'
+import HallArmory from '@/components/juyiting/HallArmory.vue'
 import HallMinePage from '@/components/juyiting/HallMinePage.vue'
 import HallHelpCenter from '@/components/juyiting/HallHelpCenter.vue'
 import HallDraftEditor from '@/components/juyiting/HallDraftEditor.vue'
@@ -1134,7 +1139,7 @@ const personaSetupResult = ref(null)
 const hostedPointFlow = ref(null)
 let hostedPointWaitTimer = null
 const toast = ref('')
-const panelWhitelist = new Set(['agents', 'catalog', 'tasks', 'workspace', 'treasure', 'chat', 'library', 'messages', 'mine', 'help', 'item', 'formalDraft', 'draft'])
+const panelWhitelist = new Set(['agents', 'catalog', 'tasks', 'workspace', 'treasure', 'chat', 'library', 'messages', 'mine', 'armory', 'help', 'item', 'formalDraft', 'draft'])
 // Decide before the first render, including before token/profile hydration.
 const pageReturn = useHallPageReturn({ owner: () => hallIdentityScope.value, epoch: () => apiStore.authorizationGeneration,
   prepareTarget: (record, current) => restoreReturnTarget(record, current) })
@@ -1443,6 +1448,7 @@ const activePanelTitle = computed(() => {
   if (renderedPanel.value === 'draft') return '提出需求'
   if (renderedPanel.value === 'tasks' && formalTaskRef.value) return ['completed', 'archived'].includes(formalTaskRef.value.status) ? '成果与验收记录' : '正式成果与验收'
   if (renderedPanel.value === 'formalDraft') return '提出需求'
+  if (renderedPanel.value === 'armory') return '兵工坊'
   if (renderedPanel.value === 'help') return '使用帮助'
   if (renderedPanel.value === 'messages') return '消息'
   if (renderedPanel.value === 'item') return overviewItemRef.value?.sourceType === 'DRAFT' ? '继续草稿' : '事项进展'
