@@ -51,8 +51,8 @@ describe('Juyi Hall mini-program file bridge', () => {
     const actions = [...markup.matchAll(/<button\b([^>]*)>([^<]*)<\/button>/g)]
     expect(actions).to.have.length(3)
     for (const [index, [condition, handler, label]] of [
-      ['written', 'openFile', '打开文件'],
-      ['written && canShare', 'shareFile', '分享文件到微信'],
+      ['written', 'openFile', '{{openLabel}}'],
+      ['written && canShare', 'shareFile', '{{shareLabel}}'],
       ['done', 'returnToSource', '{{returnLabel}}']
     ].entries()) {
       expect(actions[index][1]).to.include(`wx:if="{{${condition}}}"`).and.include(`bindtap="${handler}"`)
@@ -537,10 +537,9 @@ describe('optional download banner', () => {
 })
 
 
-describe('uniform file opening without a format whitelist', () => {
+describe('document and unknown file opening without a download format whitelist', () => {
   for (const [name, mime] of [
     ['a.pdf', 'application/pdf'], ['a.docx', 'application/octet-stream'],
-    ['image-edit-0.png', 'image/png'], ['photo.jpg', 'image/jpeg'],
     ['notes.txt', 'text/plain'], ['archive.zip', 'application/zip'],
     ['data.custom', 'application/x-custom'], ['README', 'application/octet-stream']
   ]) it(`delegates ${name} to the platform without an explicit fileType`, () => {
