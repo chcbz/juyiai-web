@@ -10,7 +10,8 @@
         <button :disabled="busy" @click="$router.push(publicEntryTarget(`/quick-tools/${encodeURIComponent(tool.code)}/draft`, $route.query))">预览</button>
         <button class="publish" :class="{ changed: tool.changed }" :aria-label="tool.changed ? '发布，有未发布的改动' : '发布'" :title="tool.changed ? '有未发布的改动' : undefined" :disabled="busy" @click="inspect(tool,'publish')">发布</button>
         <button v-if="tool.published" :disabled="busy" @click="inspect(tool,'withdraw')">下架</button>
-        <button v-if="tool.published" :disabled="busy" @click="download(tool)">下载小程序码</button></div>
+        <button v-if="tool.published" :disabled="busy" @click="download(tool)">下载小程序码</button>
+        <button v-if="!tool.published" :disabled="busy" @click="inspect(tool,'delete')">删除</button></div>
       <section v-if="panel?.code===tool.code && panel.mode==='basics'" class="detail">
         <h3>基本信息</h3><p>仅保存到草稿，发布后才对外生效。</p>
         <label>工具名称<input v-model="panel.title" maxlength="80" :disabled="busy"></label>
@@ -20,14 +21,15 @@
         <button :disabled="busy" @click="panel=null">取消</button>
       </section>
       <section v-else-if="panel?.code===tool.code" class="detail">
-        <h3>{{ panel.mode==='publish'?'确认发布':'确认下架' }}</h3>
-        <template v-if="panel.mode!=='withdraw'">
+        <h3>{{ actionLabel[panel.mode] }}</h3>
+        <template v-if="panel.mode==='publish'">
           <strong>{{ panel.document.title }}</strong><p>{{ panel.document.description }}</p>
           <template v-if="panel.document.operation==='task'"><p>每次 {{ panel.document.priceWen }} 文 · {{ panel.document.delivery }}</p></template>
         </template>
         <label v-if="panel.mode==='publish'">发布范围<select v-model="listed"><option :value="true">公开展示在首页</option><option :value="false">仅凭链接或小程序码访问</option></select></label>
+        <p v-if="panel.mode==='delete'">删除「{{ tool.title }}」后无法恢复，已创建的事项不受影响。</p>
         <p v-if="panel.mode==='withdraw'">下架「{{ tool.title }}」后，原链接和小程序码将不能打开工具。草稿仍然保留。</p>
-        <button :disabled="busy" @click="apply(tool)">{{ panel.mode==='publish'?'确认发布':'确认下架' }}</button>
+        <button :disabled="busy" @click="apply(tool)">{{ actionLabel[panel.mode] }}</button>
         <button :disabled="busy" @click="panel=null">取消</button>
       </section>
       <form v-if="selected === tool.code" @submit.prevent="discuss(tool)">
@@ -43,6 +45,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { agentApi } from '../../composables/useHttp.js'
 import { saveOutputBlob } from '../../utils/outputDownload.js'
 import { publicEntryTarget } from '../../utils/publicEntryNavigation.js'
+const actionLabel={publish:'确认发布',withdraw:'确认下架',delete:'确认删除'}
 const panel=ref(null),listed=ref(true)
 const props=defineProps({agents:{type:Array,required:true}})
 const emit=defineEmits(['optimize'])
@@ -57,6 +60,7 @@ function inspect(tool,mode){return run(async()=>{
   panel.value=null;selected.value=''; const d=await agentApi.get(`/my-tools/${encodeURIComponent(tool.code)}/draft`,{},options)
   if(ctrl.signal.aborted)return
   tool.changed=d.changed;tool.published=d.published;tool.listed=d.listed;tool.title=d.document.title
+  if(mode==='delete' && d.published){note.value='工具已发布，请先下架再删除。';return}
   if(mode==='withdraw' && !d.published){note.value='该工具已经下架。';return}
   listed.value=d.published?d.listed:true;panel.value={...d,code:tool.code,mode,title:d.document.title,description:d.document.description}
 })}
@@ -69,11 +73,15 @@ function saveBasics(tool){return run(async()=>{
   }catch(e){if(e.status!==409)throw e;d.stale=true;note.value='草稿已变更，本次未保存。请复制要保留的内容，再重新读取。'}
 })}
 function apply(tool){return run(async()=>{
-  const draft=panel.value;if(!draft || draft.code!==tool.code || !['publish','withdraw'].includes(draft.mode))return
+  const draft=panel.value;if(!draft || draft.code!==tool.code || !['publish','withdraw','delete'].includes(draft.mode))return
   panel.value=null
   try {
     const result=await agentApi.post(`/my-tools/${encodeURIComponent(tool.code)}/${draft.mode}`,{revision:draft.revision,...(draft.mode==='publish'?{listed:listed.value}:{})},options)
     if(ctrl.signal.aborted)return
+    if(draft.mode==='delete'){
+      if(result.deleted!==true){note.value='删除未确认，请重新读取工具列表。';return}
+      items.value=items.value.filter(item=>item.code!==tool.code);note.value='工具已删除。';return
+    }
     tool.changed=false;tool.published=result.published;tool.listed=result.listed;note.value=result.published?'工具已发布。':'工具已下架，草稿已保留。'
   } catch(e){
     if(ctrl.signal.aborted)return

@@ -10,7 +10,7 @@ function fixture(document, initial={}) {
   const agentApi = {
     get: async path => path === '/my-tools' ? { items:[{code,title:document.title,...draft}],next:'' } : {...draft},
     post: async (path,data) => {
-      writes.push([path,data]); if(path.endsWith('/basics'))return {revision:data.revision+1,changed:true}; draft.published=path.endsWith('/publish'); draft.listed=data.listed===true; draft.revision++; return {...draft}
+      writes.push([path,data]); if(path.endsWith('/delete'))return {deleted:true}; if(path.endsWith('/basics'))return {revision:data.revision+1,changed:true}; draft.published=path.endsWith('/publish'); draft.listed=data.listed===true; draft.revision++; return {...draft}
     }
   }
   const component=compile('src/components/juyiting/HallArmory.vue','armory',{'../../composables/useHttp.js':{agentApi},'../../utils/outputDownload.js':{},'../../utils/publicEntryNavigation.js':{publicEntryTarget}})
@@ -23,6 +23,13 @@ describe('兵工坊',()=>{
     const {w,click,writes,navigations}=fixture({title:'分摊',operation:'divide',digits:2,leftLabel:'总额',rightLabel:'人数'});try{
       await flushPromises();await click('预览');expect(navigations).to.deep.equal([{path:`/quick-tools/${code}/draft`,query:{nativeOrientation:'portrait'}}]);expect(w.find('input').exists()).to.equal(false);await click('发布');expect(writes).to.be.empty
       await w.get('select').setValue('false');await click('确认发布');expect(writes[0]).to.deep.equal([`/my-tools/${code}/publish`,{revision:2,listed:false}]);expect(w.text()).to.contain('凭码访问');await click('下架');await click('取消');expect(writes).to.have.length(1);await click('下架');await click('确认下架');expect(writes[1]).to.deep.equal([`/my-tools/${code}/withdraw`,{revision:3}]);expect(w.text()).not.to.contain('下载小程序码')
+    }finally{w.unmount()}
+  })
+  it('requires withdrawal and explicit confirmation before removing the draft',async()=>{
+    const {w,click,writes}=fixture({title:'验收工具',operation:'none'},{published:true});try{
+      await flushPromises();expect(w.findAll('button').some(b=>b.text()==='删除')).to.equal(false)
+      await click('下架');await click('确认下架');await click('删除');await click('取消');expect(writes).to.have.length(1)
+      await click('删除');expect(w.text()).to.contain('无法恢复');await click('确认删除');expect(writes[1]).to.deep.equal([`/my-tools/${code}/delete`,{revision:3}]);expect(w.find('article').exists()).to.equal(false)
     }finally{w.unmount()}
   })
   it('edits only the basic draft fields without publishing or entering a conversation',async()=>{
