@@ -3454,7 +3454,10 @@ onMounted(async () => {
     if (hasHydratedIdentity(globalStore.user)) emit('onboarding-auth-ready', initializationGeneration)
     pageReturn.refreshPending()
     if (pageReturn.explicit) await pageReturn.start()
-    else await activateHome()
+    else {
+      await activateHome()
+      if (initializationIsCurrent() && router.currentRoute.value.query.panel === 'armory') openPanel('armory', {root:true})
+    }
   } finally {
     // Include child picker activation in the gate; failures/auth changes must not
     // leave an invisible hall or a permanent loading screen.

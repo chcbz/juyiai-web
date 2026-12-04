@@ -16,3 +16,5 @@
 .tool-sheet :is(input,textarea,button,a):focus-visible {outline:2px solid #85603b;outline-offset:3px}
 .tool-sheet p[role=status]:empty {margin:0}
 .tool-sheet .tool-progress {padding:12px 16px;border-radius:10px;background:#eaf1eb;color:#26483c;font-weight:600}
+
+.tool-sheet .tool-draft-notice{margin:12px 0;padding:10px 14px;border-left:3px solid #a9824a;background:#f8f3e8;color:#584831;font-size:14px;line-height:1.6}.tool-draft-notice small{display:block}

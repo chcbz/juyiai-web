@@ -75,6 +75,7 @@ function renderSupplement() {
   $('.workbench-message-action')?.setAttribute('data-prototype-page','messages');
   $$('.workbench-account-action,.workbench-sidebar-account').forEach(e=>e.dataset.prototypePage='account');
   $('.workbench-map-entry')?.setAttribute('data-prototype-page','map');
+  const grid=$('.mine-grid');if(grid&&!grid.querySelector('[data-armory-link]')){const b=document.createElement('button');b.dataset.armoryLink='true';b.textContent='兵工坊';b.onclick=()=>location.assign('armory.html');grid.append(b)}
   $$('.mine-grid button').forEach(e=>{const text=e.textContent;if(text.includes('典籍阁'))e.dataset.prototypePage='library';else if(text.includes('消息'))e.dataset.prototypePage='messages';else if(text.includes('实景'))e.dataset.prototypePage='map';else if(text.includes('个人中心'))e.dataset.prototypePage='account';});
   if(page==='agents') $$('.panel-toolbar button').filter(e=>e.textContent.includes('招贤令')).forEach(e=>e.dataset.prototypePage='catalog');
   if(page==='workspace') $$('.treasure-file-row').forEach((row,i)=>row.insertAdjacentHTML('beforeend',button('版本与管理','ui-file',`data-id="${[...catalog,...state.saved.map(asset)][i]?.id||'ref-brief'}"`)));

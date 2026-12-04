@@ -1,30 +1,43 @@
 import { expect } from 'chai'
 import { mount, flushPromises } from '@vue/test-utils'
 import { compile } from './helpers/compile-vue-component.js'
-import { evaluateTool } from '../src/components/tools/madeTool.js'
+import { publicEntryTarget } from '../src/utils/publicEntryNavigation.js'
+import { evaluateTool, validCode } from '../src/components/tools/madeTool.js'
 
 const code = 't_' + 'a'.repeat(22)
-function fixture(document) {
-  const writes = [], draft = { document, published:false, listed:false, revision:2 }
+function fixture(document, initial={}) {
+  const writes = [], draft = { document, published:false, listed:false, revision:2, changed:false, ...initial }
   const agentApi = {
-    get: async path => path === '/my-tools' ? { items:[{code,title:document.title}],next:'' } : {...draft},
+    get: async path => path === '/my-tools' ? { items:[{code,title:document.title,...draft}],next:'' } : {...draft},
     post: async (path,data) => {
-      writes.push([path,data]); draft.published=path.endsWith('/publish'); draft.listed=data.listed===true; draft.revision++; return {...draft}
+      writes.push([path,data]); if(path.endsWith('/basics'))return {revision:data.revision+1,changed:true}; draft.published=path.endsWith('/publish'); draft.listed=data.listed===true; draft.revision++; return {...draft}
     }
   }
-  const component=compile('src/components/juyiting/HallArmory.vue','armory',{'../../composables/useHttp.js':{agentApi},'../../utils/outputDownload.js':{},'../tools/madeTool.js':{evaluateTool}})
-  const w=mount(component,{props:{agents:[]}})
+  const component=compile('src/components/juyiting/HallArmory.vue','armory',{'../../composables/useHttp.js':{agentApi},'../../utils/outputDownload.js':{},'../../utils/publicEntryNavigation.js':{publicEntryTarget}})
+  const navigations=[]; const w=mount(component,{props:{agents:[]},global:{mocks:{$router:{push:t=>navigations.push(t)},$route:{query:{nativeOrientation:'portrait'}}}}})
   const click=async text=>{await w.findAll('button').find(b=>b.text()===text).trigger('click'); await flushPromises()}
-  return { w,click,writes }
+  return { w,click,writes,navigations }
 }
 describe('兵工坊',()=>{
   it('previews the current calculation locally, confirms the visibility and withdraws only after confirmation',async()=>{
-    const {w,click,writes}=fixture({title:'分摊',operation:'divide',digits:2,leftLabel:'总额',rightLabel:'人数'});try{
-      await flushPromises();await click('预览');await w.findAll('input')[0].setValue('12');await w.findAll('input')[1].setValue('3');expect(w.text()).to.contain('4.00');await click('关闭预览');await click('发布');expect(writes).to.be.empty
+    const {w,click,writes,navigations}=fixture({title:'分摊',operation:'divide',digits:2,leftLabel:'总额',rightLabel:'人数'});try{
+      await flushPromises();await click('预览');expect(navigations).to.deep.equal([{path:`/quick-tools/${code}/draft`,query:{nativeOrientation:'portrait'}}]);expect(w.find('input').exists()).to.equal(false);await click('发布');expect(writes).to.be.empty
       await w.get('select').setValue('false');await click('确认发布');expect(writes[0]).to.deep.equal([`/my-tools/${code}/publish`,{revision:2,listed:false}]);expect(w.text()).to.contain('凭码访问');await click('下架');await click('取消');expect(writes).to.have.length(1);await click('下架');await click('确认下架');expect(writes[1]).to.deep.equal([`/my-tools/${code}/withdraw`,{revision:3}]);expect(w.text()).not.to.contain('下载小程序码')
     }finally{w.unmount()}
   })
-  it('task preview accepts sample input but never sends an order',async()=>{
-    const {w,click,writes}=fixture({title:'出图',operation:'task',priceWen:12,inputLabel:'要求',delivery:'图片'});try{await flushPromises();await click('预览');await w.get('textarea').setValue('一只鸟');expect(w.text()).to.contain('12 文');expect(w.text()).not.to.contain('确认按');expect(writes).to.be.empty}finally{w.unmount()}
+  it('edits only the basic draft fields without publishing or entering a conversation',async()=>{
+    const {w,click,writes}=fixture({title:'旧名称',description:'旧简介',operation:'none'},{published:true});try{await flushPromises();const labels=w.findAll('button').map(b=>b.text());expect(labels.slice(0,2)).to.deep.equal(['基本信息','功能优化']);await click('基本信息');await w.get('input').setValue('不保存');await click('取消');expect(writes).to.be.empty;await click('基本信息');expect(w.get('input').element.value).to.equal('旧名称');await w.get('input').setValue(' 新名称 ');await w.get('textarea').setValue('新简介');await click('保存草稿');expect(writes).to.deep.equal([[`/my-tools/${code}/basics`,{revision:2,title:'新名称',description:'新简介'}]]);expect(w.get('.card-head strong').text()).to.equal('新名称');expect(w.find('button.publish.changed').exists()).to.equal(true)}finally{w.unmount()}
+  })
+  it('keeps one publish action and clears its change dot only on successful publication',async()=>{
+    const {w,click}=fixture({title:'草稿',operation:'none'},{published:true,changed:true});try{await flushPromises();expect(w.get('button.publish.changed').text()).to.equal('发布');await click('发布');await click('取消');expect(w.find('button.publish.changed').exists()).to.equal(true);await click('发布');await click('确认发布');expect(w.find('button.publish.changed').exists()).to.equal(false);expect(w.get('button.publish').text()).to.equal('发布')}finally{w.unmount()}
+  })
+  for(const task of [true,false]) it(`loads the actual ${task?'task':'calculation'} page from the owner-only draft endpoint`,async()=>{
+    const reads=[];const document=task?{operation:'task',inputLabel:'提示',priceWen:12}:{operation:'divide',digits:2};const component=compile('src/components/tools/GeneratedTool.vue','draft',{'./TaskTool.vue':{name:'TaskTool',props:['draft','page'],render:()=>null},'./ToolDraftAction.vue':{},'../../stores/api.js':{useApiStore:()=>({})},'../../utils/publicEntryNavigation.js':{publicEntryTarget},'./madeTool.js':{evaluateTool,validCode},'../../composables/useHttp.js':{agentApi:{get:async(path,_,options)=>{reads.push([path,options.needAuth]);return {document,draftSha:'fixture-sha'}}}}});
+    const w=mount(component,{props:{draft:true,code},global:{stubs:{RouterLink:true},mocks:{$route:{query:{}}}}});try{await flushPromises();expect(reads).to.deep.equal([[`/my-tools/${code}/draft`,true]]);expect(w.get('aside').text().includes('按页面标价计费')).to.equal(task);if(task){expect(w.getComponent({name:'TaskTool'}).props('draft')).to.equal(true);expect(w.getComponent({name:'TaskTool'}).props('page').publicationSha).to.equal('fixture-sha')}else{await w.findAll('input')[0].setValue('12');await w.findAll('input')[1].setValue('3');expect(w.text()).to.include('4.00')}}finally{w.unmount()}
+  })
+  it('opens without charging and confirms against the private draft, never the public tool',async()=>{
+    const writes=[],navigation=[],route={path:`/quick-tools/${code}/draft`,query:{}};const sha='f'.repeat(64);
+    const component=compile('src/components/tools/TaskTool.vue','trial',{'vue-router':{useRoute:()=>route,useRouter:()=>({replace:r=>navigation.push(r)})},'../../stores/api.js':{useApiStore:()=>({})},'../../stores/global.js':{useGlobalStore:()=>({})},'../../stores/util.js':{useUtilStore:()=>({})},'../../utils/identityScope.js':{createHydratedIdentityScope:()=>'owner'},'../../composables/juyiting/useHallDeliveryReview.js':{useHallDeliveryReview:()=>({})},'./TaskToolResults.vue':{},'../outputs/OutputList.vue':{},'../../composables/useHttp.js':{agentApi:{post:async(...args)=>{writes.push(args);return {code,taskId:'trial-1',publicationSha:sha}}}}});
+    const w=mount(component,{props:{code,draft:true,page:{priceWen:12,publicationSha:sha}}});try{await w.get('textarea').setValue('一只鸟');expect(writes).to.be.empty;expect(w.get('button').text()).to.equal('确认按 12 文办理');await w.get('button').trigger('click');await flushPromises();expect(writes[0].slice(0,2)).to.deep.equal([`/tool-orders/${code}/draft`,{draftSha:sha,text:'一只鸟'}]);expect(writes[0][2].headers['Idempotency-Key']).to.be.a('string');expect(navigation[0]).to.deep.equal({path:route.path,query:{taskId:'trial-1'}})}finally{w.unmount()}
   })
 })
