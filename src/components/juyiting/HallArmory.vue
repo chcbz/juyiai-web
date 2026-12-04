@@ -14,9 +14,13 @@
         <button v-if="!tool.published" :disabled="busy" @click="inspect(tool,'delete')">删除</button></div>
       <section v-if="panel?.code===tool.code && panel.mode==='basics'" class="detail">
         <h3>基本信息</h3><p>仅保存到草稿，发布后才对外生效。</p>
-        <label>工具名称<input v-model="panel.title" maxlength="80" :disabled="busy"></label>
-        <label>工具简介<textarea v-model="panel.description" maxlength="1200" :disabled="busy" /></label>
-        <button :disabled="busy || panel.stale || !panel.title.trim() || !panel.description.trim() || (panel.title.trim()===panel.document.title && panel.description.trim()===panel.document.description)" @click="saveBasics(tool)">保存草稿</button>
+        <label v-for="row in panel.rows" :key="row.key">{{ labels.get(row.key) || row.key }}
+          <input v-if="row.type==='number'" v-model="row.value" :name="row.key" type="number" step="any" :disabled="busy">
+          <input v-else-if="row.type==='boolean'" v-model="row.value" :name="row.key" type="checkbox" :disabled="busy">
+          <textarea v-else v-model="row.value" :name="row.key" :rows="row.type==='json'?4:2" :disabled="busy" />
+        </label>
+        <p v-if="!readForm(panel.rows)" role="alert">请检查数值和 JSON 格式。</p>
+        <button :disabled="busy || panel.stale || !editedDocument" @click="saveBasics(tool)">保存草稿</button>
         <button v-if="panel.stale" :disabled="busy" @click="inspect(tool,'basics')">重新读取</button>
         <button :disabled="busy" @click="panel=null">取消</button>
       </section>
@@ -42,11 +46,17 @@
 </template>
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { labels, draftRows, readForm } from '../tools/draftFields.js'
 import { agentApi } from '../../composables/useHttp.js'
 import { saveOutputBlob } from '../../utils/outputDownload.js'
 import { publicEntryTarget } from '../../utils/publicEntryNavigation.js'
 const actionLabel={publish:'确认发布',withdraw:'确认下架',delete:'确认删除'}
 const panel=ref(null),listed=ref(true)
+const editedDocument=computed(()=>{
+  const p=panel.value;if(p?.mode!=='basics')return null
+  const doc=readForm(p.rows)
+  return doc && JSON.stringify(doc)!==JSON.stringify(p.document) ? doc : null
+})
 const props=defineProps({agents:{type:Array,required:true}})
 const emit=defineEmits(['optimize'])
 const own=computed(()=>props.agents.filter(a=>a.boundToMe && a.canOperate && !a.systemAgent))
@@ -62,14 +72,14 @@ function inspect(tool,mode){return run(async()=>{
   tool.changed=d.changed;tool.published=d.published;tool.listed=d.listed;tool.title=d.document.title
   if(mode==='delete' && d.published){note.value='工具已发布，请先下架再删除。';return}
   if(mode==='withdraw' && !d.published){note.value='该工具已经下架。';return}
-  listed.value=d.published?d.listed:true;panel.value={...d,code:tool.code,mode,title:d.document.title,description:d.document.description}
+  listed.value=d.published?d.listed:true;panel.value={...d,code:tool.code,mode,rows:draftRows(d.document)}
 })}
 function saveBasics(tool){return run(async()=>{
   const d=panel.value;if(d?.mode!=='basics' || d.code!==tool.code || d.stale)return
-  const title=d.title.trim(),description=d.description.trim()
-  try{const result=await agentApi.post(`/my-tools/${encodeURIComponent(tool.code)}/basics`,{revision:d.revision,title,description},options)
+  const document=editedDocument.value;if(!document)return
+  try{const result=await agentApi.post(`/my-tools/${encodeURIComponent(tool.code)}/draft`,{revision:d.revision,document},options)
     if(ctrl.signal.aborted)return
-    tool.title=title;tool.changed=result.changed;panel.value=null;note.value='基本信息已保存到草稿。'
+    tool.title=document.title;tool.changed=result.changed;panel.value=null;note.value='基本信息已保存到草稿。'
   }catch(e){if(e.status!==409)throw e;d.stale=true;note.value='草稿已变更，本次未保存。请复制要保留的内容，再重新读取。'}
 })}
 function apply(tool){return run(async()=>{

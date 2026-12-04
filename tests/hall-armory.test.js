@@ -4,16 +4,17 @@ import { compile } from './helpers/compile-vue-component.js'
 import { publicEntryTarget } from '../src/utils/publicEntryNavigation.js'
 import { evaluateTool, validCode } from '../src/components/tools/madeTool.js'
 
+import * as draftFields from '../src/components/tools/draftFields.js'
 const code = 't_' + 'a'.repeat(22)
 function fixture(document, initial={}) {
   const writes = [], draft = { document, published:false, listed:false, revision:2, changed:false, ...initial }
   const agentApi = {
     get: async path => path === '/my-tools' ? { items:[{code,title:document.title,...draft}],next:'' } : {...draft},
     post: async (path,data) => {
-      writes.push([path,data]); if(path.endsWith('/delete'))return {deleted:true}; if(path.endsWith('/basics'))return {revision:data.revision+1,changed:true}; draft.published=path.endsWith('/publish'); draft.listed=data.listed===true; draft.revision++; return {...draft}
+      writes.push([path,data]); if(path.endsWith('/delete'))return {deleted:true}; if(path.endsWith('/draft'))return {revision:data.revision+1,changed:true}; draft.published=path.endsWith('/publish'); draft.listed=data.listed===true; draft.revision++; return {...draft}
     }
   }
-  const component=compile('src/components/juyiting/HallArmory.vue','armory',{'../../composables/useHttp.js':{agentApi},'../../utils/outputDownload.js':{},'../../utils/publicEntryNavigation.js':{publicEntryTarget}})
+  const component=compile('src/components/juyiting/HallArmory.vue','armory',{'../tools/draftFields.js':draftFields,'../../composables/useHttp.js':{agentApi},'../../utils/outputDownload.js':{},'../../utils/publicEntryNavigation.js':{publicEntryTarget}})
   const navigations=[]; const w=mount(component,{props:{agents:[]},global:{mocks:{$router:{push:t=>navigations.push(t)},$route:{query:{nativeOrientation:'portrait'}}}}})
   const click=async text=>{await w.findAll('button').find(b=>b.text()===text).trigger('click'); await flushPromises()}
   return { w,click,writes,navigations }
@@ -33,7 +34,16 @@ describe('兵工坊',()=>{
     }finally{w.unmount()}
   })
   it('edits only the basic draft fields without publishing or entering a conversation',async()=>{
-    const {w,click,writes}=fixture({title:'旧名称',description:'旧简介',operation:'none'},{published:true});try{await flushPromises();const labels=w.findAll('button').map(b=>b.text());expect(labels.slice(0,2)).to.deep.equal(['基本信息','功能优化']);await click('基本信息');await w.get('input').setValue('不保存');await click('取消');expect(writes).to.be.empty;await click('基本信息');expect(w.get('input').element.value).to.equal('旧名称');await w.get('input').setValue(' 新名称 ');await w.get('textarea').setValue('新简介');await click('保存草稿');expect(writes).to.deep.equal([[`/my-tools/${code}/basics`,{revision:2,title:'新名称',description:'新简介'}]]);expect(w.get('.card-head strong').text()).to.equal('新名称');expect(w.find('button.publish.changed').exists()).to.equal(true)}finally{w.unmount()}
+    const {w,click,writes}=fixture({title:'旧名称',description:'旧简介',operation:'none'},{published:true});try{await flushPromises();const labels=w.findAll('button').map(b=>b.text());expect(labels.slice(0,2)).to.deep.equal(['基本信息','功能优化']);await click('基本信息');await w.get('[name=title]').setValue('不保存');await click('取消');expect(writes).to.be.empty;await click('基本信息');expect(w.get('[name=title]').element.value).to.equal('旧名称');await w.get('[name=title]').setValue('新名称');await w.get('[name=description]').setValue('新简介');await click('保存草稿');expect(writes).to.deep.equal([[`/my-tools/${code}/draft`,{revision:2,document:{title:'新名称',description:'新简介',operation:'none'}}]]);expect(w.get('.card-head strong').text()).to.equal('新名称');expect(w.find('button.publish.changed').exists()).to.equal(true)}finally{w.unmount()}
+  })
+  it('renders actual JSON keys and preserves them when operation changes',async()=>{
+    const doc={title:'测试',description:'说明',operation:'divide',digits:2,enabled:false,extra:{a:[1,2]},nullable:null}
+    const {w,click,writes}=fixture(doc);try{
+      await flushPromises();await click('基本信息');expect(w.findAll('.detail [name]').map(f=>f.element.name)).to.deep.equal(Object.keys(doc));
+      await w.get('[name=operation]').setValue('task');expect(w.find('[name=priceWen]').exists()).to.equal(false)
+      await w.get('[name=digits]').setValue('0');await w.get('[name=enabled]').setValue(true);await w.get('[name=extra]').setValue('{');await click('保存草稿');expect(writes).to.be.empty
+      await w.get('[name=extra]').setValue('{"a":[]}');await click('保存草稿');expect(writes[0][1].document).to.deep.equal({...doc,operation:'task',digits:0,enabled:true,extra:{a:[]}})
+    }finally{w.unmount()}
   })
   it('keeps one publish action and clears its change dot only on successful publication',async()=>{
     const {w,click}=fixture({title:'草稿',operation:'none'},{published:true,changed:true});try{await flushPromises();expect(w.get('button.publish.changed').text()).to.equal('发布');await click('发布');await click('取消');expect(w.find('button.publish.changed').exists()).to.equal(true);await click('发布');await click('确认发布');expect(w.find('button.publish.changed').exists()).to.equal(false);expect(w.get('button.publish').text()).to.equal('发布')}finally{w.unmount()}
