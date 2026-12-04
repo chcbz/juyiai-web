@@ -100,7 +100,19 @@ function download(tool){return run(async()=>{const image=await agentApi.get(`/my
   const blob=new Blob([Uint8Array.from(atob(image.base64),c=>c.charCodeAt(0))],{type:image.mime});await saveOutputBlob({blob,item:{name:`${tool.title}-小程序码.${image.mime==='image/png'?'png':'jpg'}`},signal:ctrl.signal});note.value='已发起保存，请在设备上确认。'})}
 </script>
 <style scoped>
-.armory{max-width:720px;margin:auto;padding:16px;color:#28342e}.armory h2{margin:0;font-size:21px}.armory p,.armory small{color:#58665c}.armory article{background:#fffefa;border:1px solid #dddcd4;border-radius:12px;padding:16px;margin:12px 0;overflow-wrap:anywhere}.armory article>small{display:block;margin:4px 0 12px}.armory button,.armory select{padding:8px 12px;margin:3px;border:1px solid #d4c8bf;border-radius:8px;background:#fff;color:#813d2d}.armory form{margin-top:10px}.armory form small{display:block}.armory button:disabled{opacity:.5}
+.armory {
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: 720px;
+  min-height: 0;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: 16px;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  color: #28342e;
+}
+.armory h2{margin:0;font-size:21px}.armory p,.armory small{color:#58665c}.armory article{background:#fffefa;border:1px solid #dddcd4;border-radius:12px;padding:16px;margin:12px 0;overflow-wrap:anywhere}.armory article>small{display:block;margin:4px 0 12px}.armory button,.armory select{padding:8px 12px;margin:3px;border:1px solid #d4c8bf;border-radius:8px;background:#fff;color:#813d2d}.armory form{margin-top:10px}.armory form small{display:block}.armory button:disabled{opacity:.5}
 .armory header{border-left:3px solid #97784f;padding-left:14px;margin-bottom:20px}.armory header p{margin:6px 0}.card-head,.actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.card-head{justify-content:space-between;margin-bottom:12px}.card-head strong{font-size:18px}.card-head small{background:#f0ece6;border-radius:16px;padding:4px 10px}.card-head .live{color:#255643;background:#e8f2ea}.armory button,.armory select{margin:0;min-height:42px}.armory .publish{background:#285446;color:white;border-color:#285446}.detail,.armory form{margin-top:14px;border-top:1px solid #e5ddd2;padding-top:14px}.detail h3{font-size:16px;margin:0 0 10px}.detail label{display:block;margin:10px 0}.detail :is(input,textarea,select){display:block;width:100%;box-sizing:border-box;max-width:100%;padding:8px;font:inherit}.detail button+button{margin-left:8px}.armory button:focus-visible{outline:2px solid #916738;outline-offset:2px}
 .publish.changed{position:relative}.publish.changed::after{content:"";position:absolute;right:-3px;top:-3px;width:9px;height:9px;background:#bc342f;border:2px solid #fffefa;border-radius:50%;box-sizing:content-box}
 </style>

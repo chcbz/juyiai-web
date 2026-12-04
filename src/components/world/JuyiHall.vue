@@ -20,6 +20,7 @@
       <button v-else-if="pageReturn.status.value === 'error'" type="button" @click="pageReturn.retry()">重试读取</button>
       <button type="button" @click="leaveReturn()">暂不恢复，回首页</button>
     </section>
+    <p v-if="armoryEntry && !homeActivated" role="status">正在进入兵工坊…</p>
     <section v-if="pageReturn.status.value === 'readonly'" class="page-return-notice" role="status">
       <p>原现场已保存，当前议事不可编辑。不会自动关联或发送。</p>
       <pre>{{ pageReturn.record.value?.checkpoint?.draft ?? pageReturn.record.value?.snapshot.draft }}</pre>
@@ -1143,8 +1144,9 @@ const panelWhitelist = new Set(['agents', 'catalog', 'tasks', 'workspace', 'trea
 // Decide before the first render, including before token/profile hydration.
 const pageReturn = useHallPageReturn({ owner: () => hallIdentityScope.value, epoch: () => apiStore.authorizationGeneration,
   prepareTarget: (record, current) => restoreReturnTarget(record, current) })
-const homeActivated = ref(!pageReturn.explicit)
-const homeListsActive = ref(!pageReturn.explicit)
+const armoryEntry = !pageReturn.explicit && router.currentRoute.value.query.panel === 'armory'
+const homeActivated = ref(!pageReturn.explicit && !armoryEntry)
+const homeListsActive = ref(homeActivated.value)
 const returnBlocking = pageReturn.busy
 watch(pageReturn.held, value => emit('return-active', value), { immediate: true })
 const activePanel = ref('')
@@ -3455,8 +3457,9 @@ onMounted(async () => {
     pageReturn.refreshPending()
     if (pageReturn.explicit) await pageReturn.start()
     else {
+      // Select the destination before mounting home or awaiting its background reads.
+      if (router.currentRoute.value.query.panel === 'armory') openPanel('armory', {root:true})
       await activateHome()
-      if (initializationIsCurrent() && router.currentRoute.value.query.panel === 'armory') openPanel('armory', {root:true})
     }
   } finally {
     // Include child picker activation in the gate; failures/auth changes must not
