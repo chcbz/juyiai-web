@@ -1,30 +1,9 @@
 <template>
   <section aria-label="办理工具事项">
-    <CodeToolFrame :key="JSON.stringify([code,page.publicationSha,scope,api.authorizationGeneration])" :files="page.files" :title="page.title" :state="toolState" :download="requestDownload" :read-preview="readPreview" :submit="requestConfirmation" @input-change="stageInput" />
-    <section v-if="downloadIntent" aria-label="确认下载"><p>将下载本次事项的成果文件。</p><button @click="finishDownload(true)">确认下载</button><button @click="finishDownload(false)">取消</button></section>
-    <div v-if="!taskId" class="tool-order-bar" aria-label="办理事项">
-      <template v-if="scope"><HallMaterialPicker v-model="materials" :identity-scope="scope" :identity-epoch="api.authorizationGeneration" :wechat-context="materialContext" :disabled="busy || !!intent" />
-        <p v-if="pageReturn.error.value" role="alert">{{ pageReturn.error.value }} <button @click="pageReturn.leave()">放弃本次返回</button></p>
-      </template>
-      <button class="tool-primary" :disabled="busy || pageReturn.held.value || !text.trim()" @click="scope ? confirm() : login()">{{ busy ? '正在提交…' : intent ? '核对上次提交' : (scope ? '' : '登录后') + page.title + ' · ' + page.priceWen + ' 文' }}</button>
-    </div>
-    <button v-if="taskId && !scope" @click="login">登录查看本人事项</button>
-    <p role="status">{{ message }}</p>
-    <section v-if="owned" aria-label="交付状态">
-      <p v-if="review.context.value?.taskState === 'COMPLETED'">事项已完成</p><p v-else-if="review.context.value?.currentDelivery">已有正式交付</p>
-      <button v-if="review.error.value" :disabled="review.loading.value" @click="review.refresh()">刷新办理状态</button>
-      <button v-if="review.canReview.value && !review.dialogOpen.value" @click="review.openConfirmation()">核对本次交付</button>
-      <div v-if="review.dialogOpen.value"><p>{{ review.frozenContext.value.currentDelivery.summary }}</p>
-        <ul><li v-for="item in review.frozenContext.value.currentDelivery.items" :key="item.artifactId+':'+item.artifactVersion">{{ item.purpose }} · 版本 {{ item.artifactVersion }}</li></ul>
-        <p>确认后将验收这一批成果，完成事项。</p>
-        <button :disabled="review.operation.value.busy" @click="review.confirmAcceptance()">确认验收</button>
-        <button :disabled="review.operation.value.busy" @click="review.close()">返回</button>
-      </div>
-      <button v-if="review.recoveryNeeded.value" :disabled="review.operation.value.busy" @click="review.checkOriginal()">核对原验收记录</button>
-      <p role="status">{{ review.error.value || review.operation.value.message }}</p>
-    </section>
-    <TaskToolResults ref="results" @tool-state="resultState=$event" v-if="owned" :key="JSON.stringify([scope,taskId,api.authorizationGeneration])" :identity="scope" :task-id="taskId" :generation="api.authorizationGeneration" :review="review" />
-    <OutputList v-if="owned && review.context.value?.currentDelivery" :key="scope+taskId" :source="{type:'task',id:taskId}" :identity-fingerprint="scope" />
+    <CodeToolFrame :key="JSON.stringify([code,page.publicationSha,scope,api.authorizationGeneration])" :files="page.files" :title="page.title" :state="toolState" :download="requestDownload" :read-preview="readPreview" :submit="submitFromTool" :pick="pickMaterials" />
+    <HallMaterialPicker v-if="scope && !taskId" ref="picker" dialog-only v-model="materials" :identity-scope="scope" :identity-epoch="api.authorizationGeneration" :wechat-context="materialContext" />
+    <p v-if="pageReturn.error.value" role="alert">{{ pageReturn.error.value }}</p>
+    <TaskToolResults v-if="owned" hidden ref="results" @tool-state="resultState=$event" :key="JSON.stringify([scope,taskId,api.authorizationGeneration])" :identity="scope" :task-id="taskId" :generation="api.authorizationGeneration" :review="review" />
   </section>
 </template>
 <script setup>
@@ -38,7 +17,6 @@ import { useUtilStore } from '../../stores/util.js'
 import { useHallDeliveryReview } from '../../composables/juyiting/useHallDeliveryReview.js'
 import CodeToolFrame from './CodeToolFrame.vue'
 import TaskToolResults from './TaskToolResults.vue'
-import OutputList from '../outputs/OutputList.vue'
 import {useHallPageReturn,useHallReturnReceiver} from '../../composables/juyiting/useHallPageReturn.js'
 import {returnSnapshot,returnTarget,returnTargetKey} from '../../utils/pageReturnState.js'
 import {hasWechatImportReturn} from '../../utils/miniProgramMaterialBridge.js'
@@ -65,31 +43,23 @@ async function readPreview(id){
   if(current!==generation||!sameVersion.value)throw Error('事项已切换')
   return blob
 }
-const downloadIntent=ref(null)
 function requestDownload(id){
-  if(!sameVersion.value || downloadIntent.value || !toolState.value.outputs.some(x=>x.outputId===id))throw Error('未知成果')
-  return new Promise((resolve,reject)=>{downloadIntent.value={id,resolve,reject}})
+  if(!sameVersion.value || !toolState.value.outputs.some(x=>x.outputId===id))throw Error('未知成果')
+  return results.value.saveToolOutput(id)
 }
-async function finishDownload(accepted){
-  const intent=downloadIntent.value;downloadIntent.value=null;if(!intent)return
-  try{if(!accepted||!sameVersion.value||!results.value)throw Error('未确认下载');await results.value.saveToolOutput(intent.id);intent.resolve(true)}catch(e){intent.reject(e)}
+const picker=ref(null)
+function pickMaterials(input){
+  if(!scope.value){login();throw Error('请先登录')}
+  if(!picker.value||busy.value||intent.value||pageReturn.held.value)throw Error('当前无法选择资料')
+  text.value=input;picker.value.open();return true
 }
 const review=useHallDeliveryReview({taskId,identityScope:scope,authorizationGeneration:()=>api.authorizationGeneration,enabled:owned})
 const util=useUtilStore()
 watch(()=>api.authorizationGeneration,(_,__,cleanup)=>{if(scope.value || !util.getLocalStorage('api_token'))return;const c=new AbortController();cleanup(()=>c.abort());void api.getUserInfo({signal:c.signal}).catch(()=>{})},{immediate:true})
-const awaiting=ref(null)
-function cancelRequest(){awaiting.value?.reject(new Error('未确认办理'));awaiting.value=null;text.value=''}
-// The frame may stage text, but only the host button can place a paid order.
-function stageInput(input){if(!taskId.value && !intent.value && !awaiting.value && !busy.value && !pageReturn.held.value)text.value=input}
-function requestConfirmation(input){
-  if(taskId.value || awaiting.value || busy.value || intent.value || pageReturn.held.value || text.value)return Promise.reject(new Error('操作不可用'))
-  text.value=input
-  return new Promise((resolve,reject)=>{awaiting.value={resolve,reject}})
-}
 const pendingKey=()=>JSON.stringify([props.draft?'tool-draft-pending':'tool-pending',scope.value,props.code]);const loginKey=()=>`${props.draft?'tool-draft-login':'tool-login'}:${props.code}`
 function login(){if(!taskId.value)sessionStorage.setItem(loginKey(),JSON.stringify({text:text.value,sha:props.page.publicationSha,expires:Date.now()+600000}));api.beginAuthorization(route.fullPath)}
 watch([scope,taskId,()=>props.code,()=>props.page.publicationSha,()=>api.authorizationGeneration],async()=>{
-  const ticket=++generation;void finishDownload(false);resultState.value=null;materials.value=[];if(awaiting.value)cancelRequest();receipt.value=null;intent.value=null;busy.value=false;text.value='';message.value=''
+  const ticket=++generation;resultState.value=null;materials.value=[];receipt.value=null;intent.value=null;busy.value=false;text.value='';message.value=''
   if(!scope.value)return
   try {
     if(taskId.value){const r=await agentApi.get(`/tool-orders/${props.code}/${encodeURIComponent(taskId.value)}`);if(ticket===generation){receipt.value=r;message.value=`事项 ${r.taskId} · 本次约定 ${r.priceWen} 文`};return}
@@ -97,16 +67,19 @@ watch([scope,taskId,()=>props.code,()=>props.page.publicationSha,()=>api.authori
     const loginDraft=JSON.parse(sessionStorage.getItem(loginKey())||'null');sessionStorage.removeItem(loginKey());if(loginDraft?.sha===props.page.publicationSha && loginDraft.expires>Date.now())text.value=loginDraft.text
   }catch{if(ticket===generation)message.value='无法读取当前账号的办理记录。'}
 },{immediate:true,flush:'sync'})
-onBeforeUnmount(()=>{generation++;void finishDownload(false);cancelRequest()})
-async function confirm(){if(!scope.value || pageReturn.held.value || busy.value || taskId.value || !text.value.trim())return
+onBeforeUnmount(()=>{generation++})
+async function submitFromTool(input){
+  if(pageReturn.held.value || busy.value || taskId.value || !input?.trim())throw Error('当前不可提交')
+  if(intent.value && (intent.value.sha!==props.page.publicationSha || intent.value.text!==input))throw Error('已有未确认的原请求，不能另行提交')
+  text.value=input
+  if(!scope.value){login();throw Error('请登录后重新点击办理')}
   const ticket=generation,storage=pendingKey();busy.value=true;message.value='正在提交…'
   try{const i=intent.value||{key:crypto.randomUUID(),sha:props.page.publicationSha,text:text.value,attachments:materials.value.map(({fileId,version})=>({fileId,version}))};sessionStorage.setItem(storage,JSON.stringify(i));intent.value=i
     const r=await agentApi.post(`/tool-orders/${props.code}${props.draft?'/draft':''}`,{[props.draft?'draftSha':'publicationSha']:i.sha,text:i.text,...(i.attachments?.length?{attachments:i.attachments}:{})},{headers:{'Idempotency-Key':i.key}})
-    if(ticket!==generation)return
+    if(ticket!==generation)throw Error('办理现场已切换')
     if(r?.code!==props.code || !r.taskId || r.publicationSha!==i.sha)throw Error('invalid receipt')
-    awaiting.value?.resolve({taskId:r.taskId});awaiting.value=null;await router.replace({path:route.path,query:{...Object.fromEntries(Object.entries(route.query).filter(([k])=>!['wechatImport','wechatFiles','wechatState'].includes(k))),taskId:r.taskId}});sessionStorage.removeItem(storage)
-  }catch(e){if(ticket===generation){message.value='提交未确认，请核对上次提交。';if(['INVALID_TASK_INPUT','TASK_INPUT_UNAVAILABLE'].includes(e?.code)){sessionStorage.removeItem(storage);intent.value=null;message.value='所选资料版本不可用；未创建事项，请重新选择。'}if(e?.status===409 && ['TOOL_PUBLICATION_CHANGED','TOOL_DRAFT_CHANGED'].includes(e?.code)){sessionStorage.removeItem(storage);intent.value=null;message.value=props.draft?'草稿已变更，请刷新后核对办理内容和价格。':'发布版本已变更，请刷新并核对新价格。'}}}
+    await router.replace({path:route.path,query:{...Object.fromEntries(Object.entries(route.query).filter(([k])=>!['wechatImport','wechatFiles','wechatState'].includes(k))),taskId:r.taskId}});sessionStorage.removeItem(storage);return {taskId:r.taskId}
+  }catch(e){if(ticket===generation){message.value='提交未确认，请核对上次提交。';if(['INVALID_TASK_INPUT','TASK_INPUT_UNAVAILABLE'].includes(e?.code)){sessionStorage.removeItem(storage);intent.value=null;message.value='所选资料版本不可用；未创建事项，请重新选择。'}if(e?.status===409 && ['TOOL_PUBLICATION_CHANGED','TOOL_DRAFT_CHANGED'].includes(e?.code)){sessionStorage.removeItem(storage);intent.value=null;message.value=props.draft?'草稿已变更，请刷新后核对办理内容和价格。':'发布版本已变更，请刷新并核对新价格。'}}throw Error(message.value||'提交未确认')}
   finally{if(ticket===generation)busy.value=false}
 }
 </script>
-<style scoped>.tool-order-bar{position:sticky;bottom:0;z-index:1;background:white;padding:8px 0 max(8px,env(safe-area-inset-bottom));}button{font:inherit;padding:.5em .9em}</style>

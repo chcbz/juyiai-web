@@ -1,6 +1,18 @@
 // Self-contained: serialized into the opaque frame before author JS runs.
 export function installToolSdk(ticket) {
   const channel = new MessageChannel(), port = channel.port1, pending = new Map(), listeners = new Set()
+  // Capture browser primitives and the private sender before author code is evaluated.
+  const send=port.postMessage.bind(port)
+  const phase=Function.prototype.call.bind(Object.getOwnPropertyDescriptor(Event.prototype,'eventPhase').get)
+  const closest=Function.prototype.call.bind(Element.prototype.closest)
+  let gesture=null
+  window.addEventListener('click',event=>{
+    if(event.isTrusted && event.target instanceof Element && closest(event.target,'button,input[type="submit"],input[type="button"],[role="button"],a[href]'))gesture=event
+  },true)
+  function consume(){
+    if(!gesture || !phase(gesture))throw Error('请直接点击工具中的操作按钮')
+    gesture=null
+  }
   let seq = 0, snapshot = null
   port.onmessage = ({data}) => {
     if (data?.event === 'state') {
@@ -15,12 +27,13 @@ export function installToolSdk(ticket) {
   }
   const request = (method, args) => new Promise((resolve,reject) => {
     if (pending.size >= 8) return reject(new Error('请先完成当前操作'))
-    const id = ++seq; pending.set(id,{resolve,reject}); port.postMessage({id,method,args})
+    const id = ++seq; pending.set(id,{resolve,reject}); send({id,method,args})
   })
   const watch = (listener) => {if(typeof listener!=='function')throw TypeError('callback required');listeners.add(listener);if(snapshot)listener(snapshot);return ()=>listeners.delete(listener)}
   Object.defineProperty(window,'juyi',{value:Object.freeze({
-    tasks:Object.freeze({setInput:({text})=>{if(typeof text!=='string'||text.length>4000)throw Error('输入不能超过 4000 字');port.postMessage({event:'input',text})},submit:({text})=>request('tasks.submit',{text}),watch}),
-    outputs:Object.freeze({readPreview:(outputId)=>request('outputs.readPreview',{outputId}),download:(outputId)=>request('outputs.download',{outputId})})
+    tasks:Object.freeze({submit:({text})=>{consume();return request('tasks.submit',{text})},watch}),
+    materials:Object.freeze({pick:({text=''}={})=>{consume();return request('materials.pick',{text})}}),
+    outputs:Object.freeze({readPreview:(outputId)=>request('outputs.readPreview',{outputId}),download:(outputId)=>{consume();return request('outputs.download',{outputId})}})
   })})
   parent.postMessage({kind:'tool-ready',ticket},'*',[channel.port2])
 }
