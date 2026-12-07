@@ -17,3 +17,13 @@
 .tool-sheet .tool-progress {padding:12px 16px;border-radius:10px;background:#eaf1eb;color:#26483c;font-weight:600}
 
 .tool-sheet .tool-draft-notice{margin:12px 0;padding:10px 14px;border-left:3px solid #a9824a;background:#f8f3e8;color:#584831;font-size:14px;line-height:1.6}.tool-draft-notice small{display:block}
+
+/* Keep notices in page flow. The authored frame scrolls in the space left by the header and footer. */
+.app-container:has(.made-tool){height:100dvh}
+.app-content:has(> .made-tool){overflow:hidden;overscroll-behavior-y:none}
+.tool-sheet.made-tool{display:flex;flex:1;flex-direction:column;min-height:0;overflow:hidden;padding-bottom:0}
+.made-tool > :is(.tool-nav,.tool-intro,.tool-draft-notice){flex:none}
+.tool-sheet.made-tool > iframe{flex:1;min-height:0;height:auto}
+.task-tool-layout{display:flex;flex-direction:column;flex:1;min-height:0}
+.tool-sheet .task-tool-layout > iframe{flex:1 1 0%;height:auto;min-height:0}
+.task-tool-layout > .activity-bar{flex:none}

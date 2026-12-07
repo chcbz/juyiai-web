@@ -9,16 +9,27 @@ if (location.hash === '#made-tool') addEventListener('load', () => {
   document.querySelector('main a').onclick = () => { location.hash = '#tool-home'; location.reload() }
 })
 if (location.hash === '#task-tool') addEventListener('load', () => {
-  document.body.innerHTML = `<main class="tool-sheet"><section class="tool-panel"><small>文字生图 · PNG</small><h1>图片生成</h1><p>输入你想要的画面，生成一张可预览、可下载的 PNG 图片。</p><label class="tool-field">描述画面<textarea maxlength="4000" placeholder="描述主体、环境、构图和风格……"></textarea></label><button class="tool-primary" type="button" disabled>生成图片 · 1 文</button></section><footer aria-label="办理进度"><small>离线原型，不下单、不扣费</small><p role="status" aria-live="polite" style="position:fixed;bottom:max(12px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:#173936;color:white;border-radius:16px;max-width:90vw;pointer-events:none" hidden></p></footer></main>`
+  document.body.innerHTML = `<main class="tool-sheet task-demo"><section class="tool-panel"><small>文字生图 · PNG</small><h1>图片生成</h1><p>输入你想要的画面，生成一张可预览、可下载的 PNG 图片。</p><label class="tool-field">描述画面<textarea maxlength="4000" placeholder="描述主体、环境、构图和风格……"></textarea></label><button class="tool-primary" type="button" disabled>生成图片 · 1 文</button></section><footer class="activity-bar" aria-label="事项动态" hidden><span role="status"></span><small role="timer" aria-live="off"></small></footer></main>`
   mountToolHeader(document.querySelector('main'), {title:'图片生成',description:'描述你想看到的画面，在这里查看和下载生成的图片。',price:1});
-  const input = document.querySelector('textarea'), button = document.querySelector('.tool-primary'), status = document.querySelector('footer [role=status]');
+  const input = document.querySelector('textarea'), button = document.querySelector('.tool-primary'), bar = document.querySelector('.activity-bar');
+  const message=bar.querySelector('[role=status]'),timer=bar.querySelector('[role=timer]');
+  function startClock(offset=0){
+    const start=performance.now()-offset;
+    const tick=()=>{const sec=Math.floor((performance.now()-start)/1000);timer.textContent=`${Math.floor(sec/60)}:${String(sec%60).padStart(2,'0')}`};
+    tick();return setInterval(tick,1000);
+  }
+  if(new URLSearchParams(location.search).get('preview')==='processing'){
+    input.value='一只停在树枝上的蓝色小鸟';input.readOnly=true;bar.hidden=false;
+    message.textContent='已收到描述，正在生成图片。';startClock(2000);return;
+  }
   input.oninput = () => { button.disabled = !input.value.trim() };
   button.onclick = () => {
-    button.disabled = true; input.readOnly = true; status.hidden=false;status.style.padding='10px 16px'; status.textContent = '正在提交…';
-    setTimeout(() => { status.textContent = '已接单 · 正在制作'; }, 400);
-    setTimeout(() => { status.textContent = 'Agent 回复 · 已收到描述，正在准备成果（示例）'; }, 1600);
-    setTimeout(() => { status.textContent = '成果已就绪（示例）'; }, 4500);
-    setTimeout(() => { status.hidden = true; }, 9500);
+    button.disabled = true; input.readOnly = true; bar.hidden=false;
+    const clock=startClock();message.textContent='正在提交…';
+    setTimeout(()=>{message.textContent='正在办理…'},400);
+    setTimeout(()=>{message.textContent='已收到描述，正在生成图片。'},1600);
+    setTimeout(()=>{clearInterval(clock);timer.hidden=true;message.textContent='成果已就绪'},4500);
+    setTimeout(()=>{bar.hidden=true},10500);
   };
 })
 if (location.hash === '#task-tool-progress') addEventListener('load', () => {

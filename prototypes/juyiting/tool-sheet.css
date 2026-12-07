@@ -19,3 +19,13 @@
 .tool-sheet .tool-draft-notice{margin:12px 0;padding:10px 14px;border-left:3px solid #a9824a;background:#f8f3e8;color:#584831;font-size:14px;line-height:1.6}.tool-draft-notice small{display:block}
 
 .tool-sheet .tool-panel {padding:clamp(16px,4vw,28px);background:#fffefa;border:1px solid #deded4;border-radius:18px;box-shadow:0 5px 20px #263c3110}
+
+.tool-sheet.task-demo{display:flex;flex-direction:column;height:100vh;height:100dvh;min-height:0;overflow:hidden;padding-bottom:0}.task-demo footer{margin-top:auto}
+.activity-bar{box-sizing:border-box;width:100%;border-top:1px solid #d9e1dc;background:#fafbf9;color:#405449;padding:9px 12px calc(9px + env(safe-area-inset-bottom,0px));font:14px/1.45 system-ui,sans-serif;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px}
+.activity-bar [role=timer]{font-size:12px;font-variant-numeric:tabular-nums;color:#52645d}
+.activity-bar [role=status]{overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.activity-bar[hidden]{display:none}
+
+.task-demo > .tool-panel{min-height:0;overflow-y:auto;overscroll-behavior-y:contain}
+.task-demo > :is(.tool-nav,.tool-intro,.activity-bar){flex:none}
+html:has(.task-demo),body:has(.task-demo){margin:0;overflow:hidden;overscroll-behavior-y:none}

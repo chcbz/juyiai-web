@@ -24,7 +24,7 @@ const gallery = ref(null), entries = ref([])
 const steps = computed(() => entries.value.flatMap(e => e.request.steps).filter(s => s.kind === 'EXECUTE'))
 const ready = computed(() => steps.value.some(s => ['RESULT_COMMITTED','OUTPUT_COMMITTED','COMPLETED'].includes(s.executionState)))
 const failed = computed(() => !ready.value && steps.value.some(s => ['FAILED','REVOKED','CANCELLED','ABANDONED'].includes(s.executionState)))
-const progress = computed(() => items.value.length ? '成果已就绪' : ready.value ? '正在读取成果…' : failed.value ? '本次制作未成功' : steps.value.length ? '正在制作 · 完成后会自动显示' : '已接单 · 正在准备制作')
+const progress = computed(() => items.value.length ? '成果已就绪' : ready.value ? '正在读取成果…' : failed.value ? '本次制作未成功' : steps.value.length ? '正在办理…' : '已接单')
 const emit=defineEmits(['tool-state','activity'])
 const reply=ref('')
 watch([progress,reply,error,()=>source.error.value],()=>{
