@@ -28,3 +28,12 @@ export const bountyAssignmentContextProjection = (value, expected) => {
     (expected.conversationGeneration && value.conversationGeneration !== expected.conversationGeneration)) return null
   return Object.freeze({ ...value })
 }
+
+// Only a confirmed access refusal is terminal; transport failures remain recoverable.
+export const discussionAccessMessage = cause => {
+  if (cause?.status === 403) return cause.code === 'TASK_GRANT_REVOKED'
+    ? '该 Agent 的事项授权已撤销，无法继续办理。' : '当前身份无权办理此事项。'
+  if (cause?.status === 404) return '事项不存在或不可见。'
+  if (cause?.status === 401) return '登录已失效，请重新登录。'
+  return ''
+}

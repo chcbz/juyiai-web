@@ -77,6 +77,18 @@ describe('typed natural discussion interaction adapter', () => {
       status = undefined; expect(await lane.readOne('request-1', undefined, 'CHAT')).not.to.equal(null)
     } finally { lane.dispose() }
   })
+  for (const [status, code, message] of [[401, '', '重新登录'], [403, 'TASK_GRANT_REVOKED', '已撤销'], [404, '', '不存在或不可见']]) {
+    it(`does not recover a rejected ${status} discussion or change auth generation`, async () => {
+      const auth = ref(1); let posts = 0
+      const lane = useHallTypedDeliberation({ chatApi: { create: async () => { posts++; throw Object.assign(new Error(), { status, code }) } },
+        actorScopeKey: ref('owner'), authorizationGeneration: auth, enabled: () => true, storage: store(), getCatalogEntries: () => [],
+        getContext: () => ({ conversationId: '7', conversationGeneration: '1', taskId: 'task-1', targetAgentId: 'agent-1', assignmentRevision: '4' }) })
+      try {
+        expect(await lane.submit({content:'继续'})).to.equal(false); expect(lane.error.value).to.include(message)
+        expect(lane.recoveryAvailable.value).to.equal(false); await lane.recover(); expect(posts).to.equal(1); expect(auth.value).to.equal(1)
+      } finally { lane.dispose() }
+    })
+  }
   it('startup refusal keeps the draft unaccepted, never auto-retries and reuses its key on explicit retry', async () => {
     let uuid = 0
     globalThis.crypto.randomUUID = () => `00000000-0000-4000-8000-${String(++uuid).padStart(12, '0')}`

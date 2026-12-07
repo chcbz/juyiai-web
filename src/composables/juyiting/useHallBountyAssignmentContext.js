@@ -1,5 +1,5 @@
 import { computed, ref, unref, watch } from 'vue'
-import { bountyAssignmentContextProjection } from './hallBountyAssignmentContext.js'
+import { bountyAssignmentContextProjection, discussionAccessMessage } from './hallBountyAssignmentContext.js'
 
 export const useHallBountyAssignmentContext = ({ chatApi, identityScope, authorizationGeneration,
   getContext, getContextGeneration, enabled = () => false }) => {
@@ -33,8 +33,9 @@ export const useHallBountyAssignmentContext = ({ chatApi, identityScope, authori
         return true
       } catch (cause) {
         if (current()) {
-          if (cause?.status === 401 || cause?.status === 403) projection.value = null
-          error.value = '当前指派上下文未能核对，请刷新事项后重试；未发送消息。'
+          const denial = discussionAccessMessage(cause)
+          if (denial) projection.value = null
+          error.value = denial || '当前指派上下文未能核对，请刷新事项后重试；未发送消息。'
         }
         return false
       } finally {

@@ -1,3 +1,4 @@
+import { discussionAccessMessage } from './hallBountyAssignmentContext.js'
 import { computed, ref, unref, watch } from 'vue'
 import { readDeliveryContextPage } from './hallDeliveryContext.js'
 import { actionProgressAdvances, submissionProgressAdvances, reviewProgressAdvances, discussionAccepted, discussionBody, inspectionOutcomeProjection, outcomeCardKey, typedId, typedLong, typedOutcomeProjection } from './hallTypedDeliberation.js'
@@ -286,6 +287,12 @@ export const useHallTypedDeliberation = ({ chatApi, actorScopeKey, authorization
       return true
     } catch (cause) {
       if (current(captured)) {
+        const denial = discussionAccessMessage(cause)
+        if (denial) {
+          persistRecords(captured, readRecords(storage, captured.scope, context).filter(item => item.key !== record.key))
+          error.value = denial
+          return false
+        }
         const notReady = cause?.code === 'TYPED_DELIBERATION_RUNTIME_NOT_READY'
         persistRecords(captured, readRecords(storage, captured.scope, context).map(item => item.key === record.key
           ? { ...item, purpose, status: notReady ? 'NOT_READY' : 'UNKNOWN' } : item))

@@ -81,7 +81,7 @@ describe('current assignment read without browser point-and-start storage', () =
       expect(await h.lane.refresh()).to.equal(false); expect(h.lane.projection.value).to.equal(trusted)
       failure = Object.assign(new Error('forbidden'), { status: 403 })
       expect(await h.lane.refresh()).to.equal(false); expect(h.lane.projection.value).to.equal(null)
-      expect(h.lane.error.value).to.include('指派上下文')
+      expect(h.lane.error.value).to.include('无权办理')
     } finally { h.lane.dispose() }
   })
 })
