@@ -23,4 +23,4 @@ function connect(e){
 }
 onMounted(()=>window.addEventListener('message',connect));onBeforeUnmount(()=>{disposed=true;window.removeEventListener('message',connect);port?.close()})
 </script>
-<style scoped>iframe{width:100%;min-height:55vh;border:0;background:white}</style>
+<style scoped>iframe{display:block;width:100%;height:calc(100vh - 64px);height:calc(100svh - 64px);min-height:16rem;border:0}</style>

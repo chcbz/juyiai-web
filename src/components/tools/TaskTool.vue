@@ -1,6 +1,5 @@
 <template>
   <section aria-label="办理工具事项">
-    <p class="tool-meta"><strong>每次 {{ page.priceWen }} 文</strong><span>{{ page.delivery }}</span></p>
     <CodeToolFrame :key="JSON.stringify([code,page.publicationSha,scope,api.authorizationGeneration])" :files="page.files" :title="page.title" :state="toolState" :download="requestDownload" :read-preview="readPreview" :submit="requestConfirmation" />
     <section v-if="downloadIntent" aria-label="确认下载"><p>将下载本次事项的成果文件。</p><button @click="finishDownload(true)">确认下载</button><button @click="finishDownload(false)">取消</button></section>
     <template v-if="!taskId && (awaiting || intent || text || pageReturn.held.value)"><label class="tool-field">{{ page.inputLabel }}<textarea v-model="text" maxlength="4000" readonly /></label>
