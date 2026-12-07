@@ -7,7 +7,8 @@
     </nav>
     <aside v-if="draft" class="tool-draft-notice" aria-label="草稿提醒"><strong>当前为草稿。</strong>仅自己可见，不会自动发布。<span v-if="page?.operation === 'task'">确认办理会创建真实事项，并按页面标价计费。</span></aside>
     <template v-if="page"><header class="tool-heading"><h1>{{ page.title }}</h1><p>{{ page.description }}</p></header><div class="tool-panel">
-      <TaskTool v-if="page.operation === 'task'" :key="`${code}:${draft}`" :code="code" :page="page" :draft="draft" />
+      <CodeToolFrame v-if="page.operation === 'code'" :files="page.files" :title="page.title" />
+      <TaskTool v-else-if="page.operation === 'task'" :key="`${code}:${draft}`" :code="code" :page="page" :draft="draft" />
       <template v-else-if="page.operation !== 'none'"><label class="tool-field">{{ page.leftLabel }}<input v-model="left" type="number" inputmode="decimal" /></label><label class="tool-field">{{ page.rightLabel }}<input v-model="right" type="number" inputmode="decimal" /></label><p role="status">{{ evaluateTool(page,left,right) }}</p></template>
       <ToolDraftAction v-if="!draft && (page.operation === 'none' || numericResult)" :key="code" :title="page.title" :text="draftText" />
     </div></template><p v-else role="status">{{ status }}</p>
@@ -15,6 +16,7 @@
 </template>
 <script setup>
 import { useApiStore } from '../../stores/api.js'
+import CodeToolFrame from './CodeToolFrame.vue'
 import TaskTool from './TaskTool.vue'
 import ToolDraftAction from './ToolDraftAction.vue'
 import { computed, ref, watch } from 'vue'

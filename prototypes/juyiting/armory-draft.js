@@ -10,6 +10,7 @@ if(entries[Number(key)]&&configs[Number(key)]?.operation==='task'){
   document.querySelector('#task-notice').textContent='确认办理会创建真实事项，并按页面标价计费。';
   const panel=document.querySelector('.tool-panel'),input=panel.querySelector('textarea'),button=panel.querySelector('button');
   input.oninput=()=>{button.disabled=!input.value.trim()};
+  const example=document.createElement('button');example.textContent='使用示例：一只鸟';button.before(example);example.onclick=()=>{input.value='一只鸟';input.oninput();input.focus()};
   button.onclick=()=>{input.readOnly=true;button.disabled=true;button.textContent='正在办理…';const result=document.createElement('section');result.setAttribute('role','status');result.textContent='正在准备示例交付…';panel.append(result);
     setTimeout(()=>{if(configs[Number(key)].output==='file')result.textContent='已完成示例文件交付（离线演示）。';else result.innerHTML='<h2>办理结果</h2><p>离线示例图片，不是根据输入生成的真实图片。</p><img width="240" src="assets/bird-v2.svg" alt="办理示例：一只鸟"><p><a href="assets/bird-v2.svg" download="办理示例.svg">下载示例图片</a> · <a href="armory.html">返回兵工坊</a></p>';button.textContent='办理结束'},450)};
 }

@@ -268,7 +268,19 @@ const previewSelected = item => {
   if (!current) return
   emit('preview-ready', { item: current, text: current.messageSource ? current.text : '', source: current.messageSource ? null : previewSource(current) })
 }
-defineExpose({ refreshFiles: refresh, previewSelected, loading, refresh: refreshFromUser })
+async function readToolPreview(outputId){
+  const match=displayItems.value.filter(item=>item.outputId===outputId && item.downloadUrl && ['image/png','image/jpeg','image/webp'].includes(item.contentMimeType))
+  if(match.length!==1)throw Error('未找到当前成果')
+  return previewSource(match[0]).load({})
+}
+async function saveToolOutput(id){
+  const match=displayItems.value.filter(item=>item.outputId===id && item.downloadUrl)
+  if(match.length!==1)throw Error('未找到当前成果')
+  const src=previewSource(match[0]), generation=epoch, blob=await src.load({})
+  if(generation!==epoch)throw Error('事项已切换')
+  await saveOutputBlob({blob,item:{name:src.filename},isCurrent:()=>generation===epoch})
+}
+defineExpose({ saveToolOutput,readToolPreview,refreshFiles: refresh, previewSelected, loading, refresh: refreshFromUser })
 const onVisibility = () => {
   if (pageVisible() && validRootRequest()) refresh()
 }
