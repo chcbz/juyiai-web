@@ -70,6 +70,8 @@ const props = defineProps({
   enabled: { type: Boolean, default: false }, request: { type: Object, default: null },
   conversationId: { type: String, default: '' }, identityKey: { type: String, default: '' },
   typedOutcomes: { type: Array, default: () => [] }, conversationGeneration: { type: String, default: '' },
+  // Parent supplied the complete, scope-checked catalogPage projection (not request summaries).
+  completeRequestCatalog: Boolean,
   catalog: { type: Array, default: () => [] },
   taskVersion: { type: [String, Number], default: '' }, taskId: { type: String, default: '' }
 })
@@ -133,7 +135,7 @@ const list = async () => {
   try {
     const ids = [...new Set(catalogRequests.value.map(request => request.requestId))]
     const snapshots = []
-    if (props.inline || props.autoPreview) snapshots.push(...catalogRequests.value)
+    if (props.inline || props.autoPreview || (props.completeRequestCatalog && props.catalog.length)) snapshots.push(...catalogRequests.value)
     else for (const id of ids) snapshots.push(await fetchRequest(id, controller))
     if (generation !== epoch || controller.signal.aborted) return
     requestSnapshots.value = snapshots

@@ -48,7 +48,7 @@ const item = stepId => {
 const step = id => ({ stepId: id, kind: 'EXECUTE', executionId: `execution-${id}` })
 
 describe('bounty output gallery live owner scope', () => {
-  it('previews committed JSON in a terminal file-only gallery using reads only, and discards it on scope change', async () => {
+  for (const completeRequestCatalog of [false, true]) it(`previews committed JSON and discards it on scope change (complete catalog=${completeRequestCatalog})`, async () => {
     const text = '[{"title":"Example Domain"}]'
     const bytes = Buffer.from(text)
     const artifact = { ...item('step-1'), contentMimeType: 'application/json', previewUrl: null, byteLength: String(bytes.length),
@@ -69,9 +69,11 @@ describe('bounty output gallery live owner scope', () => {
       outputDownloadName, currentOutputDelivery, completedTextItem, completedExecutionDelivery, saveOutputBlob: () => {} })
     const wrapper = mount(Component, { props: { enabled: true, filesOnly: true, readOnly: true,
       taskId: 'task', conversationId: 'conversation-1', identityKey: 'owner',
-      catalog: [{ request: { requestId: 'request-1', conversationId: 'conversation-1' } }] } })
+      completeRequestCatalog, catalog: [{ request: { requestId: 'request-1', conversationId: 'conversation-1',
+        ...(completeRequestCatalog ? {steps: [step('step-1')], turns: []} : {}) } }] } })
     try {
       await flushPromises()
+      expect(calls).to.deep.equal([...(completeRequestCatalog ? [] : ['/requests/request-1']), '/requests/request-1/steps/step-1/outputs'])
       expect(wrapper.findAll('.bounty-output')).to.have.length(1)
       expect(wrapper.text()).not.to.match(/验收|继续办理|重新执行|事项已完成/)
       await wrapper.findAll('button').find(button => button.text() === '预览').trigger('click')

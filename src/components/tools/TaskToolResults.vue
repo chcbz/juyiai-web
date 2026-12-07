@@ -2,7 +2,7 @@
   <section class="tool-results" aria-label="本次制作成果">
     <p class="tool-progress" role="status">{{ progress }}</p>
     <p v-if="error || source.error.value" role="alert">{{ error || source.error.value }}</p>
-    <BountyExecutionOutputs ref="gallery" v-if="ready" :auto-preview="false" files-only :enabled="true" :conversation-id="conversation" :identity-key="identity" :task-id="taskId" :catalog="entries" :task-completed="review.context.value?.taskState==='COMPLETED'" :review-busy="selection.busy.value" @catalog-refresh-needed="refresh" @outputs-change="items=$event.filter(x => !x.messageSource && x.downloadUrl)" @accept-output="selection.show" />
+    <BountyExecutionOutputs ref="gallery" v-if="ready" :auto-preview="false" complete-request-catalog files-only :enabled="true" :conversation-id="conversation" :identity-key="identity" :task-id="taskId" :catalog="entries" :task-completed="review.context.value?.taskState==='COMPLETED'" :review-busy="selection.busy.value" @catalog-refresh-needed="refresh" @outputs-change="items=$event.filter(x => !x.messageSource && x.downloadUrl)" @accept-output="selection.show" />
     <section v-if="selection.open.value"><p>确认验收以下成果并完成本事项？</p><p v-for="x in selection.selected.value" :key="x.outputId">{{ x.title }} · {{ x.sha256.slice(0,12) }}</p>
       <button :disabled="selection.busy.value" @click="selection.confirm()">确认验收所选成果</button><button :disabled="selection.busy.value" @click="selection.close()">返回</button></section>
     <p role="status">{{ selection.message.value }}</p>
