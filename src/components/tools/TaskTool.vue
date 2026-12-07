@@ -1,15 +1,15 @@
 <template>
   <section aria-label="办理工具事项">
     <p class="tool-meta"><strong>每次 {{ page.priceWen }} 文</strong><span>{{ page.delivery }}</span></p>
-    <CodeToolFrame v-if="page.files" :key="JSON.stringify([code,page.publicationSha,scope,api.authorizationGeneration])" :files="page.files" :title="page.title" :state="toolState" :download="requestDownload" :read-preview="readPreview" :submit="requestConfirmation" />
+    <CodeToolFrame :key="JSON.stringify([code,page.publicationSha,scope,api.authorizationGeneration])" :files="page.files" :title="page.title" :state="toolState" :download="requestDownload" :read-preview="readPreview" :submit="requestConfirmation" />
     <section v-if="downloadIntent" aria-label="确认下载"><p>将下载本次事项的成果文件。</p><button @click="finishDownload(true)">确认下载</button><button @click="finishDownload(false)">取消</button></section>
-    <template v-if="!taskId && (!page.files || awaiting || intent || text || pageReturn.held.value)"><label class="tool-field">{{ page.inputLabel }}<textarea v-model="text" maxlength="4000" :readonly="busy || !!intent || !!page.files" /></label>
-      <template v-if="scope && page.files"><HallMaterialPicker v-model="materials" :identity-scope="scope" :identity-epoch="api.authorizationGeneration" :wechat-context="materialContext" :disabled="busy || !!intent" />
+    <template v-if="!taskId && (awaiting || intent || text || pageReturn.held.value)"><label class="tool-field">{{ page.inputLabel }}<textarea v-model="text" maxlength="4000" readonly /></label>
+      <template v-if="scope"><HallMaterialPicker v-model="materials" :identity-scope="scope" :identity-epoch="api.authorizationGeneration" :wechat-context="materialContext" :disabled="busy || !!intent" />
         <p v-if="pageReturn.error.value" role="alert">{{ pageReturn.error.value }} <button @click="pageReturn.leave()">放弃本次返回</button></p>
       </template>
       <button class="tool-primary" v-if="!scope" @click="login">登录后办理</button>
       <button class="tool-primary" v-else :disabled="busy || pageReturn.held.value || !text.trim()" @click="confirm">{{ intent ? '核对上次提交' : `确认按 ${page.priceWen} 文办理` }}</button>
-      <button v-if="page.files && awaiting && !busy && !intent" @click="cancelRequest">取消</button>
+      <button v-if="awaiting && !busy && !intent" @click="cancelRequest">取消</button>
     </template>
     <button v-if="taskId && !scope" @click="login">登录查看本人事项</button>
     <p role="status">{{ message }}</p>
@@ -26,7 +26,7 @@
       <button v-if="review.recoveryNeeded.value" :disabled="review.operation.value.busy" @click="review.checkOriginal()">核对原验收记录</button>
       <p role="status">{{ review.error.value || review.operation.value.message }}</p>
     </section>
-    <TaskToolResults ref="results" :code-page="!!page.files" @tool-state="resultState=$event" v-if="owned" :key="JSON.stringify([scope,taskId,api.authorizationGeneration])" :identity="scope" :task-id="taskId" :generation="api.authorizationGeneration" :review="review" />
+    <TaskToolResults ref="results" @tool-state="resultState=$event" v-if="owned" :key="JSON.stringify([scope,taskId,api.authorizationGeneration])" :identity="scope" :task-id="taskId" :generation="api.authorizationGeneration" :review="review" />
     <OutputList v-if="owned && review.context.value?.currentDelivery" :key="scope+taskId" :source="{type:'task',id:taskId}" :identity-fingerprint="scope" />
   </section>
 </template>
