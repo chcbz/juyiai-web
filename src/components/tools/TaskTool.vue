@@ -3,7 +3,8 @@
     <CodeToolFrame :key="JSON.stringify([code,page.publicationSha,scope,api.authorizationGeneration])" :files="page.files" :title="page.title" :state="toolState" :download="requestDownload" :read-preview="readPreview" :submit="submitFromTool" :pick="pickMaterials" />
     <HallMaterialPicker v-if="scope && !taskId" ref="picker" dialog-only v-model="materials" :identity-scope="scope" :identity-epoch="api.authorizationGeneration" :wechat-context="materialContext" />
     <p v-if="pageReturn.error.value" role="alert">{{ pageReturn.error.value }}</p>
-    <TaskToolResults v-if="owned" hidden ref="results" @tool-state="resultState=$event" :key="JSON.stringify([scope,taskId,api.authorizationGeneration])" :identity="scope" :task-id="taskId" :generation="api.authorizationGeneration" :review="review" />
+    <ToolActivityFloat v-if="notice" :key="JSON.stringify([scope,code,page.publicationSha,taskId,api.authorizationGeneration])" :notice="notice" />
+    <TaskToolResults v-if="owned" hidden ref="results" @tool-state="resultState=$event" @activity="activity=$event" :key="JSON.stringify([scope,taskId,api.authorizationGeneration])" :identity="scope" :task-id="taskId" :generation="api.authorizationGeneration" :review="review" />
   </section>
 </template>
 <script setup>
@@ -16,6 +17,7 @@ import { agentApi } from '../../composables/useHttp.js'
 import { useUtilStore } from '../../stores/util.js'
 import { useHallDeliveryReview } from '../../composables/juyiting/useHallDeliveryReview.js'
 import CodeToolFrame from './CodeToolFrame.vue'
+import ToolActivityFloat from './ToolActivityFloat.vue'
 import TaskToolResults from './TaskToolResults.vue'
 import {useHallPageReturn,useHallReturnReceiver} from '../../composables/juyiting/useHallPageReturn.js'
 import {returnSnapshot,returnTarget,returnTargetKey} from '../../utils/pageReturnState.js'
@@ -35,6 +37,8 @@ watch([scope,()=>props.page.publicationSha,()=>props.code,()=>api.authorizationG
 const owned=computed(()=>Boolean(scope.value && receipt.value?.taskId && receipt.value.taskId===taskId.value))
 const results=ref(null),resultState=ref(null)
 const sameVersion=computed(()=>owned.value && receipt.value.publicationSha===props.page.publicationSha)
+const activity=ref(null)
+const notice=computed(()=>busy.value?{label:'正在提交事项',terminal:false}:sameVersion.value && activity.value?.taskId===taskId.value?activity.value:null)
 const toolState=computed(()=>sameVersion.value && resultState.value?.taskId===taskId.value ? resultState.value : {status:'idle',outputs:[]})
 async function readPreview(id){
   const current=generation
@@ -59,7 +63,7 @@ watch(()=>api.authorizationGeneration,(_,__,cleanup)=>{if(scope.value || !util.g
 const pendingKey=()=>JSON.stringify([props.draft?'tool-draft-pending':'tool-pending',scope.value,props.code]);const loginKey=()=>`${props.draft?'tool-draft-login':'tool-login'}:${props.code}`
 function login(){if(!taskId.value)sessionStorage.setItem(loginKey(),JSON.stringify({text:text.value,sha:props.page.publicationSha,expires:Date.now()+600000}));api.beginAuthorization(route.fullPath)}
 watch([scope,taskId,()=>props.code,()=>props.page.publicationSha,()=>api.authorizationGeneration],async()=>{
-  const ticket=++generation;resultState.value=null;materials.value=[];receipt.value=null;intent.value=null;busy.value=false;text.value='';message.value=''
+  const ticket=++generation;activity.value=null;resultState.value=null;materials.value=[];receipt.value=null;intent.value=null;busy.value=false;text.value='';message.value=''
   if(!scope.value)return
   try {
     if(taskId.value){const r=await agentApi.get(`/tool-orders/${props.code}/${encodeURIComponent(taskId.value)}`);if(ticket===generation){receipt.value=r;message.value=`事项 ${r.taskId} · 本次约定 ${r.priceWen} 文`};return}

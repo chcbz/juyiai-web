@@ -25,7 +25,12 @@ const steps = computed(() => entries.value.flatMap(e => e.request.steps).filter(
 const ready = computed(() => steps.value.some(s => ['RESULT_COMMITTED','OUTPUT_COMMITTED','COMPLETED'].includes(s.executionState)))
 const failed = computed(() => !ready.value && steps.value.some(s => ['FAILED','REVOKED','CANCELLED','ABANDONED'].includes(s.executionState)))
 const progress = computed(() => items.value.length ? '成果已就绪' : ready.value ? '正在读取成果…' : failed.value ? '本次制作未成功' : steps.value.length ? '正在制作 · 完成后会自动显示' : '已接单 · 正在准备制作')
-const emit=defineEmits(['tool-state'])
+const emit=defineEmits(['tool-state','activity'])
+const reply=ref('')
+watch([progress,reply,error,()=>source.error.value],()=>{
+  const terminal=!!items.value.length || failed.value
+  emit('activity',{taskId:props.taskId,label:(!terminal && (error.value||source.error.value))?'正在重新获取事项状态':progress.value,reply:terminal?'':reply.value,terminal})
+},{immediate:true})
 watch([items,failed,ready],()=>emit('tool-state',{taskId:props.taskId,status:items.value.length?'ready':failed.value?'failed':ready.value?'reading':'running',outputs:items.value.map(x=>({outputId:x.outputId,mime:x.contentMimeType}))}),{immediate:true})
 defineExpose({saveToolOutput(id){if(!gallery.value)throw Error('未就绪');return gallery.value.saveToolOutput(id)},readToolPreview(id){if(!gallery.value)throw Error('未就绪');return gallery.value.readToolPreview(id)}})
 const apiStore=useApiStore();let events,attempted='',queued=false
@@ -33,7 +38,7 @@ function stopEvents(){events?.abort();events=null;attempted=''}
 function startEvents(id,cursor){
   if(!id || attempted===id || disposed || document.hidden || ready.value || failed.value)return
   const c=new AbortController();events=c;attempted=id
-  void listenForResults({apiStore,conversationId:id,cursor,signal:c.signal, matchesRequest:requestId=>entries.value.some(entry=>entry.request.requestId===requestId),wake(){
+  void listenForResults({apiStore,conversationId:id,cursor,signal:c.signal, matchesRequest:requestId=>entries.value.some(entry=>entry.request.requestId===requestId),onReply(text){if(!disposed&&!c.signal.aborted&&conversation.value===id)reply.value=text},wake(){
     if(c.signal.aborted||conversation.value!==id)return
     if(active)queued=true;else void refresh()
   }}).catch(()=>{/* Existing polling is the offline/unsupported-stream fallback. */})
@@ -61,7 +66,7 @@ function schedule() {
   if (!disposed && !document.hidden && !items.value.length && !failed.value) timer=setTimeout(refresh, 3000)
 }
 function resume(){clearTimeout(timer); if(document.hidden)stopEvents();else void refresh()}
-watch(conversation, () => { stopEvents();entries.value=[]; items.value=[]; resume() }, {immediate:true})
+watch(conversation, () => { stopEvents();reply.value='';entries.value=[]; items.value=[]; resume() }, {immediate:true})
 document.addEventListener('visibilitychange',resume)
 onBeforeUnmount(()=>{disposed=true;stopEvents();active?.abort();clearTimeout(timer);document.removeEventListener('visibilitychange',resume)})
 </script>
