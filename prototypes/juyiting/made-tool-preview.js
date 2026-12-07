@@ -1,5 +1,5 @@
 if (location.hash === '#tool-home') addEventListener('load', () => {
-  document.body.innerHTML = `<main style="box-sizing:border-box;max-width:544px;margin:0 auto;padding:20px;color:#302c28"><header style="background:#173936;color:white;padding:18px;border-radius:16px"><strong>聚义</strong><small> · AI 协作工作台</small></header><h2>顺手小工具</h2><section style="border:1px solid #dedbd5;border-radius:16px;background:white"><a href="#made-tool">报名费均摊器（示例）</a></section><button style="margin-top:20px">进入工作台 →</button><p role="status"></p></main>`
+  document.body.innerHTML = `<main style="box-sizing:border-box;max-width:544px;margin:0 auto;padding:20px;color:#302c28"><header style="background:#173936;color:white;padding:18px;border-radius:16px"><strong>聚义</strong><small> · AI 协作工作台</small></header><h2>顺手小工具</h2><section style="border:1px solid #dedbd5;border-radius:16px;background:white"><a href="#made-tool">报名费均摊器（示例）</a> · <a href="#task-tool">图片生成</a></section><button style="margin-top:20px">进入工作台 →</button><p role="status"></p></main>`
   document.querySelectorAll('main a').forEach(a=>a.onclick=()=>{location.hash=a.hash;location.reload()})
   document.querySelector('button').onclick = () => { document.querySelector('[role=status]').textContent = '工作台入口（离线示例）' }
 })
@@ -9,12 +9,12 @@ if (location.hash === '#made-tool') addEventListener('load', () => {
   document.querySelector('main a').onclick = () => { location.hash = '#tool-home'; location.reload() }
 })
 if (location.hash === '#task-tool') addEventListener('load', () => {
-  document.body.innerHTML = `<main class="tool-sheet"><nav class="tool-nav" aria-label="工具页导航"><a class="tool-back" href="#tool-home">返回工具首页</a><a class="tool-workbench" href="index.html#home">进入工作台 <span aria-hidden="true">→</span></a></nav><header class="tool-heading"><h1>图片生成</h1><p>描述你想看到的画面，在这里查看和下载生成的图片。</p></header><section class="tool-panel"><p class="tool-meta"><strong>每次 0 文</strong><span>交付一张图片</span></p><label class="tool-field">想画什么？<textarea maxlength="4000"></textarea></label><button class="tool-primary">登录后办理</button><p role="status"></p></section></main>`
-  document.querySelector('.tool-back').onclick = () => { location.hash='#tool-home'; location.reload() }
-  document.querySelector('.tool-workbench').onclick = () => { location.hash='#home'; location.reload() }
+  document.body.innerHTML = `<main class="tool-sheet"><section class="tool-panel"><small>文字生图 · PNG</small><h1>图片生成</h1><p>输入你想要的画面，生成一张可预览、可下载的 PNG 图片。</p><label class="tool-field">描述画面<textarea maxlength="4000" placeholder="描述主体、环境、构图和风格……"></textarea></label><button class="tool-primary">生成图片</button><p role="status"></p></section></main>`
+  mountToolHeader(document.querySelector('main'), {title:'图片生成',description:'描述你想看到的画面，在这里查看和下载生成的图片。',price:1});
   document.querySelector('.tool-primary').onclick = () => { document.querySelector('[role=status]').textContent='离线预览，不发起登录。' }
 })
 if (location.hash === '#task-tool-progress') addEventListener('load', () => {
-  document.body.innerHTML = `<main class="tool-sheet"><header class="tool-heading"><h1>图片生成</h1></header><section class="tool-panel"><h2>制作进度</h2><p class="tool-progress" role="status">正在制作 · 完成后会自动显示</p><small>无需刷新或重复提交。</small></section></main>`
+  document.body.innerHTML = `<main class="tool-sheet"><section class="tool-panel"><h2>制作进度</h2><p class="tool-progress" role="status">正在制作 · 完成后会自动显示</p><small>无需刷新或重复提交。</small></section></main>`
+  mountToolHeader(document.querySelector('main'), {title:'图片生成',description:'描述你想看到的画面，在这里查看和下载生成的图片。',price:1});
 })
 if (location.hash === '#armory') location.replace('armory.html')
