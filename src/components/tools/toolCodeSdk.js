@@ -19,7 +19,7 @@ export function installToolSdk(ticket) {
   })
   const watch = (listener) => {if(typeof listener!=='function')throw TypeError('callback required');listeners.add(listener);if(snapshot)listener(snapshot);return ()=>listeners.delete(listener)}
   Object.defineProperty(window,'juyi',{value:Object.freeze({
-    tasks:Object.freeze({submit:({text})=>request('tasks.submit',{text}),watch}),
+    tasks:Object.freeze({setInput:({text})=>{if(typeof text!=='string'||text.length>4000)throw Error('输入不能超过 4000 字');port.postMessage({event:'input',text})},submit:({text})=>request('tasks.submit',{text}),watch}),
     outputs:Object.freeze({readPreview:(outputId)=>request('outputs.readPreview',{outputId}),download:(outputId)=>request('outputs.download',{outputId})})
   })})
   parent.postMessage({kind:'tool-ready',ticket},'*',[channel.port2])

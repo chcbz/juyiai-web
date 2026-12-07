@@ -1,15 +1,13 @@
 <template>
   <section aria-label="办理工具事项">
-    <CodeToolFrame :key="JSON.stringify([code,page.publicationSha,scope,api.authorizationGeneration])" :files="page.files" :title="page.title" :state="toolState" :download="requestDownload" :read-preview="readPreview" :submit="requestConfirmation" />
+    <CodeToolFrame :key="JSON.stringify([code,page.publicationSha,scope,api.authorizationGeneration])" :files="page.files" :title="page.title" :state="toolState" :download="requestDownload" :read-preview="readPreview" :submit="requestConfirmation" @input-change="stageInput" />
     <section v-if="downloadIntent" aria-label="确认下载"><p>将下载本次事项的成果文件。</p><button @click="finishDownload(true)">确认下载</button><button @click="finishDownload(false)">取消</button></section>
-    <template v-if="!taskId && (awaiting || intent || text || pageReturn.held.value)"><label class="tool-field">{{ page.inputLabel }}<textarea v-model="text" maxlength="4000" readonly /></label>
+    <div v-if="!taskId" class="tool-order-bar" aria-label="办理事项">
       <template v-if="scope"><HallMaterialPicker v-model="materials" :identity-scope="scope" :identity-epoch="api.authorizationGeneration" :wechat-context="materialContext" :disabled="busy || !!intent" />
         <p v-if="pageReturn.error.value" role="alert">{{ pageReturn.error.value }} <button @click="pageReturn.leave()">放弃本次返回</button></p>
       </template>
-      <button class="tool-primary" v-if="!scope" @click="login">登录后办理</button>
-      <button class="tool-primary" v-else :disabled="busy || pageReturn.held.value || !text.trim()" @click="confirm">{{ intent ? '核对上次提交' : `确认按 ${page.priceWen} 文办理` }}</button>
-      <button v-if="awaiting && !busy && !intent" @click="cancelRequest">取消</button>
-    </template>
+      <button class="tool-primary" :disabled="busy || pageReturn.held.value || !text.trim()" @click="scope ? confirm() : login()">{{ busy ? '正在提交…' : intent ? '核对上次提交' : (scope ? '' : '登录后') + page.title + ' · ' + page.priceWen + ' 文' }}</button>
+    </div>
     <button v-if="taskId && !scope" @click="login">登录查看本人事项</button>
     <p role="status">{{ message }}</p>
     <section v-if="owned" aria-label="交付状态">
@@ -81,9 +79,11 @@ const util=useUtilStore()
 watch(()=>api.authorizationGeneration,(_,__,cleanup)=>{if(scope.value || !util.getLocalStorage('api_token'))return;const c=new AbortController();cleanup(()=>c.abort());void api.getUserInfo({signal:c.signal}).catch(()=>{})},{immediate:true})
 const awaiting=ref(null)
 function cancelRequest(){awaiting.value?.reject(new Error('未确认办理'));awaiting.value=null;text.value=''}
+// The frame may stage text, but only the host button can place a paid order.
+function stageInput(input){if(!taskId.value && !intent.value && !awaiting.value && !busy.value && !pageReturn.held.value)text.value=input}
 function requestConfirmation(input){
   if(taskId.value || awaiting.value || busy.value || intent.value || pageReturn.held.value || text.value)return Promise.reject(new Error('操作不可用'))
-  materials.value=[];text.value=input
+  text.value=input
   return new Promise((resolve,reject)=>{awaiting.value={resolve,reject}})
 }
 const pendingKey=()=>JSON.stringify([props.draft?'tool-draft-pending':'tool-pending',scope.value,props.code]);const loginKey=()=>`${props.draft?'tool-draft-login':'tool-login'}:${props.code}`
@@ -99,7 +99,7 @@ watch([scope,taskId,()=>props.code,()=>props.page.publicationSha,()=>api.authori
 },{immediate:true,flush:'sync'})
 onBeforeUnmount(()=>{generation++;void finishDownload(false);cancelRequest()})
 async function confirm(){if(!scope.value || pageReturn.held.value || busy.value || taskId.value || !text.value.trim())return
-  const ticket=generation,storage=pendingKey();busy.value=true
+  const ticket=generation,storage=pendingKey();busy.value=true;message.value='正在提交…'
   try{const i=intent.value||{key:crypto.randomUUID(),sha:props.page.publicationSha,text:text.value,attachments:materials.value.map(({fileId,version})=>({fileId,version}))};sessionStorage.setItem(storage,JSON.stringify(i));intent.value=i
     const r=await agentApi.post(`/tool-orders/${props.code}${props.draft?'/draft':''}`,{[props.draft?'draftSha':'publicationSha']:i.sha,text:i.text,...(i.attachments?.length?{attachments:i.attachments}:{})},{headers:{'Idempotency-Key':i.key}})
     if(ticket!==generation)return
@@ -109,4 +109,4 @@ async function confirm(){if(!scope.value || pageReturn.held.value || busy.value 
   finally{if(ticket===generation)busy.value=false}
 }
 </script>
-<style scoped>button{font:inherit;padding:.5em .9em}</style>
+<style scoped>.tool-order-bar{position:sticky;bottom:0;z-index:1;background:white;padding:8px 0 max(8px,env(safe-area-inset-bottom));}button{font:inherit;padding:.5em .9em}</style>

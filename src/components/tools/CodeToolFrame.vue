@@ -3,6 +3,7 @@
 import { computed,onMounted,onBeforeUnmount,ref,watch } from 'vue'
 import { buildToolDocument } from './toolBundle.js'
 const props = defineProps({ files:Object, title:String, submit:Function,readPreview:Function,download:Function,state:Object })
+const emit=defineEmits(['input-change'])
 const frame=ref(null), ticket=crypto.randomUUID();let port,disposed=false
 const content=computed(()=>{try{return buildToolDocument(props.files,props.submit?ticket:null)}catch{return ''}})
 function pushState(){if(port&&!disposed&&props.state)port.postMessage({event:'state',value:JSON.parse(JSON.stringify(props.state))})}
@@ -11,6 +12,7 @@ function connect(e){
   if(disposed||port||!props.submit||e.origin!=='null'||e.source!==frame.value?.contentWindow||e.data?.kind!=='tool-ready'||e.data.ticket!==ticket||e.ports?.length!==1)return
   port=e.ports[0];pushState();let busy=false,lastId=0
   port.onmessage=async({data})=>{
+    if(data?.event==='input'){if(typeof data.text==='string' && data.text.length<=4000)emit('input-change',data.text);return}
     const {id,method,args}=data||{};if(!Number.isSafeInteger(id)||id<=lastId)return;lastId=id
     const submit=method==='tasks.submit'&&typeof args?.text==='string'&&args.text.trim()&&args.text.length<=4000
     const outputMethod=method==='outputs.readPreview'?props.readPreview:method==='outputs.download'?props.download:null

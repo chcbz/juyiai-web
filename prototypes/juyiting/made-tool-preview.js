@@ -9,9 +9,15 @@ if (location.hash === '#made-tool') addEventListener('load', () => {
   document.querySelector('main a').onclick = () => { location.hash = '#tool-home'; location.reload() }
 })
 if (location.hash === '#task-tool') addEventListener('load', () => {
-  document.body.innerHTML = `<main class="tool-sheet"><section class="tool-panel"><small>文字生图 · PNG</small><h1>图片生成</h1><p>输入你想要的画面，生成一张可预览、可下载的 PNG 图片。</p><label class="tool-field">描述画面<textarea maxlength="4000" placeholder="描述主体、环境、构图和风格……"></textarea></label><button class="tool-primary">生成图片</button><p role="status"></p></section></main>`
+  document.body.innerHTML = `<main class="tool-sheet"><section class="tool-panel"><small>文字生图 · PNG</small><h1>图片生成</h1><p>输入你想要的画面，生成一张可预览、可下载的 PNG 图片。</p><label class="tool-field">描述画面<textarea maxlength="4000" placeholder="描述主体、环境、构图和风格……"></textarea></label><button class="tool-primary" type="button" disabled>生成图片 · 1 文</button></section><footer aria-label="办理进度"><small>离线原型，不下单、不扣费</small><p role="status" aria-live="polite"></p></footer></main>`
   mountToolHeader(document.querySelector('main'), {title:'图片生成',description:'描述你想看到的画面，在这里查看和下载生成的图片。',price:1});
-  document.querySelector('.tool-primary').onclick = () => { document.querySelector('[role=status]').textContent='离线预览，不发起登录。' }
+  const input = document.querySelector('textarea'), button = document.querySelector('.tool-primary'), status = document.querySelector('footer [role=status]');
+  input.oninput = () => { button.disabled = !input.value.trim() };
+  button.onclick = () => {
+    button.disabled = true; input.readOnly = true; status.textContent = '正在提交…';
+    setTimeout(() => { status.textContent = '已接单 · 正在制作'; }, 400);
+    setTimeout(() => { status.textContent = '成果已就绪（示例）'; }, 1600);
+  };
 })
 if (location.hash === '#task-tool-progress') addEventListener('load', () => {
   document.body.innerHTML = `<main class="tool-sheet"><section class="tool-panel"><h2>制作进度</h2><p class="tool-progress" role="status">正在制作 · 完成后会自动显示</p><small>无需刷新或重复提交。</small></section></main>`
