@@ -10,11 +10,11 @@ export const returnRefs = refs => refs.map(({ fileId, version }) => ({ fileId, v
 const clone = value => JSON.parse(JSON.stringify(value))
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 const fail = message => { throw new Error(message) }
-export const returnTarget = source => ({ kind: source.kind, mode: source.kind === 'chat' ? source.mode : null,
+export const returnTarget = source => source.kind === 'tool' ? { kind:'tool', toolCode:source.toolCode, toolSha:source.toolSha, preview:source.preview, surface:'material-picker' } : ({ kind: source.kind, mode: source.kind === 'chat' ? source.mode : null,
   conversationId: source.kind === 'chat' ? source.conversationId || null : null, taskId: source.kind === 'chat' ? source.taskId || null : null,
   agentId: source.kind === 'chat' ? source.agentId || null : null, surface: 'material-picker' })
-export const returnTargetKey = (owner, target) => JSON.stringify([owner, target.kind, target.mode || null, target.conversationId || null, target.taskId || null, target.agentId || null, target.surface])
-const validTarget = target => target?.surface === 'material-picker' && (target.kind === 'home' || target.kind === 'chat' &&
+export const returnTargetKey = (owner, target) => target.kind === 'tool' ? JSON.stringify([owner,'tool',target.toolCode,target.toolSha,target.preview,target.surface]) : JSON.stringify([owner, target.kind, target.mode || null, target.conversationId || null, target.taskId || null, target.agentId || null, target.surface])
+const validTarget = target => target?.surface === 'material-picker' && (target.kind === 'home' || target.kind === 'tool' && /^t_[A-Za-z0-9_-]{22}$/.test(target.toolCode) && /^[0-9a-f]{64}$/.test(target.toolSha) && typeof target.preview === 'boolean' || target.kind === 'chat' &&
   ['public', 'private', 'bounty'].includes(target.mode) && typeof target.conversationId === 'string' && !!target.conversationId &&
   (target.mode !== 'bounty' || !!target.taskId) && (target.mode !== 'private' || !!target.agentId))
 const discussionContext = value => ({ mentionAgentIds: Array.isArray(value?.mentionAgentIds) ? value.mentionAgentIds.filter(id => typeof id === 'string') : [],

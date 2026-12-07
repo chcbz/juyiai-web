@@ -63,6 +63,18 @@ const native = () => {
 }
 
 describe('WeChat material H5 handoff', () => {
+  it('restores material references only to the same owner, tool, draft/public mode and version', async () => {
+    const {host,navigations}=createHost();const code='t_'+'a'.repeat(22), sha='a'.repeat(64)
+    host.location.href=`https://kit.chaoyoufan.cn/quick-tools/${code}/draft`
+    const source={kind:'tool',toolCode:code,toolSha:sha,preview:true,owner:'owner-a',draft:'未下单'}
+    await request(host,{source,selected:[],staged:[]});expect(navigations).to.have.length(1)
+    callback(host);const key=t=>returnState.returnTargetKey(source.owner,t)
+    const target=returnState.returnTarget(source);const accept=t=>key(target)===key(t)
+    const {resolveWechatImport}=await import('../src/utils/miniProgramMaterialBridge.js')
+    expect(()=>resolveWechatImport(host,'owner-b',accept)).to.throw()
+    for(const change of [{preview:false},{toolSha:'b'.repeat(64)},{toolCode:'t_'+'b'.repeat(22)}])expect(()=>resolveWechatImport(host,source.owner,t=>key(t)===key({...target,...change}))).to.throw()
+    const received=resolveWechatImport(host,source.owner,accept);expect(received.phase).to.equal('RESULT_RECEIVED');expect(received.snapshot.draft).to.equal('未下单');expect(received.result.references).to.deep.equal([reference])
+  })
   it('detects return before identity hydration without granting recovery to a different owner', async () => {
     const { host } = createHost()
     expect(hasWechatImportReturn(host)).to.equal(false)

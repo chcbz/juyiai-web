@@ -8,7 +8,7 @@ const clone = value => JSON.parse(JSON.stringify(value))
 const refKey = value => JSON.stringify([value.fileId, value.version])
 
 /** Hall-scoped coordinator; no URL listeners, module-global active ID or automatic newest fallback. */
-export function useHallPageReturn ({ host = window, owner, epoch, prepareTarget }) {
+export function useHallPageReturn ({ host = window, owner, epoch, prepareTarget, acceptTarget = target => target.kind === 'home' || target.kind === 'chat' }) {
   const store = createPageReturnStore(host)
   const explicit = hasWechatImportReturn(host)
   const status = ref(explicit ? 'loading' : 'idle')
@@ -20,7 +20,7 @@ export function useHallPageReturn ({ host = window, owner, epoch, prepareTarget 
   const busy = computed(() => ['loading', 'conflict', 'error'].includes(status.value))
   const held = computed(() => status.value !== 'idle' && status.value !== 'finished')
   const report = cause => { error.value = cause?.message || '原现场恢复未完成，请重试。'; status.value = 'error' }
-  const refreshPending = () => { try { pending.value = store.list(owner()) } catch (cause) { error.value = cause.message } }
+  const refreshPending = () => { try { pending.value = store.list(owner()).filter(x=>acceptTarget(x.target)) } catch (cause) { error.value = cause.message } }
   const matches = candidate => record.value && candidate && candidate.key() === returnTargetKey(record.value.owner, record.value.target)
   // The page is inert until restoration is accepted; reactive initialization is not an edit.
   const canPersist = candidate => !candidate.hydrating && candidate.ready() && !!candidate.key() && !busy.value && !['waiting', 'readonly'].includes(status.value)
@@ -85,8 +85,8 @@ export function useHallPageReturn ({ host = window, owner, epoch, prepareTarget 
     const current = () => !disposed && run === generation && identity === owner() && identityEpoch === epoch()
     status.value = 'loading'; error.value = ''
     try {
-      const value = id ? store.read(id, identity) : resolveWechatImport(host, identity)
-      if (!value || value.supersededBy || store.source(identity, value.target)?.activeRequestId && store.source(identity, value.target).activeRequestId !== value.requestId) throw new Error('这次现场已结束或被后续选择替代。')
+      const value = id ? store.read(id, identity) : resolveWechatImport(host, identity, acceptTarget)
+      if (!value || !acceptTarget(value.target) || value.supersededBy || store.source(identity, value.target)?.activeRequestId && store.source(identity, value.target).activeRequestId !== value.requestId) throw new Error('这次现场已结束或被后续选择替代。')
       record.value = value
       await prepareTarget(value, current)
       if (!current()) return
@@ -145,8 +145,8 @@ export function useHallPageReturn ({ host = window, owner, epoch, prepareTarget 
 }
 
 /** Scene ownership stays in the page. Scoped injection passes the same receiver through the three panel wrappers. */
-export function useHallReturnReceiver ({ context, scene, apply, ready = () => true, readOnly = () => false }) {
-  const coordinator = inject(hallPageReturnKey, null)
+export function useHallReturnReceiver ({ context, scene, apply, ready = () => true, readOnly = () => false, coordinator: provided }) {
+  const coordinator = provided || inject(hallPageReturnKey, null)
   const picker = shallowRef(null)
   const candidate = { context, scene: () => ({ ...(coordinator?.matches(candidate) ? returnScene(coordinator.record.value) : {}), ...scene(), ...(picker.value?.scene() || {}) }), apply: async value => { await apply(value); await nextTick() },
     ready, readOnly, hydrating: true, dirty: false, revision: null, key: () => { const value = context(); return value?.owner ? returnTargetKey(value.owner, returnTarget(value)) : '' },

@@ -1,3 +1,6 @@
+import * as pageReturn from '../src/composables/juyiting/useHallPageReturn.js'
+import * as returnState from '../src/utils/pageReturnState.js'
+import * as materialBridge from '../src/utils/miniProgramMaterialBridge.js'
 import { expect } from 'chai'
 import { mount, flushPromises } from '@vue/test-utils'
 import { compile } from './helpers/compile-vue-component.js'
@@ -54,7 +57,7 @@ describe('兵工坊',()=>{
   })
   it('opens without charging and confirms against the private draft, never the public tool',async()=>{
     const writes=[],navigation=[],route={path:`/quick-tools/${code}/draft`,query:{}};const sha='f'.repeat(64);
-    const component=compile('src/components/tools/TaskTool.vue','trial',{'vue-router':{useRoute:()=>route,useRouter:()=>({replace:r=>navigation.push(r)})},'../../stores/api.js':{useApiStore:()=>({})},'../../stores/global.js':{useGlobalStore:()=>({})},'../../stores/util.js':{useUtilStore:()=>({})},'../../utils/identityScope.js':{createHydratedIdentityScope:()=>'owner'},'../../composables/juyiting/useHallDeliveryReview.js':{useHallDeliveryReview:()=>({})},'./TaskToolResults.vue':{},'../outputs/OutputList.vue':{},'../../composables/useHttp.js':{agentApi:{post:async(...args)=>{writes.push(args);return {code,taskId:'trial-1',publicationSha:sha}}}}});
+    const component=compile('src/components/tools/TaskTool.vue','trial',{'../../composables/juyiting/useHallPageReturn.js':pageReturn,'../../utils/pageReturnState.js':returnState,'../../utils/miniProgramMaterialBridge.js':materialBridge,'../juyiting/HallMaterialPicker.vue':{},'vue-router':{useRoute:()=>route,useRouter:()=>({replace:r=>navigation.push(r)})},'../../stores/api.js':{useApiStore:()=>({})},'../../stores/global.js':{useGlobalStore:()=>({})},'../../stores/util.js':{useUtilStore:()=>({})},'../../utils/identityScope.js':{createHydratedIdentityScope:()=>'owner'},'../../composables/juyiting/useHallDeliveryReview.js':{useHallDeliveryReview:()=>({})},'./TaskToolResults.vue':{},'../outputs/OutputList.vue':{},'../../composables/useHttp.js':{agentApi:{post:async(...args)=>{writes.push(args);return {code,taskId:'trial-1',publicationSha:sha}}}}});
     const w=mount(component,{props:{code,draft:true,page:{priceWen:12,publicationSha:sha}}});try{await w.get('textarea').setValue('一只鸟');expect(writes).to.be.empty;expect(w.get('button').text()).to.equal('确认按 12 文办理');await w.get('button').trigger('click');await flushPromises();expect(writes[0].slice(0,2)).to.deep.equal([`/tool-orders/${code}/draft`,{draftSha:sha,text:'一只鸟'}]);expect(writes[0][2].headers['Idempotency-Key']).to.be.a('string');expect(navigation[0]).to.deep.equal({path:route.path,query:{taskId:'trial-1'}})}finally{w.unmount()}
   })
 })

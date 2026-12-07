@@ -35,12 +35,12 @@ export const wechatReturnView = record => {
   selected: scene.committedSelection, staged: scene.stagedSelection,
   references: scene.resultApplied ? [] : record.result?.references || [], status: record.result?.status || 'unconfirmed' }
 }
-export const resolveWechatImport = (host, owner) => {
+export const resolveWechatImport = (host, owner, acceptTarget = () => true) => {
   const params = new URL(host.location.href).searchParams
   if (!params.has('wechatImport') || !params.has('wechatFiles') || !params.has('wechatState') || KEYS.some(key => params.getAll(key).length !== 1)) throw new Error('微信返回参数缺失或重复，原现场未被覆盖。')
   const store = createPageReturnStore(host)
   const record = store.read(params.get('wechatImport'), owner)
-  if (!record) throw new Error('原现场不存在、已过期或不属于当前身份。')
+  if (!record || !acceptTarget(record.target)) throw new Error('原现场不存在、已过期或不属于当前身份。')
   let references
   try { references = JSON.parse(params.get('wechatFiles')) } catch { throw new Error('微信返回资料格式无效。') }
   return store.receive(record, { status: params.get('wechatState'), references })
@@ -55,7 +55,7 @@ export const clearWechatReturnQuery = host => {
 }
 export const requestWechatMaterials = async ({ host = window, token, webPolicy, source, scope, selected = [], staged = [], scene, getSource, getScene, isCurrent = () => true }) => {
   if (!inMiniProgram(host)) throw new Error('请在聚义微信小程序中使用微信选取。')
-  if (!source?.owner || !['home', 'chat'].includes(source.kind) || typeof source.draft !== 'string' || typeof source.owner !== 'string' || typeof scope !== 'string' || !scope ||
+  if (!source?.owner || !['home', 'chat', 'tool'].includes(source.kind) || typeof source.draft !== 'string' || typeof source.owner !== 'string' || typeof scope !== 'string' || !scope ||
       !Array.isArray(selected) || !Array.isArray(staged) || !selected.every(validImportReference) || !staged.every(validImportReference) || staged.length >= 32 || selected.length > 32 ||
       typeof token !== 'string' || !token.trim() || /[\x00-\x20\x7f]/.test(token)) throw new Error('身份或资料上下文未就绪，请稍后重试。')
   const current = () => { if (!isCurrent()) throw new DOMException('身份或页面已变化。', 'AbortError') }

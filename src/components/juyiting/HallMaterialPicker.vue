@@ -685,7 +685,7 @@ const confirmQuickMaterials = async () => {
 const removeSelectedMaterial = material => { if (props.readOnly) return; selectedMaterials.value = selectedMaterials.value.filter(item => materialKey(item) !== materialKey(material)) }
 
 const wechatAvailable = computed(() => workspace.wechatSupported === true && !!props.wechatContext?.owner &&
-  (props.wechatContext.kind === 'home' || (props.wechatContext.kind === 'chat' && !!props.wechatContext.conversationId)))
+  (['home','tool'].includes(props.wechatContext.kind) || (props.wechatContext.kind === 'chat' && !!props.wechatContext.conversationId)))
 const wechatResumePending = ref(false)
 const importWechat = async () => {
   if (confirming.value || !wechatAvailable.value || props.readOnly || props.disabled || props.wechatDisabled || !props.enabled || uploading.value || uploadUnresolved.value) return
