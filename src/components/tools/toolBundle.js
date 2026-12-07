@@ -14,6 +14,6 @@ export function buildToolDocument(files, ticket = null) {
   // later RPC messages are directly between the host and the inner document.
   const outerPolicy = policy.replace("frame-src 'none'", "frame-src about:")
   const encoded = JSON.stringify(inner).replaceAll('<','\\u003c')
-  const relay = scoped ? `addEventListener('message',function ready(e){if(e.source!==frame.contentWindow||e.origin!=='null'||e.data?.kind!=='tool-ready'||e.data.ticket!=='${ticket}'||e.ports.length!==1)return;removeEventListener('message',ready);parent.postMessage({kind:'tool-ready',ticket:'${ticket}'},'*',[e.ports[0]])});` : ''
+  const relay = scoped ? `addEventListener('message',function ready(e){if(e.source!==frame.contentWindow||e.origin!=='null'||e.data?.kind!=='tool-ready'||e.data.ticket!=='${ticket}'||e.ports.length!==1)return;removeEventListener('message',ready);parent.postMessage({kind:'tool-ready',ticket:'${ticket}',proof:e.data.proof},'*',[e.ports[0]])});` : ''
   return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${outerPolicy}"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body,iframe{width:100%;height:100%;border:0;margin:0;display:block}</style><iframe sandbox="allow-scripts" referrerpolicy="no-referrer" title="工具内容"></iframe><script nonce="${nonce}">{const frame=document.querySelector('iframe');${relay}frame.srcdoc=${encoded}}</script>`
 }

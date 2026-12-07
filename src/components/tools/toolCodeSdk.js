@@ -2,7 +2,8 @@
 export function installToolSdk(ticket) {
   const channel = new MessageChannel(), port = channel.port1, pending = new Map(), listeners = new Set()
   // Capture browser primitives and the private sender before author code is evaluated.
-  const send=port.postMessage.bind(port)
+  const send=port.postMessage.bind(port), NativePromise=Promise, proof=crypto.randomUUID()
+  const eventData=Function.prototype.call.bind(Object.getOwnPropertyDescriptor(MessageEvent.prototype,'data').get)
   const phase=Function.prototype.call.bind(Object.getOwnPropertyDescriptor(Event.prototype,'eventPhase').get)
   const closest=Function.prototype.call.bind(Element.prototype.closest)
   let gesture=null
@@ -14,7 +15,8 @@ export function installToolSdk(ticket) {
     gesture=null
   }
   let seq = 0, snapshot = null
-  port.onmessage = ({data}) => {
+  port.onmessage = event => {
+    const data=eventData(event)
     if (data?.event === 'state') {
       snapshot = data.value
       for(const listener of [...listeners]){try{listener(snapshot)}catch{/* One callback cannot block the others. */}}
@@ -25,9 +27,9 @@ export function installToolSdk(ticket) {
     pending.delete(data.id)
     if (data.ok) p.resolve(data.value); else p.reject(new Error(data.reason || '操作未完成'))
   }
-  const request = (method, args) => new Promise((resolve,reject) => {
+  const request = (method, args) => new NativePromise((resolve,reject) => {
     if (pending.size >= 8) return reject(new Error('请先完成当前操作'))
-    const id = ++seq; pending.set(id,{resolve,reject}); send({id,method,args})
+    const id = ++seq; pending.set(id,{resolve,reject}); send({id,method,args,proof})
   })
   const watch = (listener) => {if(typeof listener!=='function')throw TypeError('callback required');listeners.add(listener);if(snapshot)listener(snapshot);return ()=>listeners.delete(listener)}
   Object.defineProperty(window,'juyi',{value:Object.freeze({
@@ -35,5 +37,5 @@ export function installToolSdk(ticket) {
     materials:Object.freeze({pick:({text=''}={})=>{consume();return request('materials.pick',{text})}}),
     outputs:Object.freeze({readPreview:(outputId)=>request('outputs.readPreview',{outputId}),download:(outputId)=>{consume();return request('outputs.download',{outputId})}})
   })})
-  parent.postMessage({kind:'tool-ready',ticket},'*',[channel.port2])
+  parent.postMessage({kind:'tool-ready',ticket,proof},'*',[channel.port2])
 }
