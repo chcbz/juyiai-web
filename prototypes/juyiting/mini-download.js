@@ -5,7 +5,12 @@
   const originalRender = render;
   const states = {
     ad: { written: true, done: true, canShare: true, fileName: '聚义活动方案.pdf', message: '', ad: true },
-    image: { written: true, done: true, canShare: true, fileName: 'image-edit-0.png', message: '' },
+    image: { written: true, done: true, canShare: true, fileName: 'image-edit-0.png', message: '', openLabel: '预览图片', shareLabel: '分享图片到微信' },
+    video: { written: true, done: true, canShare: true, fileName: '活动视频.mp4', openLabel: '播放视频', shareLabel: '分享视频到微信', message: '' },
+    audio: { written: true, done: true, canShare: true, fileName: '活动录音.mp3', openLabel: '播放音频', message: '' },
+    audioPlaying: { written: true, done: true, canShare: true, fileName: '活动录音.mp3', openLabel: '暂停音频', message: '' },
+    imageFallback: { written: true, done: true, canShare: true, fileName: '活动照片.jpg', openLabel: '预览图片', shareLabel: '预览图片并长按发送', message: '当前微信版本不支持直接分享图片，请在预览中长按发送。' },
+    videoFallback: { written: true, done: true, canShare: true, fileName: '活动视频.mp4', openLabel: '播放视频', shareLabel: '分享视频文件到微信', message: '当前微信版本不支持直接分享视频，可作为文件发送。' },
     openFailure: { written: true, done: true, canShare: true, fileName: '活动资料.zip', message: '此设备未能打开该文件，可尝试分享。' },
     ready: { written: true, done: true, canShare: true, fileName: '聚义活动方案.pdf', message: '' },
     loading: { message: '正在接收文件…' },
@@ -22,7 +27,7 @@
     document.documentElement.className = '';
     document.body.className = 'mini-download-preview';
     document.title = '聚义 · 文件下载（离线样式原型）';
-    document.body.innerHTML = `<main class="download-page"><div class="download-content"><div class="download-brand">聚义</div><h1 class="download-title">文件下载</h1><section class="download-card"><div class="download-emblem" aria-label="文件">FILE</div>${data.fileName ? `<div class="download-filename">${esc(data.fileName)}</div>` : ''}${data.message ? `<div class="download-message">${esc(data.message)}</div>` : ''}</section><div class="download-actions">${data.written ? '<button class="download-button download-button-primary">打开文件</button>' : ''}${data.written && data.canShare ? '<button class="download-button">分享文件到微信</button>' : ''}${data.done ? `<button class="download-button download-button-return">${esc(returnLabel)}</button>` : ''}</div>${data.ad ? '<aside class="download-ad"><div class="download-ad-demo">广告展示区域 · 仅原型示意</div></aside>' : ''}</div></main><aside class="download-demo"><span>离线状态演示 · 按钮不执行真实下载</span>${Object.entries({ready:'已接收', loading:'接收中', unsupported:'其他格式', error:'失败', noShare:'不支持分享', missingName:'无文件名', longName:'长文件名', invalidReturn:'无效返回参数', ad:'广告位示意', image:'图片文件', openFailure:'打开失败'}).map(([key, title]) => `<button data-download-state="${key}">${title}</button>`).join('')}</aside>`;
+    document.body.innerHTML = `<main class="download-page"><div class="download-content"><div class="download-brand">聚义</div><h1 class="download-title">文件下载</h1><section class="download-card"><div class="download-emblem" aria-label="文件">FILE</div>${data.fileName ? `<div class="download-filename">${esc(data.fileName)}</div>` : ''}${data.message ? `<div class="download-message">${esc(data.message)}</div>` : ''}</section><div class="download-actions">${data.written ? `<button class="download-button download-button-primary">${data.openLabel || '打开文件'}</button>` : ''}${data.written && data.canShare ? `<button class="download-button">${data.shareLabel || '分享文件到微信'}</button>` : ''}${data.done ? `<button class="download-button download-button-return">${esc(returnLabel)}</button>` : ''}</div>${data.ad ? '<aside class="download-ad"><div class="download-ad-demo">广告展示区域 · 仅原型示意</div></aside>' : ''}</div></main><aside class="download-demo"><span>离线状态演示 · 按钮不执行真实下载</span>${Object.entries({ready:'已接收', loading:'接收中', unsupported:'其他格式', error:'失败', noShare:'不支持分享', missingName:'无文件名', longName:'长文件名', invalidReturn:'无效返回参数', ad:'广告位示意', image:'图片文件', video:'视频文件', audio:'音频文件', audioPlaying:'音频播放中', imageFallback:'旧版图片分享', videoFallback:'旧版视频分享', openFailure:'打开失败'}).map(([key, title]) => `<button data-download-state="${key}">${title}</button>`).join('')}</aside>`;
     document.querySelectorAll('[data-download-state]').forEach(button => button.onclick = event => { event.stopPropagation(); paint(button.dataset.downloadState); });
   }
   render = function (...args) {
