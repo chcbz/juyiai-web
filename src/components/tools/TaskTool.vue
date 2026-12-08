@@ -1,6 +1,6 @@
 <template>
   <section class="task-tool-layout" aria-label="办理工具事项">
-    <CodeToolFrame :key="JSON.stringify([code,page.publicationSha,scope,api.authorizationGeneration])" :files="page.files" :title="page.title" :state="toolState" :download="requestDownload" :read-preview="readPreview" :submit="submitFromTool" :pick="pickMaterials" :selection="selection" :read-thumbnail="readThumbnail" />
+    <CodeToolFrame :key="JSON.stringify([code,page.publicationSha,scope,api.authorizationGeneration])" :files="page.files" :title="page.title" :state="toolState" :download="requestDownload" :read-preview="readPreview" :submit="submitFromTool" :new-round="newRound" :pick="pickMaterials" :selection="selection" :read-thumbnail="readThumbnail" />
     <HallMaterialPicker v-if="scope && !taskId" ref="picker" dialog-only v-model="materials" :identity-scope="scope" :identity-epoch="api.authorizationGeneration" :wechat-context="materialContext" />
     <p v-if="pageReturn.error.value" role="alert">{{ pageReturn.error.value }}</p>
     <ToolActivityFloat v-if="notice" :key="JSON.stringify([scope,code,page.publicationSha,taskId,api.authorizationGeneration])" :notice="notice" />
@@ -89,7 +89,21 @@ const util=useUtilStore()
 watch(()=>api.authorizationGeneration,(_,__,cleanup)=>{if(scope.value || !util.getLocalStorage('api_token'))return;const c=new AbortController();cleanup(()=>c.abort());void api.getUserInfo({signal:c.signal}).catch(()=>{})},{immediate:true})
 const pendingKey=()=>JSON.stringify([props.draft?'tool-draft-pending':'tool-pending',scope.value,props.code]);const loginKey=()=>`${props.draft?'tool-draft-login':'tool-login'}:${props.code}`
 function login(){if(!taskId.value)sessionStorage.setItem(loginKey(),JSON.stringify({text:text.value,sha:props.page.publicationSha,expires:Date.now()+600000}));api.beginAuthorization(route.fullPath)}
+// Only retain in-page references for this specific order; never restore inputs across owner/version changes.
+let previousInputs=null
+const roundScope=()=>JSON.stringify([scope.value,api.authorizationGeneration,props.code,props.page.publicationSha,props.draft])
+async function newRound(){
+  if(!sameVersion.value || busy.value || !['ready','failed'].includes(toolState.value.status))throw Error('当前事项尚不能开始新一轮')
+  const owner=roundScope(),previous=previousInputs?.owner===owner && previousInputs.task===taskId.value ? previousInputs : null
+  const query={...route.query};delete query.taskId
+  const failure=await router.replace({path:route.path,query})
+  if(failure || roundScope()!==owner || taskId.value || intent.value)throw Error('未能切换到新一轮')
+  if(previous){materials.value=previous.materials;text.value=previous.text}
+  previousInputs=null
+  return true
+}
 watch([scope,taskId,()=>props.code,()=>props.page.publicationSha,()=>api.authorizationGeneration],async()=>{
+  if(previousInputs && (previousInputs.owner!==roundScope() || (taskId.value && previousInputs.task!==taskId.value)))previousInputs=null
   const ticket=++generation;activity.value=null;resultState.value=null;materials.value=[];receipt.value=null;intent.value=null;busy.value=false;text.value='';message.value=''
   if(!scope.value)return
   try {
@@ -109,6 +123,7 @@ async function submitFromTool(input){
     const r=await agentApi.post(`/tool-orders/${props.code}${props.draft?'/draft':''}`,{[props.draft?'draftSha':'publicationSha']:i.sha,text:i.text,...(props.page.acceptanceMode==='auto'?{autoConsent:true}:{}),...(i.attachments?.length?{attachments:i.attachments}:{})},{headers:{'Idempotency-Key':i.key}})
     if(ticket!==generation)throw Error('办理现场已切换')
     if(r?.code!==props.code || !r.taskId || r.publicationSha!==i.sha)throw Error('invalid receipt')
+    previousInputs={owner:roundScope(),task:r.taskId,text:i.text,materials:materials.value.map(m=>({...m}))}
     await router.replace({path:route.path,query:{...Object.fromEntries(Object.entries(route.query).filter(([k])=>!['wechatImport','wechatFiles','wechatState'].includes(k))),taskId:r.taskId}});sessionStorage.removeItem(storage);return {taskId:r.taskId}
   }catch(e){if(ticket===generation){message.value='提交未确认，请核对上次提交。';if(['INVALID_TASK_INPUT','TASK_INPUT_UNAVAILABLE'].includes(e?.code)){sessionStorage.removeItem(storage);intent.value=null;message.value='所选资料版本不可用；未创建事项，请重新选择。'}if(e?.status===409 && ['TOOL_PUBLICATION_CHANGED','TOOL_DRAFT_CHANGED'].includes(e?.code)){sessionStorage.removeItem(storage);intent.value=null;message.value=props.draft?'草稿已变更，请刷新后核对办理内容和价格。':'发布版本已变更，请刷新并核对新价格。'}}throw Error(message.value||'提交未确认')}
   finally{if(ticket===generation)busy.value=false}

@@ -24,11 +24,13 @@ if (location.hash === '#task-tool') addEventListener('load', () => {
   }
   input.oninput = () => { button.disabled = !input.value.trim() };
   button.onclick = () => {
+    if(button.dataset.done){delete button.dataset.done;button.textContent='生成图片 · 1 文';input.readOnly=false;document.querySelector('.round-art')?.remove();bar.hidden=true;input.focus();return}
     button.disabled = true; input.readOnly = true; bar.hidden=false;
+    const art=document.createElement('div');art.className='round-art';art.textContent='正在渲染…';button.after(art);const motion=!matchMedia('(prefers-reduced-motion: reduce)').matches && art.animate([{opacity:.35},{opacity:1}],{duration:900,iterations:Infinity,direction:'alternate'});
     const clock=startClock();message.textContent='正在提交…';
     setTimeout(()=>{message.textContent='正在办理…'},400);
     setTimeout(()=>{message.textContent='已收到描述，正在生成图片。'},1600);
-    setTimeout(()=>{clearInterval(clock);timer.hidden=true;message.textContent='成果已就绪'},4500);
+    setTimeout(()=>{clearInterval(clock);timer.hidden=true;message.textContent='成果已就绪';if(motion)motion.cancel();art.replaceChildren(Object.assign(new Image(),{src:'assets/bird-v2.svg',alt:'示例成果'}));button.disabled=false;button.dataset.done='1';button.textContent='再做一张'},4500);
     setTimeout(()=>{bar.hidden=true},10500);
   };
 })
