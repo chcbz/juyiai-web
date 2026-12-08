@@ -211,7 +211,7 @@ const bytes = async (item, url, mime, signal) => {
   } finally { signal?.removeEventListener('abort', cancel); inFlight.delete(controller) }
 }
 let previewReadGeneration = 0
-const previewSource = item => {
+const previewSource = (item, url=item.downloadUrl) => {
   const generation = epoch
   const key = outputItemKey(item)
   const sha256 = item.sha256
@@ -221,7 +221,7 @@ const previewSource = item => {
     filename: outputDownloadName(item), mimeType: item.contentMimeType,
     async load ({ signal }) {
       if (!isCurrent()) throw new DOMException('成果范围已改变', 'AbortError')
-      const blob = await bytes(item, item.downloadUrl, downloadMimeType(item.contentMimeType), signal)
+      const blob = await bytes(item, url, downloadMimeType(item.contentMimeType), signal)
       if (!blob || !isCurrent()) throw new DOMException('成果范围已改变', 'AbortError')
       return blob
     }
@@ -269,9 +269,9 @@ const previewSelected = item => {
   emit('preview-ready', { item: current, text: current.messageSource ? current.text : '', source: current.messageSource ? null : previewSource(current) })
 }
 async function readToolPreview(outputId){
-  const match=displayItems.value.filter(item=>item.outputId===outputId && item.downloadUrl && ['image/png','image/jpeg','image/webp'].includes(item.contentMimeType))
+  const match=displayItems.value.filter(item=>item.outputId===outputId && item.previewUrl && ['image/png','image/jpeg','image/webp'].includes(item.contentMimeType))
   if(match.length!==1)throw Error('未找到当前成果')
-  return previewSource(match[0]).load({})
+  return previewSource(match[0],match[0].previewUrl).load({})
 }
 async function saveToolOutput(id){
   const match=displayItems.value.filter(item=>item.outputId===id && item.downloadUrl)
