@@ -37,3 +37,10 @@ if (location.hash === '#task-tool-progress') addEventListener('load', () => {
   mountToolHeader(document.querySelector('main'), {title:'图片生成',description:'描述你想看到的画面，在这里查看和下载生成的图片。',price:1});
 })
 if (location.hash === '#armory') location.replace('armory.html')
+
+if (location.hash === '#tool-input-image') addEventListener('load', () => {
+  document.body.innerHTML = `<main class="tool-sheet"><label class="tool-field">选择原图<input type="file" accept="image/*"></label><div aria-label="已选图片" hidden><img alt="已选原图" style="width:84px;height:84px;object-fit:contain;border-radius:6px"></div><label class="tool-field">修改要求<textarea></textarea></label></main>`;
+  mountToolHeader(document.querySelector('main'), {title:'图片编辑',description:'修改选中的原图。',price:1});
+  const input=document.querySelector('input'), row=document.querySelector('[aria-label="已选图片"]'), img=row.querySelector('img');
+  input.onchange=()=>{if(input.files[0]){if(img.src) URL.revokeObjectURL(img.src); img.src=URL.createObjectURL(input.files[0]);row.hidden=false}};
+})

@@ -1,6 +1,6 @@
 <template>
   <section class="task-tool-layout" aria-label="办理工具事项">
-    <CodeToolFrame :key="JSON.stringify([code,page.publicationSha,scope,api.authorizationGeneration])" :files="page.files" :title="page.title" :state="toolState" :download="requestDownload" :read-preview="readPreview" :submit="submitFromTool" :pick="pickMaterials" />
+    <CodeToolFrame :key="JSON.stringify([code,page.publicationSha,scope,api.authorizationGeneration])" :files="page.files" :title="page.title" :state="toolState" :download="requestDownload" :read-preview="readPreview" :submit="submitFromTool" :pick="pickMaterials" :selection="selection" :read-thumbnail="readThumbnail" />
     <HallMaterialPicker v-if="scope && !taskId" ref="picker" dialog-only v-model="materials" :identity-scope="scope" :identity-epoch="api.authorizationGeneration" :wechat-context="materialContext" />
     <p v-if="pageReturn.error.value" role="alert">{{ pageReturn.error.value }}</p>
     <ToolActivityFloat v-if="notice" :key="JSON.stringify([scope,code,page.publicationSha,taskId,api.authorizationGeneration])" :notice="notice" />
@@ -16,6 +16,7 @@ import { createHydratedIdentityScope } from '../../utils/identityScope.js'
 import { agentApi } from '../../composables/useHttp.js'
 import { useUtilStore } from '../../stores/util.js'
 import { useHallDeliveryReview } from '../../composables/juyiting/useHallDeliveryReview.js'
+import { materialThumbnail,selectionHandles } from './materialThumbnails.js'
 import CodeToolFrame from './CodeToolFrame.vue'
 import {orderDownloadState} from './orderDownloadState.js'
 import ToolActivityFloat from './ToolActivityFloat.vue'
@@ -29,6 +30,20 @@ const api=useApiStore(), global=useGlobalStore(), route=useRoute(),router=useRou
 const scope=computed(()=>createHydratedIdentityScope(global.user,api.oauthClientId)), taskId=computed(()=>typeof route.query.taskId==='string'?route.query.taskId:'')
 const text=ref(''),receipt=ref(null),intent=ref(null),busy=ref(false),message=ref('');let generation=0
 const materials=ref([])
+const handles=computed(()=>selectionHandles(scope.value && !taskId.value ? materials.value : []))
+const selection=computed(()=>Array.from(handles.value.keys(),id=>({id})))
+const thumbnailCache=new Map();let reads=new AbortController()
+function invalidateThumbnails(){reads.abort();reads=new AbortController();thumbnailCache.clear()}
+watch(handles,invalidateThumbnails,{flush:'sync'});onBeforeUnmount(invalidateThumbnails)
+async function readThumbnail(id){
+  const m=handles.value.get(id), signal=reads.signal
+  if(!m || !picker.value) throw Error('选材已变化')
+  if(!thumbnailCache.has(id)) thumbnailCache.set(id,picker.value.readSelectedBlob(m,signal).then(blob=>{
+    if(signal.aborted)throw Error('选材已变化');return materialThumbnail(blob)
+  }))
+  try {const blob=await thumbnailCache.get(id);if(signal.aborted)throw Error('选材已变化');return blob}
+  catch(e){if(!signal.aborted)thumbnailCache.delete(id);throw e}
+}
 const materialContext=computed(()=>({kind:'tool',toolCode:props.code,toolSha:props.page.publicationSha,preview:!!props.draft,owner:scope.value,draft:text.value}))
 const pageReturn=useHallPageReturn({owner:()=>scope.value,epoch:()=>api.authorizationGeneration,acceptTarget:t=>t.kind==='tool' && returnTargetKey(scope.value,t)===returnTargetKey(scope.value,returnTarget(materialContext.value)),prepareTarget:record=>{
   if(taskId.value || intent.value || !props.page.files || record.target.kind!=='tool' || returnTargetKey(scope.value,record.target)!==returnTargetKey(scope.value,returnTarget(materialContext.value)))throw Error('原工具版本或办理现场已变化，未应用所选资料。')

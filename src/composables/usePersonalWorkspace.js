@@ -531,7 +531,7 @@ export function usePersonalWorkspace ({ api = createApi('/agent'), identityEpoch
     items, nextCursor, listState, loading, actionState, error, detail, preview, lastOperation,
     pendingWrites: writes.pending, retryWrite, confirmationStale, writeNotice, detailRetryFileId, retryDetail, versionItems, hasMoreVersions, versionsState, versionsError, versionsNextCursor, versionsLoaded, loadVersions, loadMoreVersions, closeDetail,
     refresh, loadMore, select, upload, appendVersion, rename, usage, trash, restore,
-    download, previewVersion, operation, revokePreview, reset, dispose
+    readBlob, download, previewVersion, operation, revokePreview, reset, dispose
   }
 }
 

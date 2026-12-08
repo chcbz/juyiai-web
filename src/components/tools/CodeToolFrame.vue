@@ -2,18 +2,27 @@
 <script setup>
 import { computed,onMounted,onBeforeUnmount,ref,watch } from 'vue'
 import { buildToolDocument } from './toolBundle.js'
-const props = defineProps({ files:Object, title:String, submit:Function,readPreview:Function,download:Function,pick:Function,state:Object })
+const props = defineProps({ files:Object, title:String, submit:Function,readPreview:Function,download:Function,pick:Function,selection:Array,readThumbnail:Function,state:Object })
 const frame=ref(null), ticket=crypto.randomUUID();let port,disposed=false
 const content=computed(()=>{try{return buildToolDocument(props.files,props.submit?ticket:null)}catch{return ''}})
 function pushState(){if(port&&!disposed&&props.state)port.postMessage({event:'state',value:JSON.parse(JSON.stringify(props.state))})}
 watch(()=>props.state,pushState)
+function pushSelection(){if(port&&!disposed)port.postMessage({event:'materials',value:(props.selection||[]).map(({id})=>({id}))})}
+watch(()=>props.selection,pushSelection)
 function connect(e){
   if(disposed||port||!props.submit||e.origin!=='null'||e.source!==frame.value?.contentWindow||e.data?.kind!=='tool-ready'||e.data.ticket!==ticket||e.ports?.length!==1)return
   const proof=e.data.proof;if(typeof proof!=='string'||proof.length!==36)return
-  port=e.ports[0];pushState();let busy=false,lastId=0
+  port=e.ports[0];pushState();pushSelection();let reading=false,busy=false,lastId=0
   port.onmessage=async({data})=>{
     if(data?.proof!==proof)return
     const {id,method,args}=data||{};if(!Number.isSafeInteger(id)||id<=lastId)return;lastId=id
+    if(method==='materials.readThumbnail'){
+      if(reading || typeof args?.id!=='string' || !props.readThumbnail){port.postMessage({id,ok:false,reason:'缩略图不可用'});return}
+      reading=true
+      try{const value=await props.readThumbnail(args.id);if(!disposed)port.postMessage({id,ok:true,value})}
+      catch{if(!disposed)port.postMessage({id,ok:false,reason:'缩略图不可用'})}finally{reading=false}
+      return
+    }
     const submit=method==='tasks.submit'&&typeof args?.text==='string'&&args.text.trim()&&args.text.length<=4000
     const outputMethod=method==='outputs.readPreview'?props.readPreview:method==='outputs.download'?props.download:null
     const preview=outputMethod&&typeof args?.outputId==='string'&&args.outputId.length<=200

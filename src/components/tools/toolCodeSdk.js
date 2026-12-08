@@ -14,9 +14,11 @@ export function installToolSdk(ticket) {
     if(!gesture || !phase(gesture))throw Error('请直接点击工具中的操作按钮')
     gesture=null
   }
+  const materialListeners=new Set();let materials=[]
   let seq = 0, snapshot = null
   port.onmessage = event => {
     const data=eventData(event)
+    if(data?.event==='materials'){materials=data.value;for(const fn of [...materialListeners]){try{fn(materials)}catch{}}return}
     if (data?.event === 'state') {
       snapshot = data.value
       for(const listener of [...listeners]){try{listener(snapshot)}catch{/* One callback cannot block the others. */}}
@@ -34,7 +36,7 @@ export function installToolSdk(ticket) {
   const watch = (listener) => {if(typeof listener!=='function')throw TypeError('callback required');listeners.add(listener);if(snapshot)listener(snapshot);return ()=>listeners.delete(listener)}
   Object.defineProperty(window,'juyi',{value:Object.freeze({
     tasks:Object.freeze({submit:({text})=>{consume();return request('tasks.submit',{text})},watch}),
-    materials:Object.freeze({pick:({text=''}={})=>{consume();return request('materials.pick',{text})}}),
+    materials:Object.freeze({watch:fn=>{if(typeof fn!=='function')throw TypeError('callback required');materialListeners.add(fn);fn(materials);return ()=>materialListeners.delete(fn)},readThumbnail:id=>request('materials.readThumbnail',{id}),pick:({text=''}={})=>{consume();return request('materials.pick',{text})}}),
     outputs:Object.freeze({readPreview:(outputId)=>request('outputs.readPreview',{outputId}),download:(outputId)=>{consume();return request('outputs.download',{outputId})}})
   })})
   parent.postMessage({kind:'tool-ready',ticket,proof},'*',[channel.port2])
