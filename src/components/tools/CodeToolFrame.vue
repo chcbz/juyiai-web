@@ -2,7 +2,7 @@
 <script setup>
 import { computed,onMounted,onBeforeUnmount,ref,watch } from 'vue'
 import { buildToolDocument } from './toolBundle.js'
-const props = defineProps({ files:Object, title:String, submit:Function,readPreview:Function,download:Function,pick:Function,selection:Array,readThumbnail:Function,state:Object })
+const props = defineProps({ files:Object, title:String, submit:Function,newRound:Function,readPreview:Function,download:Function,pick:Function,selection:Array,readThumbnail:Function,state:Object })
 const frame=ref(null), ticket=crypto.randomUUID();let port,disposed=false
 const content=computed(()=>{try{return buildToolDocument(props.files,props.submit?ticket:null)}catch{return ''}})
 function pushState(){if(port&&!disposed&&props.state)port.postMessage({event:'state',value:JSON.parse(JSON.stringify(props.state))})}
@@ -27,10 +27,11 @@ function connect(e){
     const outputMethod=method==='outputs.readPreview'?props.readPreview:method==='outputs.download'?props.download:null
     const preview=outputMethod&&typeof args?.outputId==='string'&&args.outputId.length<=200
     const pick=method==='materials.pick' && props.pick && typeof args?.text==='string' && args.text.length<=4000
-    const effect=submit||pick||method==='outputs.download'
-    if(busy||(effect&&!navigator.userActivation?.isActive)||(!submit&&!preview&&!pick)){port.postMessage({id,ok:false,reason:'操作不可用'});return}
+    const reset=method==='tasks.newRound'&&props.newRound
+    const effect=reset||submit||pick||method==='outputs.download'
+    if(busy||(effect&&!navigator.userActivation?.isActive)||(!reset&&!submit&&!preview&&!pick)){port.postMessage({id,ok:false,reason:'操作不可用'});return}
     busy=true
-    try{const value=await (submit?props.submit(args.text):pick?props.pick(args.text):outputMethod(args.outputId));if(!disposed)port.postMessage({id,ok:true,value})}
+    try{const value=await (reset?props.newRound():submit?props.submit(args.text):pick?props.pick(args.text):outputMethod(args.outputId));if(!disposed)port.postMessage({id,ok:true,value})}
     catch(e){if(!disposed)port.postMessage({id,ok:false,reason:e?.message || '操作未完成'})}finally{busy=false}
   }
 }

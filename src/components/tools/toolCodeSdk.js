@@ -35,7 +35,7 @@ export function installToolSdk(ticket) {
   })
   const watch = (listener) => {if(typeof listener!=='function')throw TypeError('callback required');listeners.add(listener);if(snapshot)listener(snapshot);return ()=>listeners.delete(listener)}
   Object.defineProperty(window,'juyi',{value:Object.freeze({
-    tasks:Object.freeze({submit:({text})=>{consume();return request('tasks.submit',{text})},watch}),
+    tasks:Object.freeze({newRound:()=>{consume();return request('tasks.newRound',{})},submit:({text})=>{consume();return request('tasks.submit',{text})},watch}),
     materials:Object.freeze({watch:fn=>{if(typeof fn!=='function')throw TypeError('callback required');materialListeners.add(fn);fn(materials);return ()=>materialListeners.delete(fn)},readThumbnail:id=>request('materials.readThumbnail',{id}),pick:({text=''}={})=>{consume();return request('materials.pick',{text})}}),
     outputs:Object.freeze({readPreview:(outputId)=>request('outputs.readPreview',{outputId}),download:(outputId)=>{consume();return request('outputs.download',{outputId})}})
   })})
