@@ -17,6 +17,7 @@ import { agentApi } from '../../composables/useHttp.js'
 import { useUtilStore } from '../../stores/util.js'
 import { useHallDeliveryReview } from '../../composables/juyiting/useHallDeliveryReview.js'
 import CodeToolFrame from './CodeToolFrame.vue'
+import {orderDownloadState} from './orderDownloadState.js'
 import ToolActivityFloat from './ToolActivityFloat.vue'
 import TaskToolResults from './TaskToolResults.vue'
 import {useHallPageReturn,useHallReturnReceiver} from '../../composables/juyiting/useHallPageReturn.js'
@@ -39,7 +40,17 @@ const results=ref(null),resultState=ref(null)
 const sameVersion=computed(()=>owned.value && receipt.value.publicationSha===props.page.publicationSha)
 const activity=ref(null)
 const notice=computed(()=>busy.value?{label:'正在提交事项',terminal:false}:sameVersion.value && activity.value?.taskId===taskId.value?activity.value:null)
-const toolState=computed(()=>sameVersion.value && resultState.value?.taskId===taskId.value ? resultState.value : {status:'idle',outputs:[]})
+const toolState=computed(()=>{
+  const state=sameVersion.value && resultState.value?.taskId===taskId.value ? resultState.value : {status:'idle',outputs:[]}
+  return {...state,...orderDownloadState(state.outputs||[],receipt.value,props.page.acceptanceMode)}
+})
+// Observes the order receipt; closing the page never cancels server-side acceptance.
+watch(()=>[sameVersion.value && resultState.value?.outputs?.length>0,receipt.value?.acceptanceStatus,taskId.value,generation],([ready,status,id],_,cleanup)=>{
+  if(!ready || status!=='pending')return
+  const controller=new AbortController();let timer
+  async function poll(){try{const r=await agentApi.get(`/tool-orders/${props.code}/${encodeURIComponent(id)}`,{},{signal:controller.signal});if(!controller.signal.aborted && r.taskId===id && r.publicationSha===props.page.publicationSha)receipt.value=r}catch{}finally{if(!controller.signal.aborted&&receipt.value?.acceptanceStatus==='pending')timer=setTimeout(poll,2000)}}
+  timer=setTimeout(poll,1000);cleanup(()=>{controller.abort();clearTimeout(timer)})
+})
 async function readPreview(id){
   const current=generation
   if(!sameVersion.value||!results.value)throw Error('成果不属于当前工具版本')
@@ -49,6 +60,7 @@ async function readPreview(id){
 }
 function requestDownload(id){
   if(!sameVersion.value || !toolState.value.outputs.some(x=>x.outputId===id))throw Error('未知成果')
+  if(!toolState.value.downloadableOutputIds.includes(id))throw Error('验收完成后可下载')
   return results.value.saveToolOutput(id)
 }
 const picker=ref(null)
@@ -79,7 +91,7 @@ async function submitFromTool(input){
   if(!scope.value){login();throw Error('请登录后重新点击办理')}
   const ticket=generation,storage=pendingKey();busy.value=true;message.value='正在提交…'
   try{const i=intent.value||{key:crypto.randomUUID(),sha:props.page.publicationSha,text:text.value,attachments:materials.value.map(({fileId,version})=>({fileId,version}))};sessionStorage.setItem(storage,JSON.stringify(i));intent.value=i
-    const r=await agentApi.post(`/tool-orders/${props.code}${props.draft?'/draft':''}`,{[props.draft?'draftSha':'publicationSha']:i.sha,text:i.text,...(i.attachments?.length?{attachments:i.attachments}:{})},{headers:{'Idempotency-Key':i.key}})
+    const r=await agentApi.post(`/tool-orders/${props.code}${props.draft?'/draft':''}`,{[props.draft?'draftSha':'publicationSha']:i.sha,text:i.text,...(props.page.acceptanceMode==='auto'?{autoConsent:true}:{}),...(i.attachments?.length?{attachments:i.attachments}:{})},{headers:{'Idempotency-Key':i.key}})
     if(ticket!==generation)throw Error('办理现场已切换')
     if(r?.code!==props.code || !r.taskId || r.publicationSha!==i.sha)throw Error('invalid receipt')
     await router.replace({path:route.path,query:{...Object.fromEntries(Object.entries(route.query).filter(([k])=>!['wechatImport','wechatFiles','wechatState'].includes(k))),taskId:r.taskId}});sessionStorage.removeItem(storage);return {taskId:r.taskId}
