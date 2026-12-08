@@ -560,7 +560,12 @@ const openQuickMaterialPicker = async returnFocus => {
   materialPickerOpen.value = true
   await workspace.refresh({ state: 'ACTIVE' })
 }
-defineExpose({ open: openQuickMaterialPicker, importImages, importWechat: () => importWechat(), preview: material => previewSelectedMaterial(material) })
+// Host-only reader. Recheck the committed version, not the in-dialog staged list.
+async function readSelectedBlob(material,signal) {
+  if (!props.identityScope || !selectedMaterials.value.some(m=>materialKey(m)===materialKey(material))) throw Error('选材已变化')
+  return (await workspace.readBlob(material.fileId,material.version,signal)).blob
+}
+defineExpose({ readSelectedBlob, open: openQuickMaterialPicker, importImages, importWechat: () => importWechat(), preview: material => previewSelectedMaterial(material) })
 const pauseReturnPicker = () => {
   if (confirming.value || !returnReceiver) return
   try {
