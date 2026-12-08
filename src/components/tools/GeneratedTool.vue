@@ -9,7 +9,6 @@
       </div>
       <RouterLink :to="publicEntryTarget('/juyiting', $route.query)">进入工作台 <span aria-hidden="true">→</span></RouterLink>
     </nav>
-    <p v-if="page?.operation==='task' && page.acceptanceMode==='auto'" class="tool-intro">点击办理即授权按标价自动验收，验收后可下载。</p>
     <p v-if="page" v-show="showIntro" id="tool-intro" class="tool-intro">{{ page.description }}</p>
     <aside v-if="draft" class="tool-draft-notice" aria-label="草稿提醒"><strong>当前为草稿。</strong>仅自己可见，不会自动发布。<span v-if="page?.operation === 'task'">确认办理会创建真实事项，并按页面标价计费。</span></aside>
     <template v-if="page">
