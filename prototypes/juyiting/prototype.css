@@ -114,5 +114,5 @@ body[data-current-page=tasks] .home-overview .panel-overlay.theme-workbench .bou
 .agent-name-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
 .agent-id-meta { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; color: var(--hall-text-muted, #68716b); font: 12px/1.4 monospace; }
 .agent-id-meta code { overflow-wrap: anywhere; user-select: all; }
-.agent-id-meta button { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; background: transparent; color: inherit; cursor: pointer; }
+body[data-ui-revision] .agent-panel .detail-head .agent-name-line .agent-id-meta button { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; appearance: none; -webkit-tap-highlight-color: transparent; border: 0 !important; background: none !important; box-shadow: none !important; color: inherit; cursor: pointer; }
 .agent-id-meta button:focus-visible { outline: 2px solid currentColor; }
