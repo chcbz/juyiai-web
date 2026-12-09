@@ -50,7 +50,7 @@ describe('AgentPanel prototype actions', () => {
     const wrapper = mount(AgentPanel, { props })
     try {
       const buttons = wrapper.findAll('.agent-detail-actions button')
-      expect(buttons.map(button => button.text())).to.deep.equal(['与这位好汉密议', '点将并议事'])
+      expect(buttons.map(button => button.text())).to.deep.equal(['与这位好汉密议', '查看事项预算'])
       await buttons[0].trigger('click')
       await buttons[1].trigger('click')
       expect(wrapper.emitted('start-conversation')[0]).to.deep.equal([agent])
