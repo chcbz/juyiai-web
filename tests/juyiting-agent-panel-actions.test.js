@@ -26,17 +26,22 @@ describe('AgentPanel prototype actions', () => {
     const selector = 'button[aria-label="复制 Agent ID"]'
     try {
       Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async id => { writes.push(id) } } })
+      expect(wrapper.get('.agent-id-meta code').text()).to.equal('agent-ac…ture')
       await wrapper.get(selector).trigger('click')
       await Vue.nextTick()
       expect(writes).to.deep.equal([agent.agentId])
-      expect(wrapper.text()).to.include('已复制 Agent ID')
+      expect(wrapper.emitted('notify')).to.deep.equal([['已复制 Agent ID']])
+      expect(wrapper.text()).not.to.include('已复制 Agent ID')
       await wrapper.setProps({ selectedAgent: { name: '张清', personaCode: 'zhangqing', agentId: 'agt_fixture' } })
       expect(wrapper.get('.agent-id-meta code').text()).to.equal('agt_fixture')
       expect(wrapper.text()).not.to.include('已复制 Agent ID')
+      await wrapper.setProps({ selectedAgent: agent })
       navigator.clipboard.writeText = async () => { throw new Error('denied') }
       await wrapper.get(selector).trigger('click')
       await Vue.nextTick()
-      expect(wrapper.text()).to.include('请手动复制 Agent ID')
+      expect(wrapper.get('.agent-id-meta code').text()).to.equal(agent.agentId)
+      expect(wrapper.emitted('notify').at(-1)).to.deep.equal(['请手动复制 Agent ID'])
+      expect(wrapper.text()).not.to.include('请手动复制 Agent ID')
       await wrapper.setProps({ selectedAgent: { name: '张清', personaCode: 'zhangqing' } })
       expect(wrapper.find(selector).exists()).to.equal(false)
     } finally {

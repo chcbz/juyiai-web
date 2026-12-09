@@ -64,11 +64,10 @@
                 <div class="agent-name-line">
                   <strong ref="detailTitleRef" tabindex="-1">{{ selectedAgent.name || selectedAgent.personaName || '好汉' }}</strong>
                   <span v-if="selectedAgent.agentId" class="agent-id-meta">
-                    <code ref="agentIdText">{{ selectedAgent.agentId }}</code>
+                    <code ref="agentIdText" :title="selectedAgent.agentId">{{ displayAgentId }}</code>
                     <button type="button" title="复制 Agent ID" aria-label="复制 Agent ID" @click="copyAgentId"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10 3H4a1 1 0 0 0-1 1v6"/></svg></button>
                   </span>
                 </div>
-                <small v-if="copyNotice" role="status">{{ copyNotice }}</small>
                 <small>{{ portraitName(selectedAgent) }}</small>
                 <small
                   class="profile-model"
@@ -268,7 +267,7 @@ const props = defineProps({
   statusText: { type: Function, required: true }
 })
 
-const emit = defineEmits(['set-agent-filter', 'select-agent', 'start-conversation', 'open-catalog', 'point-and-deliberate', 'refresh-profile-capabilities', 'set-external-policy', 'check-external-policy', 'resume-external-policy', 'refresh-external-policy'])
+const emit = defineEmits(['notify', 'set-agent-filter', 'select-agent', 'start-conversation', 'open-catalog', 'point-and-deliberate', 'refresh-profile-capabilities', 'set-external-policy', 'check-external-policy', 'resume-external-policy', 'refresh-external-policy'])
 const media = typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia('(max-width: 720px)') : null
 const isCompactRoster = ref(media?.matches || false)
 const mobileDetailOpen = ref(false)
@@ -295,37 +294,35 @@ async function openSkillManagement () {
 }
 const listRef = ref(null)
 const agentIdText = ref(null)
-const copyNotice = ref('')
-let noticeTimer
-function clearCopyNotice() {
-  clearTimeout(noticeTimer)
-  copyNotice.value = ''
-}
-watch(() => props.selectedAgent?.agentId, clearCopyNotice)
-onUnmounted(clearCopyNotice)
+const revealAgentId = ref(false)
+watch(() => props.selectedAgent?.agentId, () => { revealAgentId.value = false })
+const displayAgentId = computed(() => {
+  const id = props.selectedAgent?.agentId || ''
+  return id.length > 16 && !revealAgentId.value ? `${id.slice(0, 8)}…${id.slice(-4)}` : id
+})
 async function copyAgentId() {
   const id = props.selectedAgent?.agentId
   const text = agentIdText.value
   if (!id || !text) return
-  clearCopyNotice()
   let copied = false
   try {
     if (navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(id)
       copied = true
     } else {
-      const range = document.createRange()
-      range.selectNodeContents(text)
-      const selection = window.getSelection()
-      selection.removeAllRanges()
-      selection.addRange(range)
-      copied = document.execCommand('copy')
-      if (copied) selection.removeAllRanges()
+      const input = document.createElement('textarea')
+      input.value = id
+      input.readOnly = true
+      input.style.cssText = 'position:fixed;opacity:0;pointer-events:none'
+      const focused = document.activeElement
+      document.body.append(input)
+      try { input.select(); copied = document.execCommand('copy') }
+      finally { input.remove(); focused?.focus?.({ preventScroll: true }) }
     }
   } catch { /* Keep the visible ID selectable when clipboard access is denied. */ }
   if (props.selectedAgent?.agentId !== id || agentIdText.value !== text) return
-  copyNotice.value = copied ? '已复制 Agent ID' : '请手动复制 Agent ID'
-  noticeTimer = setTimeout(clearCopyNotice, 2400)
+  revealAgentId.value = !copied
+  emit('notify', copied ? '已复制 Agent ID' : '请手动复制 Agent ID')
 }
 const detailTitleRef = ref(null)
 const abilityEditButton = ref(null)

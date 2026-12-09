@@ -336,6 +336,7 @@
             :profile-reason-text="agentProfileReasonText"
             :ability-editor="agentAbilityEditor"
             v-if="AgentPanel && panelFrames.includes('agents')"
+            @notify="showToast"
             v-show="renderedPanel === 'agents'"
             :inert="renderedPanel !== 'agents' ? '' : null"
             :aria-hidden="renderedPanel !== 'agents' ? 'true' : null"
