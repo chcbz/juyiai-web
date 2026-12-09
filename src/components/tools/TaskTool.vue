@@ -4,7 +4,7 @@
     <HallMaterialPicker v-if="scope && !taskId" ref="picker" dialog-only v-model="materials" :identity-scope="scope" :identity-epoch="api.authorizationGeneration" :wechat-context="materialContext" />
     <p v-if="pageReturn.error.value" role="alert">{{ pageReturn.error.value }}</p>
     <ToolActivityFloat v-if="notice" :key="JSON.stringify([scope,code,page.publicationSha,taskId,api.authorizationGeneration])" :notice="notice" />
-    <TaskToolResults v-if="owned" hidden ref="results" @tool-state="resultState=$event" @activity="activity=$event" :key="JSON.stringify([scope,taskId,api.authorizationGeneration])" :identity="scope" :task-id="taskId" :generation="api.authorizationGeneration" :review="review" />
+    <TaskToolResults v-if="sameVersion" :code="code" :confirm-receipt="confirmReceipt" hidden ref="results" @tool-state="resultState=$event" @activity="activity=$event" :key="JSON.stringify([scope,taskId,api.authorizationGeneration])" :identity="scope" :task-id="taskId" :generation="api.authorizationGeneration" :review="review" />
   </section>
 </template>
 <script setup>
@@ -59,13 +59,14 @@ const toolState=computed(()=>{
   const state=sameVersion.value && resultState.value?.taskId===taskId.value ? resultState.value : {status:'idle',outputs:[]}
   return {...state,...orderDownloadState(state.outputs||[],receipt.value,props.page.acceptanceMode)}
 })
-// Observes the order receipt; closing the page never cancels server-side acceptance.
-watch(()=>[sameVersion.value && resultState.value?.outputs?.length>0,receipt.value?.acceptanceStatus,taskId.value,generation],([ready,status,id],_,cleanup)=>{
-  if(!ready || status!=='pending')return
-  const controller=new AbortController();let timer
-  async function poll(){try{const r=await agentApi.get(`/tool-orders/${props.code}/${encodeURIComponent(id)}`,{},{signal:controller.signal});if(!controller.signal.aborted && r.taskId===id && r.publicationSha===props.page.publicationSha)receipt.value=r}catch{}finally{if(!controller.signal.aborted&&receipt.value?.acceptanceStatus==='pending')timer=setTimeout(poll,2000)}}
-  timer=setTimeout(poll,1000);cleanup(()=>{controller.abort();clearTimeout(timer)})
-})
+// An acceptance notice is a hint, never download authorization.
+async function confirmReceipt(id, signal){
+  const current=generation
+  const r=await agentApi.get(`/tool-orders/${encodeURIComponent(props.code)}/${encodeURIComponent(id)}`,{},{signal})
+  if(signal.aborted || current!==generation || taskId.value!==id || r.taskId!==id || r.publicationSha!==props.page.publicationSha)throw Error('事项已切换')
+  receipt.value=r
+  return r
+}
 async function readPreview(id){
   const current=generation
   if(!sameVersion.value||!results.value)throw Error('成果不属于当前工具版本')
