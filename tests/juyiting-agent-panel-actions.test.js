@@ -19,6 +19,33 @@ const props = {
 }
 
 describe('AgentPanel prototype actions', () => {
+  it('copies only the selected canonical Agent ID and reports clipboard denial', async () => {
+    const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    const writes = []
+    const wrapper = mount(AgentPanel, { props })
+    const selector = 'button[aria-label="复制 Agent ID"]'
+    try {
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async id => { writes.push(id) } } })
+      await wrapper.get(selector).trigger('click')
+      await Vue.nextTick()
+      expect(writes).to.deep.equal([agent.agentId])
+      expect(wrapper.text()).to.include('已复制 Agent ID')
+      await wrapper.setProps({ selectedAgent: { name: '张清', personaCode: 'zhangqing', agentId: 'agt_fixture' } })
+      expect(wrapper.get('.agent-id-meta code').text()).to.equal('agt_fixture')
+      expect(wrapper.text()).not.to.include('已复制 Agent ID')
+      navigator.clipboard.writeText = async () => { throw new Error('denied') }
+      await wrapper.get(selector).trigger('click')
+      await Vue.nextTick()
+      expect(wrapper.text()).to.include('请手动复制 Agent ID')
+      await wrapper.setProps({ selectedAgent: { name: '张清', personaCode: 'zhangqing' } })
+      expect(wrapper.find(selector).exists()).to.equal(false)
+    } finally {
+      wrapper.unmount()
+      if (original) Object.defineProperty(navigator, 'clipboard', original)
+      else delete navigator.clipboard
+    }
+  })
+
   it('groups secondary then primary actions and preserves emitted agent identity', async () => {
     const wrapper = mount(AgentPanel, { props })
     try {

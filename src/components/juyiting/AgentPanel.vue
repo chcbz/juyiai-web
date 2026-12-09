@@ -61,7 +61,14 @@
                 :title="portraitName(selectedAgent)"
               ></span>
               <div>
-                <strong ref="detailTitleRef" tabindex="-1">{{ selectedAgent.name || selectedAgent.personaName || selectedAgent.agentId }}</strong>
+                <div class="agent-name-line">
+                  <strong ref="detailTitleRef" tabindex="-1">{{ selectedAgent.name || selectedAgent.personaName || '好汉' }}</strong>
+                  <span v-if="selectedAgent.agentId" class="agent-id-meta">
+                    <code ref="agentIdText">{{ selectedAgent.agentId }}</code>
+                    <button type="button" title="复制 Agent ID" aria-label="复制 Agent ID" @click="copyAgentId"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10 3H4a1 1 0 0 0-1 1v6"/></svg></button>
+                  </span>
+                </div>
+                <small v-if="copyNotice" role="status">{{ copyNotice }}</small>
                 <small>{{ portraitName(selectedAgent) }}</small>
                 <small
                   class="profile-model"
@@ -287,6 +294,39 @@ async function openSkillManagement () {
   skillManagementOpen.value = true
 }
 const listRef = ref(null)
+const agentIdText = ref(null)
+const copyNotice = ref('')
+let noticeTimer
+function clearCopyNotice() {
+  clearTimeout(noticeTimer)
+  copyNotice.value = ''
+}
+watch(() => props.selectedAgent?.agentId, clearCopyNotice)
+onUnmounted(clearCopyNotice)
+async function copyAgentId() {
+  const id = props.selectedAgent?.agentId
+  const text = agentIdText.value
+  if (!id || !text) return
+  clearCopyNotice()
+  let copied = false
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(id)
+      copied = true
+    } else {
+      const range = document.createRange()
+      range.selectNodeContents(text)
+      const selection = window.getSelection()
+      selection.removeAllRanges()
+      selection.addRange(range)
+      copied = document.execCommand('copy')
+      if (copied) selection.removeAllRanges()
+    }
+  } catch { /* Keep the visible ID selectable when clipboard access is denied. */ }
+  if (props.selectedAgent?.agentId !== id || agentIdText.value !== text) return
+  copyNotice.value = copied ? '已复制 Agent ID' : '请手动复制 Agent ID'
+  noticeTimer = setTimeout(clearCopyNotice, 2400)
+}
 const detailTitleRef = ref(null)
 const abilityEditButton = ref(null)
 const abilityTextarea = ref(null)
@@ -578,6 +618,12 @@ button {
   margin-bottom: 10px;
   overflow-wrap: anywhere;
 }
+
+.agent-name-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+.agent-id-meta { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; color: var(--hall-text-muted, #68716b); font: 12px/1.4 monospace; }
+.agent-id-meta code { overflow-wrap: anywhere; user-select: all; }
+.agent-id-meta button { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; background: transparent; color: inherit; cursor: pointer; }
+.agent-id-meta button:focus-visible { outline: 2px solid currentColor; }
 
 .detail-head > div {
   min-width: 0;

@@ -110,3 +110,9 @@ body[data-current-page=tasks] .home-overview .panel-overlay.theme-workbench .bou
 
 body[data-current-page=tasks] .home-overview .panel-overlay.theme-workbench .bounty-panel .task-secondary-filters button { margin-inline:0; border:1px solid #dde2d8; border-radius:999px; background:#fffefa; }
 body[data-current-page=tasks] .home-overview .panel-overlay.theme-workbench .bounty-panel .task-secondary-filters button[aria-pressed="true"] { background:#f6eee8; border-color:#e1c9bd; color:#923f30; }
+
+.agent-name-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+.agent-id-meta { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; color: var(--hall-text-muted, #68716b); font: 12px/1.4 monospace; }
+.agent-id-meta code { overflow-wrap: anywhere; user-select: all; }
+.agent-id-meta button { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; background: transparent; color: inherit; cursor: pointer; }
+.agent-id-meta button:focus-visible { outline: 2px solid currentColor; }
