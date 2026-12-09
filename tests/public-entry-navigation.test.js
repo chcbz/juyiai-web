@@ -171,6 +171,25 @@ describe('public entry rendered interactions', () => {
     } finally { delete globalThis.publicToolFixture; wrapper.unmount() }
   })
 
+  it('keeps every published tool in order and makes only the overflowing list keyboard focusable', async () => {
+    const router = await routerAt('/')
+    for (const count of [4, 6]) {
+      const tools = Array.from({ length: count }, (_, index) => ({
+        code: `t_${String(index).padStart(22, '0')}`,
+        title: `动态工具 ${index + 1}`
+      }))
+      globalThis.publicToolFixture = tools
+      const wrapper = mount(Home, { global: { plugins: [router] } })
+      try {
+        await nextTick(); await nextTick()
+        const list = wrapper.get('.tools-home ul')
+        expect(list.attributes('tabindex')).to.equal(count > 4 ? '0' : undefined)
+        expect(list.findAll('li a').map(link => link.text().replace(/^✦/, ''))).to.deep.equal(tools.map(tool => tool.title))
+        expect(list.findAll('li a').at(-1).attributes('href')).to.equal(`/quick-tools/${tools.at(-1).code}`)
+      } finally { delete globalThis.publicToolFixture; wrapper.unmount() }
+    }
+  })
+
   it('shows no built-in entries for an empty public list', async () => {
     const router = await routerAt('/')
     const wrapper = mount(Home, { global: { plugins: [router] } })
