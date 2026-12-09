@@ -11,25 +11,59 @@ import { validCode } from '../src/components/tools/madeTool.js'
 
 import * as draftFields from '../src/components/tools/draftFields.js'
 const code = 't_' + 'a'.repeat(22)
-function fixture(document, initial={}) {
+function fixture(document, initial={}, shareFixture={}) {
   const writes = [], draft = { document, published:false, listed:false, revision:2, changed:false, ...initial }
+  const reads = [], saved = [], renders = []
   const agentApi = {
-    get: async path => path === '/my-tools' ? { items:[{code,title:document.title,...draft}],next:'' } : {...draft},
+    get: async (path, _, options) => {
+      reads.push([path, options.needAuth])
+      if (path === '/my-tools') return { items:[{code,title:document.title,...draft}], next:'' }
+      if (path.endsWith('/wxacode')) return { code, mime:'image/jpeg', base64:'AQID', ...shareFixture.image }
+      if (path.startsWith('/public-tools/')) return shareFixture.published
+      return {...draft}
+    },
     post: async (path,data) => {
       writes.push([path,data]); if(path.endsWith('/delete'))return {deleted:true}; if(path.endsWith('/draft'))return {revision:data.revision+1,changed:true}; draft.published=path.endsWith('/publish'); draft.listed=data.listed===true; draft.revision++; return {...draft}
     }
   }
-  const component=compile('src/components/juyiting/HallArmory.vue','armory',{'../tools/draftFields.js':draftFields,'../../composables/useHttp.js':{agentApi},'../../utils/outputDownload.js':{},'../../utils/publicEntryNavigation.js':{publicEntryTarget}})
+  const component=compile('src/components/juyiting/HallArmory.vue','armory',{'../tools/draftFields.js':draftFields,'../../composables/useHttp.js':{agentApi},'../../utils/outputDownload.js':{saveOutputBlob:input=>saved.push(input)},'../../utils/toolShareImage.js':{renderToolShareImage:input=>{renders.push(input);return new Blob(['poster'],{type:'image/png'})}},'../../utils/publicEntryNavigation.js':{publicEntryTarget}})
   const navigations=[]; const w=mount(component,{props:{agents:[]},global:{mocks:{$router:{push:t=>navigations.push(t)},$route:{query:{nativeOrientation:'portrait'}}}}})
   const click=async text=>{await w.findAll('button').find(b=>b.text()===text).trigger('click'); await flushPromises()}
-  return { w,click,writes,navigations }
+  return { w,click,writes,navigations,reads,saved,renders }
 }
 describe('兵工坊',()=>{
   it('previews the current calculation locally, confirms the visibility and withdraws only after confirmation',async()=>{
     const {w,click,writes,navigations}=fixture({title:'分摊',operation:'divide',digits:2,leftLabel:'总额',rightLabel:'人数'});try{
       await flushPromises();await click('预览');expect(navigations).to.deep.equal([{path:`/quick-tools/${code}/draft`,query:{nativeOrientation:'portrait'}}]);expect(w.find('input').exists()).to.equal(false);await click('发布');expect(writes).to.be.empty
-      await w.get('select').setValue('false');await click('确认发布');expect(writes[0]).to.deep.equal([`/my-tools/${code}/publish`,{revision:2,listed:false}]);expect(w.text()).to.contain('凭码访问');await click('下架');await click('取消');expect(writes).to.have.length(1);await click('下架');await click('确认下架');expect(writes[1]).to.deep.equal([`/my-tools/${code}/withdraw`,{revision:3}]);expect(w.text()).not.to.contain('下载小程序码')
+      await w.get('select').setValue('false');await click('确认发布');expect(writes[0]).to.deep.equal([`/my-tools/${code}/publish`,{revision:2,listed:false}]);expect(w.text()).to.contain('凭码访问');await click('下架');await click('取消');expect(writes).to.have.length(1);await click('下架');await click('确认下架');expect(writes[1]).to.deep.equal([`/my-tools/${code}/withdraw`,{revision:3}]);for (const label of ['小程序码','分享图']) expect(w.findAll('button').map(b=>b.text())).not.to.include(label)
     }finally{w.unmount()}
+  })
+  it('downloads the original code and uses only published metadata in the share image, including unlisted tools', async()=>{
+    const {w,click,reads,saved,renders,writes}=fixture({title:'草稿名称',description:'草稿简介'}, {published:true,listed:false,changed:true}, {published:{title:'已发布名称',description:'已发布简介'}})
+    try {
+      await flushPromises()
+      await click('小程序码')
+      expect(reads.slice(1)).to.deep.equal([[`/my-tools/${code}/wxacode`,true]])
+      expect(saved[0].item.name).to.equal('草稿名称-小程序码.jpg')
+      expect([...new Uint8Array(await saved[0].blob.arrayBuffer())]).to.deep.equal([1,2,3])
+      await click('分享图')
+      expect(reads.slice(2)).to.deep.equal([[`/my-tools/${code}/wxacode`,true],[`/public-tools/${code}`,false]])
+      expect(renders[0]).to.include({title:'已发布名称',description:'已发布简介'})
+      expect(saved[1].item.name).to.equal('已发布名称-分享图.png')
+      expect(saved[1].blob.type).to.equal('image/png')
+      expect(writes).to.be.empty
+    } finally { w.unmount() }
+  })
+  it('keeps the draft actions free of downloads and reports an invalid code without saving a share image', async()=>{
+    const draft=fixture({title:'未发布'}), live=fixture({title:'已发布'},{published:true},{image:{base64:'?'},published:{title:'已发布'}})
+    try {
+      await flushPromises()
+      for (const label of ['小程序码','分享图']) expect(draft.w.findAll('button').map(b=>b.text())).not.to.include(label)
+      await live.click('分享图')
+      expect(live.w.get('[role=status]').text()).to.equal('小程序码数据无效，请重试。')
+      expect(live.saved).to.be.empty
+      expect(live.renders).to.be.empty
+    } finally { draft.w.unmount(); live.w.unmount() }
   })
   it('requires withdrawal and explicit confirmation before removing the draft',async()=>{
     const {w,click,writes}=fixture({title:'验收工具',operation:'none'},{published:true});try{

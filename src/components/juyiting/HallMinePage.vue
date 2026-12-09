@@ -3,7 +3,7 @@
     <header><p>聚义 · 我的</p><h2>常用入口与设置</h2><span>查看好汉、典籍和常用入口。</span></header>
     <div class="mine-grid">
       <button type="button" @click="$emit('open', 'agents')"><var-icon name="account-circle-outline" /><span><strong>好汉名册</strong><small>查看好汉的能力与当前状态</small></span></button>
-      <button type="button" @click="$emit('open', 'armory')"><var-icon name="cog-outline" /><span><strong>兵工坊</strong><small>管理我的工具、下载小程序码，与好汉密议优化</small></span></button>
+      <button type="button" @click="$emit('open', 'armory')"><var-icon name="cog-outline" /><span><strong>兵工坊</strong><small>管理我的工具，获取小程序码和分享图</small></span></button>
       <button type="button" @click="$emit('open', 'library')"><var-icon name="notebook" /><span><strong>典籍阁</strong><small>阅读典籍、案卷与个人进度</small></span></button>
       <button type="button" @click="$emit('open', 'messages')"><var-icon name="bell-outline" /><span><strong>待办提醒</strong><small>查看需要你处理的事项</small></span></button>
       <button type="button" @click="$emit('map')"><var-icon name="map-marker-outline" /><span><strong>厅中实景</strong><small>进入梁山场景与地图</small></span></button>

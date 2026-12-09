@@ -10,7 +10,8 @@
         <button :disabled="busy" @click="$router.push(publicEntryTarget(`/quick-tools/${encodeURIComponent(tool.code)}/draft`, $route.query))">预览</button>
         <button class="publish" :class="{ changed: tool.changed }" :aria-label="tool.changed ? '发布，有未发布的改动' : '发布'" :title="tool.changed ? '有未发布的改动' : undefined" :disabled="busy" @click="inspect(tool,'publish')">发布</button>
         <button v-if="tool.published" :disabled="busy" @click="inspect(tool,'withdraw')">下架</button>
-        <button v-if="tool.published" :disabled="busy" @click="download(tool)">下载小程序码</button>
+        <button v-if="tool.published" :disabled="busy" @click="download(tool)">小程序码</button>
+        <button v-if="tool.published" :disabled="busy" @click="share(tool)">分享图</button>
         <button v-if="!tool.published" :disabled="busy" @click="inspect(tool,'delete')">删除</button></div>
       <section v-if="panel?.code===tool.code && panel.mode==='basics'" class="detail">
         <h3>基本信息</h3><p>仅保存到草稿，发布后才对外生效。</p>
@@ -49,6 +50,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { labels, draftRows, readForm } from '../tools/draftFields.js'
 import { agentApi } from '../../composables/useHttp.js'
 import { saveOutputBlob } from '../../utils/outputDownload.js'
+import { renderToolShareImage } from '../../utils/toolShareImage.js'
 import { publicEntryTarget } from '../../utils/publicEntryNavigation.js'
 const actionLabel={publish:'确认发布',withdraw:'确认下架',delete:'确认删除'}
 const panel=ref(null),listed=ref(true)
@@ -105,9 +107,41 @@ function discuss(tool){return run(async()=>{const id=agentId.value;const profile
   if(profile.agentId!==id || profile.skills?.status!=='AVAILABLE'){note.value='暂时无法确认技能，请稍后再试。';return}
   if(!profile.skills.items.some(s=>s.skillKey==='tool-maker' && s.installationVerified)){note.value='这位好汉尚未验证安装「工具制作」，请先安装或选择其他好汉。';return}
   emit('optimize',{mode:'PRIVATE',taskId:null,targetAgentId:id,instruction:`请使用「工具制作」读取我名下工具 ${tool.code} 的最新草稿，和我讨论如何优化。未经我确认不要发布。`})})}
-function download(tool){return run(async()=>{const image=await agentApi.get(`/my-tools/${encodeURIComponent(tool.code)}/wxacode`,{},options);if(ctrl.signal.aborted)return;
-  if(image.code!==tool.code || !['image/png','image/jpeg'].includes(image.mime) || !image.base64)throw Error('未取得有效小程序码。');
-  const blob=new Blob([Uint8Array.from(atob(image.base64),c=>c.charCodeAt(0))],{type:image.mime});await saveOutputBlob({blob,item:{name:`${tool.title}-小程序码.${image.mime==='image/png'?'png':'jpg'}`},signal:ctrl.signal});note.value='已发起保存，请在设备上确认。'})}
+async function loadWxacode(code) {
+  const image = await agentApi.get(`/my-tools/${encodeURIComponent(code)}/wxacode`, {}, options)
+  if (image.code !== code || !['image/png', 'image/jpeg'].includes(image.mime) || !image.base64) {
+    throw new Error('未取得有效小程序码。')
+  }
+  try {
+    return new Blob([Uint8Array.from(atob(image.base64), c => c.charCodeAt(0))], { type: image.mime })
+  } catch {
+    throw new Error('小程序码数据无效，请重试。')
+  }
+}
+async function saveImage(blob, name) {
+  await saveOutputBlob({ blob, item: { name }, signal: ctrl.signal })
+  if (!ctrl.signal.aborted) note.value = '已发起保存，请在设备上确认。'
+}
+function download(tool) {
+  return run(async () => {
+    const blob = await loadWxacode(tool.code)
+    await saveImage(blob, `${tool.title}-小程序码.${blob.type === 'image/png' ? 'png' : 'jpg'}`)
+  })
+}
+function share(tool) {
+  return run(async () => {
+    const [codeBlob, published] = await Promise.all([
+      loadWxacode(tool.code),
+      agentApi.get(`/public-tools/${encodeURIComponent(tool.code)}`, {}, { ...options, needAuth: false }),
+    ])
+    if (ctrl.signal.aborted) return
+    if (typeof published?.title !== 'string' || !published.title.trim()) throw new Error('未取得已发布的工具名称。')
+    const { title } = published
+    const description = typeof published.description === 'string' ? published.description : ''
+    const png = await renderToolShareImage({ codeBlob, title, description, signal: ctrl.signal })
+    await saveImage(png, `${title}-分享图.png`)
+  })
+}
 </script>
 <style scoped>
 .armory {
