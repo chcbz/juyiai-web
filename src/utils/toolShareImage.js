@@ -19,20 +19,17 @@ function fitTwoLines(ctx, text, width) {
   return lines
 }
 
-function roundedFrame(ctx, x, y, w, h, fill) {
-  const r = 28
-  ctx.beginPath()
-  ctx.moveTo(x + r, y)
-  ctx.arcTo(x + w, y, x + w, y + h, r)
-  ctx.arcTo(x + w, y + h, x, y + h, r)
-  ctx.arcTo(x, y + h, x, y, r)
-  ctx.arcTo(x, y, x + w, y, r)
-  ctx.closePath()
-  if (fill) {
-    ctx.fillStyle = fill
-    ctx.fill()
+function drawAccentArcs(ctx) {
+  // Leave the entire code bounding square clear of decorative lines.
+  for (const [radius, color] of [[243, '#C7E9ED'], [264, '#D5EEF1']]) {
+    ctx.strokeStyle = color
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    ctx.arc(320, 430, radius, -0.65, 0.94)
+    ctx.moveTo(320 - radius * Math.cos(0.94), 430 + radius * Math.sin(0.94))
+    ctx.arc(320, 430, radius, Math.PI - 0.94, Math.PI + 0.65)
+    ctx.stroke()
   }
-  ctx.stroke()
 }
 
 export async function renderToolShareImage({ codeBlob, title, description, signal }) {
@@ -60,36 +57,42 @@ export async function renderToolShareImage({ codeBlob, title, description, signa
     canvas.height = 740
     const ctx = canvas.getContext('2d')
     if (!ctx) throw new Error('当前浏览器无法制作分享图。')
-    ctx.fillStyle = '#F4F1E9'
+    ctx.fillStyle = '#EAF8FA'
     ctx.fillRect(0, 0, 640, 740)
-    ctx.lineWidth = 2
-    ctx.strokeStyle = '#D9D4C7'
-    roundedFrame(ctx, 26, 26, 588, 688)
-    roundedFrame(ctx, 135, 238, 370, 370, '#FFFFFF')
-    const side = Math.min(318, size)
+    drawAccentArcs(ctx)
+    const side = Math.min(340, size)
     ctx.imageSmoothingQuality = 'high'
-    ctx.drawImage(code, Math.ceil(320 - side / 2), Math.ceil(423 - side / 2), side, side)
+    ctx.drawImage(code, Math.ceil(320 - side / 2), Math.ceil(430 - side / 2), side, side)
 
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    const heading = 'bold 57px SimSun, "Songti SC", "Noto Serif CJK SC", serif'
+    const heading = 'bold 59px system-ui, "Microsoft YaHei", SimHei, sans-serif'
+    const supporting = '23px system-ui, "Microsoft YaHei", SimHei, sans-serif'
     ctx.font = heading
-    const names = fitTwoLines(ctx, title, 506)
-    ctx.font = '23px sans-serif'
-    const descriptions = fitTwoLines(ctx, description, 484)
-    const gap = descriptions.length ? 17 : 0
-    const height = 64 * names.length + gap + 31 * descriptions.length
-    let y = Math.min(151 - height / 2, 234 - height)
+    const names = fitTwoLines(ctx, title, 520)
+    ctx.font = supporting
+    const descriptions = fitTwoLines(ctx, description, 414)
+    const gap = descriptions.length ? 10 : 0
+    const height = 64 * names.length + gap + 33 * descriptions.length
+    let y = Math.min(145 - height / 2, 245 - height)
     ctx.font = heading
-    ctx.fillStyle = '#202E28'
+    ctx.fillStyle = '#142E35'
     for (const line of names) { ctx.fillText(line, 320, y + 32); y += 64 }
     y += gap
-    ctx.font = '23px sans-serif'
-    ctx.fillStyle = '#5B6A5F'
-    for (const line of descriptions) { ctx.fillText(line, 320, y + 15); y += 31 }
-    ctx.font = '29px sans-serif'
-    ctx.fillStyle = '#202E28'
-    ctx.fillText('微信扫码打开', 320, 657)
+    ctx.font = supporting
+    ctx.fillStyle = '#3F626A'
+    for (const line of descriptions) { ctx.fillText(line, 320, y + 16); y += 33 }
+
+    const scanLabel = '微信扫码打开'
+    ctx.font = '600 24px system-ui, "Microsoft YaHei", SimHei, sans-serif'
+    const labelWidth = ctx.measureText(scanLabel).width
+    const labelX = 329
+    ctx.fillStyle = '#079E80'
+    ctx.beginPath()
+    ctx.arc(labelX - labelWidth / 2 - 14, 667, 4, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.fillStyle = '#28606B'
+    ctx.fillText(scanLabel, labelX, 667)
 
     const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
     assertCurrent({ signal })

@@ -107,9 +107,9 @@ function discuss(tool){return run(async()=>{const id=agentId.value;const profile
   if(profile.agentId!==id || profile.skills?.status!=='AVAILABLE'){note.value='暂时无法确认技能，请稍后再试。';return}
   if(!profile.skills.items.some(s=>s.skillKey==='tool-maker' && s.installationVerified)){note.value='这位好汉尚未验证安装「工具制作」，请先安装或选择其他好汉。';return}
   emit('optimize',{mode:'PRIVATE',taskId:null,targetAgentId:id,instruction:`请使用「工具制作」读取我名下工具 ${tool.code} 的最新草稿，和我讨论如何优化。未经我确认不要发布。`})})}
-async function loadWxacode(code) {
-  const image = await agentApi.get(`/my-tools/${encodeURIComponent(code)}/wxacode`, {}, options)
-  if (image.code !== code || !['image/png', 'image/jpeg'].includes(image.mime) || !image.base64) {
+async function loadWxacode(code, transparent = false) {
+  const image = await agentApi.get(`/my-tools/${encodeURIComponent(code)}/wxacode`, transparent ? { transparent: true } : {}, options)
+  if (image.code !== code || !(transparent ? image.mime === 'image/png' : ['image/png', 'image/jpeg'].includes(image.mime)) || !image.base64) {
     throw new Error('未取得有效小程序码。')
   }
   try {
@@ -131,7 +131,7 @@ function download(tool) {
 function share(tool) {
   return run(async () => {
     const [codeBlob, published] = await Promise.all([
-      loadWxacode(tool.code),
+      loadWxacode(tool.code, true),
       agentApi.get(`/public-tools/${encodeURIComponent(tool.code)}`, {}, { ...options, needAuth: false }),
     ])
     if (ctrl.signal.aborted) return
