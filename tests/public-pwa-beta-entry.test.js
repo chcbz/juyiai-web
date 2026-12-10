@@ -1,3 +1,4 @@
+import { runInNewContext } from 'node:vm'
 import { expect } from 'chai'
 import { existsSync, readFileSync } from 'node:fs'
 import { PNG } from 'pngjs'
@@ -94,6 +95,21 @@ describe('public PWA beta entry packet', () => {
       const image = PNG.sync.read(readFileSync(publicFile(screenshot.src)))
       expect(`${image.width}x${image.height}`, screenshot.src).to.equal(screenshot.sizes)
     })
+  })
+
+  it('leaves live SEO routes out of the shared offline app shell', () => {
+    const handlers = new Map()
+    const origin = 'https://kit.chaoyoufan.cn'
+    runInNewContext(source('public/sw.js'), {
+      URL,
+      self: { location: new URL(origin), addEventListener: (type, handler) => handlers.set(type, handler) }
+    })
+    for (const pathname of ['/quick-tools', '/quick-tools/t_aaaaaaaaaaaaaaaaaaaaaa?from=wechat', '/sitemap.xml']) {
+      handlers.get('fetch')({
+        request: { url: origin + pathname, method: 'GET', mode: 'navigate' },
+        respondWith: () => { throw new Error('SEO response must come directly from the network') }
+      })
+    }
   })
 
   it('publishes canonical search and social metadata for the public entry', () => {

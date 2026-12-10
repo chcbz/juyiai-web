@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'cyf-pwa-v20260918-hall-account-avatar-only-r2'
+const CACHE_VERSION = 'cyf-pwa-v20260918-hall-account-avatar-only-r3'
 const APP_SHELL = ['/', '/demo', '/index.html', '/manifest.webmanifest']
 const DEVELOPMENT_HOSTS = ['localhost', '127.0.0.1']
 
@@ -59,7 +59,8 @@ self.addEventListener('fetch', event => {
     return
   }
 
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws/')) {
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws/') ||
+      url.pathname === '/quick-tools' || url.pathname.startsWith('/quick-tools/') || url.pathname === '/sitemap.xml') {
     return
   }
 
