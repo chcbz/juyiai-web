@@ -5,6 +5,7 @@
       <button type="button" @click="$emit('open', 'agents')"><var-icon name="account-circle-outline" /><span><strong>好汉名册</strong><small>查看好汉的能力与当前状态</small></span></button>
       <button type="button" @click="$emit('open', 'armory')"><var-icon name="cog-outline" /><span><strong>兵工坊</strong><small>管理我的工具，获取小程序码和分享图</small></span></button>
       <button type="button" @click="$emit('open', 'library')"><var-icon name="notebook" /><span><strong>典籍阁</strong><small>阅读典籍、案卷与个人进度</small></span></button>
+      <button type="button" @click="$emit('open', 'schedules')"><var-icon name="clock-outline" /><span><strong>定时任务</strong><small>管理订阅、接收账号和定时提醒</small></span></button>
       <button type="button" @click="$emit('open', 'messages')"><var-icon name="bell-outline" /><span><strong>待办提醒</strong><small>查看需要你处理的事项</small></span></button>
       <button type="button" @click="$emit('map')"><var-icon name="map-marker-outline" /><span><strong>厅中实景</strong><small>进入梁山场景与地图</small></span></button>
       <button type="button" :disabled="accountEntryDisabled" @click="$emit('profile')"><var-icon name="account-circle-outline" /><span><strong>个人中心</strong><small>钱袋、资料与账号安全</small></span></button>

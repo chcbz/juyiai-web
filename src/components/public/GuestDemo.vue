@@ -172,7 +172,7 @@ const restart = () => {
   messages.value = []; reply.value = ''; featureNote.value = ''
 }
 const explainFeature = feature => {
-  const label = { agents: '好汉名册与能力', library: '典籍阁', messages: '真实待办提醒', map: '厅中实景', profile: '个人中心与钱袋', help: '完整帮助与反馈' }[feature]
+  const label = { agents: '好汉名册与能力', library: '典籍阁', schedules: '定时任务与国际消息订阅', messages: '真实待办提醒', map: '厅中实景', profile: '个人中心与钱袋', help: '完整帮助与反馈' }[feature]
   featureNote.value = `${label}需进入实际工作台体验。此处未读取账号、未执行任何操作。`
 }
 </script>

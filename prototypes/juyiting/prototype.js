@@ -149,6 +149,7 @@ function renderChat(){
  // Normalize restored history only after conversation/state initialization.
  if(ctx.replyStop?.stage==='stopped'){ctx.pending=false;ctx.messages.filter(m=>m.streaming).forEach(m=>{m.streaming=false;m.statusText='已停止（未完成）';});}
  const panel=$('.chat-panel');if(!panel)return;$$('.mmd-composer-extra',panel).forEach(e=>e.remove());
+ if(isPrivate&&ctx.agent?.name?.includes("林冲"))installSchedulePreview(panel,true);
  $$('.context-summary strong,.discussion-brief strong').forEach(e=>e.textContent=isPrivate?'密议':isPublic?'厅前公议':'事项议事');$$('.context-summary small,.discussion-brief small').forEach(e=>e.textContent=isPrivate?(ctx.agent?.name||'请选择好汉'):taskTitle()+' / '+(ctx.agent?.name||'尚未点将'));const em=$('.context-summary em');if(em)em.textContent=isPrivate?(ctx.pending?'正在回复':'与好汉单独聊聊'):status();if(!isPrivate){const back=$('.panel-return');if(back)back.dataset.prototypePage=isPublic?'map':'detail';}if(isPrivate){const back=$('.panel-return');if(back)back.dataset.prototypePage='agents';const heading=$('#juyiting-floating-panel-title');if(heading)heading.textContent='密议';}
  $$('.discussion-brief').forEach(e=>e.remove());
  const messages=$('.hall-messages');messages.setAttribute('aria-live','polite');messages.innerHTML=(ctx.olderMessagesLoaded||!ctx.messages.length?'':button('加载更早消息','older-messages','aria-label="加载更早消息"'))+ctx.messages.map((m,index)=>`<div class="hall-message ${m.role}"><div class="message-head"><strong>${m.role==='USER'?'你':esc(ctx.agent?.name||'好汉')}</strong></div><div class="message-content"><p>${esc(m.text)}</p>${m.submissionNotice?`<p class="submission-notice" role="status">${esc(m.submissionNotice)}</p>`:''}</div>${m.quote?`<div class="mmd mmd-quote">引用：${esc(asset(m.quote)?.name)}</div>`:''}${files(m.files||[],'message',false)}<details data-v-4c0df501 class="text-selection-archive"><summary data-v-4c0df501>保存文字片段</summary><label data-v-4c0df501>要保存的文字<textarea data-v-4c0df501 data-message-text="${index}" rows="3">${esc(m.text)}</textarea></label><button data-v-4c0df501 type="button" data-action="save-text" data-message="${index}">保存到工作空间</button></details>${m.outputs?.length?`<div class="mmd mmd-results">${m.outputs.map(id=>result(asset(id))).join('')}</div>`:''}</div>`).join('')+(ctx.error?`<div class="mmd mmd-interaction-error" role="alert">${esc(ctx.error)} ${button('核对回复状态','complete-reply-status')}</div>`:'')+(ctx.pending?`<p class="mmd-pending" role="status">${isPrivate||isPublic?'正在回复…':ctx.agent?.name?.trim()?`${esc(ctx.agent.name.trim())} 正在回复…`:'等待回复…'}</p>`:'');scoped(messages,'data-v-8f1da78a');
@@ -375,4 +376,33 @@ function renderHistoryWindowPrototype() {
   box.addEventListener('toggle',()=>update(),true);
   update();
  }
+}
+
+// Session-only mock. Never persist recipients in the offline preview.
+var previewSchedules
+function installSchedulePreview(root, create=false) {
+  previewSchedules ||= []
+  if (root.querySelector('[data-schedule-preview]')) return
+  const trigger=document.createElement('button')
+  trigger.dataset.schedulePreview='true'
+  trigger.innerHTML=create?'国际消息订阅':'<span>◷</span><span><strong>定时任务</strong><small>管理周期、接收账号和执行状态</small></span>'
+  if(create) $('.panel-toolbar',root)?.after(trigger)
+  else $$('button',root).find(b=>b.textContent.includes('典籍阁'))?.after(trigger)
+  trigger.onclick=()=>create?edit():list()
+  function list(){
+    const d=dialog('定时任务',previewSchedules.length?'':'暂无任务。可在与林冲的密议中订阅国际消息。')
+    for(const item of previewSchedules){
+      const p=document.createElement('p');p.textContent=`${item.topic} · ${item.period} 09:00 · 至 ${item.end} · ${item.channel}`;d.append(p)
+      for(const label of ['编辑',item.paused?'恢复':'暂停','删除']){
+        const b=document.createElement('button');b.textContent=label;p.after(b)
+        b.onclick=()=>{if(label==='删除'&&!confirm('删除这项定时任务？'))return;d.close();if(label==='编辑')return edit(item);if(label==='删除')previewSchedules.splice(previewSchedules.indexOf(item),1);else item.paused=!item.paused;list()}
+      }
+    }
+  }
+  function edit(item){
+    const d=dialog('国际消息订阅',`<form style="display:grid;gap:12px;min-width:0"><label>人物、事件或关键词 <input name="topic" required></label><label>周期（北京时间 09:00） <select name="period"><option>每天</option><option>每周一</option><option>每月 1 日</option></select></label><label>结束日期 <input name="end" type="date" required></label><label>接收类型 <select name="channel"><option>邮箱</option><option>短信</option><option>微信</option></select></label><small hidden>需先添加微信号 zi_xxx_yue 为好友</small><label>接收账号 <input name="account" required></label><label><input type="checkbox" required> 同意每期自动创建事项、派发检索并自动验收（0 文），验收后投递。</label><button>保存定时任务</button></form>`)
+    const f=$('form',d);if(item)for(const k of ['topic','period','end','channel','account'])f.elements[k].value=item[k]
+    f.onchange=()=>{$('small',f).hidden=f.channel.value!=='微信';f.account.type=f.channel.value==='邮箱'?'email':'text'};f.onchange()
+    f.onsubmit=e=>{e.preventDefault();const data=Object.fromEntries(new FormData(f));if(item)Object.assign(item,data);else previewSchedules.push(data);d.close();list()}
+  }
 }

@@ -606,6 +606,9 @@
             :key="hallIdentityScope + ':' + apiStore.authorizationGeneration" :agents="operableRosterAgents"
             @optimize="openMaterialDeliberation($event)" />
           <p v-else-if="renderedPanel === 'armory'">请登录后查看自己的工具。</p>
+          <HallSchedules v-if="renderedPanel === 'schedules' && hallIdentityScope" @open-task="openPendingTaskDetail"
+            :key="hallIdentityScope + ':' + apiStore.authorizationGeneration" />
+          <p v-else-if="renderedPanel === 'schedules'">请登录后查看自己的定时任务。</p>
           <HallMinePage
             v-if="panelFrames.includes('mine')"
             v-show="renderedPanel === 'mine'"
@@ -932,7 +935,13 @@
             @retry-conversation="retryHallConversation"
             @select-conversation="selectHallConversation"
             @send-message="handleSendHallMessage"
-          />
+          >
+            <template #private-tools>
+              <HallSchedules v-if="renderedPanel === 'chat' && hallIdentityScope && newsAgentId"
+                :key="JSON.stringify([hallIdentityScope, apiStore.authorizationGeneration, newsAgentId])"
+                :agent-id="newsAgentId" :disabled="voiceInteractionLocked" />
+            </template>
+          </PrivateDiscussionPanel>
 
           <LibraryPanel
             v-if="panelFrames.includes('library')"
@@ -1000,6 +1009,7 @@ import { isTerminalMatter } from '@/composables/juyiting/useHallOrdinaryCancella
 import HallOverview from '@/components/juyiting/HallOverview.vue'
 import { useHallPageReturn } from '../../composables/juyiting/useHallPageReturn.js'
 import HallArmory from '@/components/juyiting/HallArmory.vue'
+import HallSchedules from '@/components/juyiting/HallSchedules.vue'
 import HallMinePage from '@/components/juyiting/HallMinePage.vue'
 import HallHelpCenter from '@/components/juyiting/HallHelpCenter.vue'
 import HallDraftEditor from '@/components/juyiting/HallDraftEditor.vue'
@@ -1141,7 +1151,7 @@ const personaSetupResult = ref(null)
 const hostedPointFlow = ref(null)
 let hostedPointWaitTimer = null
 const toast = ref('')
-const panelWhitelist = new Set(['agents', 'catalog', 'tasks', 'workspace', 'treasure', 'chat', 'library', 'messages', 'mine', 'armory', 'help', 'item', 'formalDraft', 'draft'])
+const panelWhitelist = new Set(['agents', 'catalog', 'tasks', 'workspace', 'treasure', 'chat', 'library', 'messages', 'mine', 'armory', 'schedules', 'help', 'item', 'formalDraft', 'draft'])
 // Decide before the first render, including before token/profile hydration.
 const pageReturn = useHallPageReturn({ owner: () => hallIdentityScope.value, epoch: () => apiStore.authorizationGeneration,
   prepareTarget: (record, current) => restoreReturnTarget(record, current) })
@@ -1451,6 +1461,7 @@ const activePanelTitle = computed(() => {
   if (renderedPanel.value === 'draft') return '提出需求'
   if (renderedPanel.value === 'tasks' && formalTaskRef.value) return ['completed', 'archived'].includes(formalTaskRef.value.status) ? '成果与验收记录' : '正式成果与验收'
   if (renderedPanel.value === 'formalDraft') return '提出需求'
+  if (renderedPanel.value === 'schedules') return '定时任务'
   if (renderedPanel.value === 'armory') return '兵工坊'
   if (renderedPanel.value === 'help') return '使用帮助'
   if (renderedPanel.value === 'messages') return '消息'
@@ -3204,6 +3215,12 @@ const resolvePermittedConversationAgent = candidate => {
     !agent.systemAgent
   )) || null
 }
+
+const newsAgentId = computed(() => {
+  if (chatMode.value !== 'private') return ''
+  const agent = resolvePermittedConversationAgent({ agentId: chatContext.value.targetAgentId })
+  return agent?.personaCode === 'linchong' ? agent.agentId : ''
+})
 
 const handleStartAgentConversation = (candidate) => {
   const agent = resolvePermittedConversationAgent(candidate)

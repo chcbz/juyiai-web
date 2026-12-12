@@ -309,7 +309,7 @@ describe('mine help entry', () => {
       expect(wrapper.emitted('help')).to.have.length(1)
       expect(wrapper.emitted('help')[0][0]).to.equal(trigger.element)
       expect(entries.filter(entry => entry !== trigger).map(entry => entry.get('strong').text()))
-        .to.have.members(['好汉名册', '典籍阁', '待办提醒', '厅中实景', '个人中心'])
+        .to.have.members(['好汉名册', '兵工坊', '典籍阁', '定时任务', '待办提醒', '厅中实景', '个人中心'])
     } finally { wrapper.unmount() }
   })
 })

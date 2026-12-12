@@ -28,7 +28,9 @@
       @send-message="$emit('send-message', $event)"
       @update:material-refs="$emit('update:material-refs', $event)"
       @voice-apply="$emit('voice-apply', $event)"
-    />
+    >
+      <template #after-toolbar><slot name="private-tools" /></template>
+    </ChatPanel>
   </section>
 </template>
 

@@ -13,7 +13,7 @@ const ChatProbe = Vue.defineComponent({
   name: 'ChatProbe',
   props: [...Object.keys(discussionContract.discussionPanelProps), 'identityScope', 'typedOutcomes', 'typedPendingQuestion', 'typedEnabled'],
   emits: [...discussionContract.discussionPanelEmits, 'typed-reply'],
-  setup: (_props, { slots }) => () => Vue.h('div', {}, slots['bounty-results']?.())
+  setup: (_props, { slots }) => () => Vue.h('div', {}, [slots['bounty-results']?.(), slots['after-toolbar']?.()])
 })
 const loadPanel = (name, refresh = () => {}) => {
   const filename = fileURLToPath(new URL(`../src/components/juyiting/${name}.vue`, import.meta.url))
@@ -25,6 +25,7 @@ const loadPanel = (name, refresh = () => {}) => {
     .replace('export default', 'return')
   return new Function('Vue', 'deps', script)(Vue, {
     ...discussionContract, discussionTurns, useHallExecutionAbandonment, bountyDeliberationPresentation, ChatPanel: ChatProbe,
+    TaskSkillCapabilities: { render: () => null },
     BountyDeliberationStatus: { render: () => null },
     BountyExecutionTermination: { render: () => null },
     BountyExecutionOutputs: { setup: (_props, { expose }) => {
@@ -47,7 +48,8 @@ describe('discussion panel shared bindings', () => {
   for (const [name, variant] of [['PublicDiscussionPanel', 'public'], ['PrivateDiscussionPanel', 'private'], ['BountyDiscussionPanel', 'bounty']]) {
     it(`${variant}: preserves defaults, reactive inputs and exact single event forwarding`, async () => {
       const refreshes = []
-      const wrapper = mount(loadPanel(name, () => refreshes.push(true)), { props: functions })
+      const wrapper = mount(loadPanel(name, () => refreshes.push(true)), { props: functions, slots: { 'private-tools': '国际消息订阅' } })
+      expect(wrapper.text().includes('国际消息订阅')).to.equal(variant === 'private')
       try {
         const chat = wrapper.findComponent(ChatProbe)
         expect(chat.props('draft')).to.equal('')
@@ -69,7 +71,7 @@ describe('discussion panel shared bindings', () => {
         }
         await wrapper.setProps(values)
         for (const [key, value] of Object.entries(values)) expect(chat.props(key), key).to.deep.equal(value)
-        if (variant === 'private') expect(chat.attributes('subtitle')).to.equal('吴用 / 核对榜文')
+        if (variant === 'private') expect(chat.attributes('subtitle')).to.equal('吴用')
         if (variant === 'bounty') expect(chat.attributes('subtitle')).to.equal('核对榜文 / 1 位领令好汉')
         for (const event of ['cancel-deliberation', 'clear-target', 'delete-conversation', 'mention-agent', 'select-conversation', 'voice-apply']) {
           const payload = { exact: event }
@@ -87,7 +89,7 @@ describe('discussion panel shared bindings', () => {
         expect(wrapper.props('draft')).to.equal('保持原草稿')
         const send = { sourceSelectors: [{ id: 'source-1' }] }
         chat.vm.$emit('send-message', send)
-        expect(wrapper.emitted('send-message')).to.deep.equal(variant === 'bounty' ? [[send]] : [[]])
+        expect(wrapper.emitted('send-message')).to.deep.equal(variant === 'public' ? [[]] : [[send]])
         await wrapper.setProps({ draft: '编辑后', conversationBusy: false, identityEpoch: 10, voice: null })
         expect(chat.props('draft')).to.equal('编辑后')
         expect(chat.props('conversationBusy')).to.equal(false)
