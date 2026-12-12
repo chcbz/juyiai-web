@@ -1,13 +1,13 @@
 <template>
-  <p v-if="created" role="status">已创建，请到「我的 → 定时任务」查看事项和投递状态。</p>
+  <p v-if="created" role="status">已创建，请到「我的 → 定时任务」查看关联事项。</p>
   <CodeToolFrame v-else :files="page.files" :title="page.title" :schedule="request" />
   <dialog ref="dialog" aria-label="确认定时任务" @cancel.prevent="cancel">
     <template v-if="pending">
       <h3>确认定时任务</h3>
       <p>「{{ page.title }}」 · {{ pending.input }}</p>
       <p>{{ periods.get(pending.period) }} 09:00（北京时间），至 {{ pending.endDate }}（含）</p>
-      <p>{{ channels.get(pending.channel) }}：{{ pending.account }}</p>
-      <p>每期自动创建事项并自动验收（0 文），验收后由消息发送技能投递至已授权账号。接收账号不会写入事项。</p>
+      <ToolResultFields :skill="page.resultSkill" :parameters="pending.parameters" />
+      <p>每期自动创建事项并自动验收（0 文）。</p>
       <details><summary>交付要求</summary>{{ page.delivery }}</details>
       <p v-if="error" role="alert">{{ error }}</p>
       <button :disabled="busy" @click="cancel">取消</button>
@@ -18,20 +18,23 @@
 <script setup>
 import { ref, onBeforeUnmount } from 'vue'
 import { agentApi } from '../../composables/useHttp.js'
+import ToolResultFields from './ToolResultFields.vue'
+import { resultParameters } from './resultParameters.js'
 import CodeToolFrame from './CodeToolFrame.vue'
 const props = defineProps({ page:Object, code:String, agentId:String, draft:Boolean })
 const periods = new Map([['DAILY','每天'],['WEEKLY','每周一'],['MONTHLY','每月 1 日']])
-const channels = new Map([['EMAIL','邮箱'],['SMS','短信'],['WECHAT','微信']])
 const dialog=ref(null), pending=ref(null), busy=ref(false), created=ref(false), error=ref('')
 const ctrl=new AbortController()
 let resolve, reject, intent
-function request({input,period,endDate,channel,account}) {
+function request({input,period,endDate,parameters}) {
   if (props.draft) throw Error('仅供预览，请发布后使用。')
   if (pending.value || created.value || ctrl.signal.aborted) throw Error('请勿重复提交。')
-  if (!periods.has(period) || !channels.has(channel) || typeof endDate!=='string' || !/^\d{4}-\d\d-\d\d$/.test(endDate)
-    || ![input,account].every(s=>typeof s==='string' && s.trim() && !/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(s))
-    || input.length>200 || account.length>254) throw Error('请核对输入、周期和接收信息。')
-  const fields={input:input.trim(),period,endDate,channel,account:account.trim()}
+  if (!periods.has(period) || typeof endDate!=='string' || !/^\d{4}-\d\d-\d\d$/.test(endDate)
+    || typeof input!=='string' || !input.trim() || /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(input)
+    || input.length>200) throw Error('请核对输入、周期和结束日期。')
+  const fields={input:input.trim(),period,endDate}
+  const args=resultParameters(props.page.resultSkill,parameters)
+  if(args) fields.parameters=args
   const key=JSON.stringify(fields)
   if (intent?.key!==key) intent={key,id:crypto.randomUUID()}
   pending.value=fields;error.value='';dialog.value.showModal()

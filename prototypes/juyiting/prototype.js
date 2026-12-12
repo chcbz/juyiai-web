@@ -3,7 +3,7 @@
 // Standalone, offline prototype only. No production runtime, API, Provider, or account access.
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const scheduleExamples=[{persona:'林冲',title:'国际消息订阅',inputLabel:'人物、事件或关键词'},{persona:'吴用',title:'读书计划',inputLabel:'书名与阅读目标'}];
+const scheduleExamples=[{persona:'林冲',resultSkill:'message-send',title:'国际消息订阅',inputLabel:'人物、事件或关键词'},{persona:'吴用',title:'读书计划',inputLabel:'书名与阅读目标'}];
 const labels={login:'登录预览',results:'正式成果',public:'厅前公议',library:'典籍阁',messages:'消息',catalog:'招贤令',map:'厅中实景',help:'使用帮助',file:'资料详情',reader:'典籍阅读',account:'个人中心入口',home:'办事',tasks:'事项',create:'提出需求',agents:'好汉名册',detail:'事项详情',chat:'事项议事',private:'密议',workspace:'资料',mine:'我的'};
 const catalog=[
  {id:'ref-json',name:'资料示例.json',type:'document',text:'{"case":"workspace","value":14}',note:'文档'},
@@ -388,14 +388,14 @@ function installSchedulePreview(root, tool=null) {
   if ($$('[data-schedule-preview]',root).some(el=>el.dataset.schedulePreview===(tool?.title||'mine'))) return
   const trigger=document.createElement('button')
   trigger.dataset.schedulePreview=tool?.title||'mine'
-  trigger.innerHTML=create?esc(tool.title):'<span>◷</span><span><strong>定时任务</strong><small>管理周期、接收账号和执行状态</small></span>'
+  trigger.innerHTML=create?esc(tool.title):'<span>◷</span><span><strong>定时任务</strong><small>管理周期、事项和定时提醒</small></span>'
   if(create) $('.panel-toolbar',root)?.after(trigger)
   else $$('button',root).find(b=>b.textContent.includes('典籍阁'))?.after(trigger)
   trigger.onclick=()=>create?edit():list()
   function list(){
     const d=dialog('定时任务',previewSchedules.length?'':'暂无任务。可在密议中通过工具创建。')
     for(const item of previewSchedules){
-      const p=document.createElement('p');p.textContent=`${item.tool.title} · ${item.topic} · ${item.period} 09:00 · 至 ${item.end} · ${item.channel} · ${item.outcome || "等待执行"}`;d.append(p)
+      const p=document.createElement('p');p.textContent=`${item.tool.title} · ${item.topic} · ${item.period} 09:00 · 至 ${item.end} · ${item.outcome || "等待执行"}`;d.append(p)
       for(const label of ['编辑',item.paused?'恢复':'暂停','删除']){
         const b=document.createElement('button');b.textContent=label;p.after(b)
         b.onclick=()=>{if(label==='删除'&&!confirm('删除这项定时任务？'))return;d.close();if(label==='编辑')return edit(item);if(label==='删除')previewSchedules.splice(previewSchedules.indexOf(item),1);else item.paused=!item.paused;list()}
@@ -404,9 +404,9 @@ function installSchedulePreview(root, tool=null) {
   }
   function edit(item){
     const selected=item?.tool||tool
-    const d=dialog(selected.title,`<p>兵工坊 · ${item?"管理定时任务":"工具预览"}</p><form style="display:grid;gap:12px;min-width:0"><label>${esc(selected.inputLabel)} <input name="topic" required></label><label>周期（北京时间 09:00） <select name="period"><option>每天</option><option>每周一</option><option>每月 1 日</option></select></label><label>结束日期 <input name="end" type="date" required></label><label>接收类型 <select name="channel"><option>邮箱</option><option>短信</option><option>微信</option></select></label><small hidden>需先添加微信号 zi_xxx_yue 为好友</small><label>接收账号 <input name="account" required></label><label><input type="checkbox" required> 同意每期自动创建事项、执行并自动验收（0 文），验收后由消息发送技能投递至已授权账号。</label><button>保存定时任务</button></form>`)
-    const f=$('form',d);if(item)for(const k of ['topic','period','end','channel','account'])f.elements[k].value=item[k]
-    f.onchange=()=>{$('small',f).hidden=f.elements.channel.value!=='微信';f.elements.account.type=f.elements.channel.value==='邮箱'?'email':'text'};f.onchange()
-    f.onsubmit=e=>{e.preventDefault();const data=Object.fromEntries(new FormData(f));if(item)Object.assign(item,data);else {if(!confirm(`确认每期自动创建事项并验收？${data.period}，至 ${data.end}，${data.channel}：${data.account}`))return;previewSchedules.push({...data,tool:selected})};d.close();list()}
+    const d=dialog(selected.title,`<p>兵工坊 · ${item?"管理定时任务":"工具预览"}</p><form style="display:grid;gap:12px;min-width:0"><label>${esc(selected.inputLabel)} <input name="topic" required></label><label>周期（北京时间 09:00） <select name="period"><option>每天</option><option>每周一</option><option>每月 1 日</option></select></label><label>结束日期 <input name="end" type="date" required></label>${selected.resultSkill?`<label>接收类型 <select name="channel"><option>邮箱</option><option>短信</option><option>微信</option></select></label><small hidden>需先添加微信号 zi_xxx_yue 为好友</small><label>接收账号 <input name="account" required></label><small>事项生成简报后调用消息发送技能，受理后再验收。</small>`:''}<label><input type="checkbox" required> 同意每期自动创建事项并自动验收（0 文）。</label><button>保存定时任务</button></form>`)
+    const f=$('form',d);if(item)for(const k of ['topic','period','end','channel','account'])if(f.elements[k])f.elements[k].value=item[k]
+    f.onchange=()=>{if(!selected.resultSkill)return;$('small',f).hidden=f.elements.channel.value!=='微信';f.elements.account.type=f.elements.channel.value==='邮箱'?'email':'text'};f.onchange()
+    f.onsubmit=e=>{e.preventDefault();const data=Object.fromEntries(new FormData(f));if(item)Object.assign(item,data);else {if(!confirm(`确认每期自动创建事项并验收？${data.period}，至 ${data.end}${selected.resultSkill?`，${data.channel}：${data.account}`:''}`))return;previewSchedules.push({...data,tool:selected})};d.close();list()}
   }
 }
