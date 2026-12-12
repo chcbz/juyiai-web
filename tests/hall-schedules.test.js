@@ -3,9 +3,10 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { compile } from './helpers/compile-vue-component.js'
 
 const global = { stubs: { 'var-icon': true } }
-const fields = { topic: '气候大会', period: 'DAILY', endDate: '2099-12-31', channel: 'WECHAT', account: 'news_friend' }
+const tool = { code: 't_' + 'x'.repeat(22), title: '国际消息订阅', inputLabel: '人物或事件', publicationSha: 'a'.repeat(64) }
+const fields = { input: '气候大会', period: 'DAILY', endDate: '2099-12-31', channel: 'WECHAT', account: 'news_friend' }
 function fixture (agentId, agentApi) {
-  const component = compile('src/components/juyiting/HallSchedules.vue', 'news', { '../../composables/useHttp.js': { agentApi } })
+  const component = compile('src/components/juyiting/HallSchedules.vue', 'schedules', { '../../composables/useHttp.js': { agentApi } })
   const wrapper = mount(component, { props: { agentId }, global })
   const dialog = wrapper.get('dialog').element
   dialog.showModal = () => { dialog.open = true }
@@ -27,14 +28,15 @@ describe('个人定时任务', () => {
 
   it('keeps the same id and input on an ambiguous submission, and never submits an owner', async () => {
     const writes = []
-    const wrapper = fixture('a', { post: async (path, body, options) => {
+    const wrapper = fixture('a', { get: async () => ({ items: [tool], wechatContact: 'zi_xxx_yue' }), post: async (path, body, options) => {
       writes.push({ path, body, auth: options.needAuth })
       if (writes.length === 1) throw Error('network')
       return { id: body.id }
     } })
-    await wrapper.get('.news-tool button').trigger('click')
     await flushPromises()
-    await wrapper.get('textarea').setValue(fields.topic)
+    await wrapper.get('.schedule-tools button').trigger('click')
+    await flushPromises()
+    await wrapper.get('textarea').setValue(fields.input)
     await wrapper.get('input[type=date]').setValue(fields.endDate)
     await wrapper.findAll('select')[1].setValue('SMS')
     await wrapper.get('input[type=tel]').setValue('13812345678')
@@ -50,13 +52,36 @@ describe('个人定时任务', () => {
     await wrapper.get('form').trigger('submit'); await flushPromises()
     expect(writes).to.have.length(2)
     expect(writes[0]).to.deep.equal(writes[1])
-    expect(writes[0]).to.deep.equal({ path: '/my-schedules/news', auth: true, body: { id: writes[0].body.id, agentId: 'a', autoConsent: true, fields } })
+    expect(writes[0]).to.deep.equal({ path: '/my-schedules/subscriptions', auth: true, body: { id: writes[0].body.id, agentId: 'a', code: tool.code, publicationSha: tool.publicationSha, autoConsent: true, fields } })
     expect(wrapper.get('[role=status]').text()).to.include('已创建')
     wrapper.unmount()
   })
 
+  it('uses the selected publication for any persona and does not send display metadata', async () => {
+    const second = { title: '读书计划', inputLabel: '书名与目标', code: 't_' + 'y'.repeat(22), publicationSha: 'b'.repeat(64) }
+    const writes = []
+    const wrapper = fixture('another', {
+      get: async (path, params, options) => {
+        expect([path, params, options.needAuth]).to.deep.equal(['/my-schedules/tools', { agentId: 'another' }, true])
+        return { items: [tool, second], wechatContact: 'contact' }
+      },
+      post: async (path, body) => { writes.push(body); return { id: body.id } }
+    })
+    await flushPromises()
+    await wrapper.findAll('.schedule-tools button')[1].trigger('click'); await flushPromises()
+    expect(wrapper.get('dialog').text()).to.include('书名与目标').and.not.include(tool.title)
+    await wrapper.get('textarea').setValue('论语')
+    await wrapper.get('input[type=date]').setValue(fields.endDate)
+    await wrapper.get('input[type=email]').setValue('reader@example.org')
+    await wrapper.get('input[type=checkbox]').setValue(true)
+    await wrapper.get('form').trigger('submit'); await flushPromises()
+    expect(writes[0]).to.include({ code: second.code, publicationSha: second.publicationSha, agentId: 'another' })
+    expect(writes[0]).not.to.have.property('title')
+    wrapper.unmount()
+  })
+
   it('masks recipients, reports missing delivery and uses current revisions for maintenance', async () => {
-    const item = { ...fields, id: 'a', taskId: 'task1', state: 'ACTIVE', revision: 1 }
+    const item = { ...tool, ...fields, id: 'a', taskId: 'task1', state: 'ACTIVE', revision: 1 }
     const writes = []
     const wrapper = fixture('', {
       get: async () => ({ items: [{ ...item }], reminders: [], deliveryConfigured: false }),
@@ -75,8 +100,8 @@ describe('个人定时任务', () => {
     await wrapper.get('textarea').setValue('联合国')
     await wrapper.get('input[type=checkbox]').setValue(true)
     await wrapper.get('form').trigger('submit'); await flushPromises()
-    expect(writes).to.deep.equal([['/my-schedules/news/a/pause', { revision: 1 }],
-      ['/my-schedules/news/a/edit', { revision: 2, autoConsent: true, fields: { ...fields, topic: '联合国' } }]])
+    expect(writes).to.deep.equal([['/my-schedules/subscriptions/a/pause', { revision: 1 }],
+      ['/my-schedules/subscriptions/a/edit', { revision: 2, autoConsent: true, fields: { ...fields, input: '联合国' } }]])
     wrapper.unmount()
   })
 })

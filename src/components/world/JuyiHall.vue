@@ -937,9 +937,9 @@
             @send-message="handleSendHallMessage"
           >
             <template #private-tools>
-              <HallSchedules v-if="renderedPanel === 'chat' && hallIdentityScope && newsAgentId"
-                :key="JSON.stringify([hallIdentityScope, apiStore.authorizationGeneration, newsAgentId])"
-                :agent-id="newsAgentId" :disabled="voiceInteractionLocked" />
+              <HallSchedules v-if="renderedPanel === 'chat' && hallIdentityScope && scheduleAgentId"
+                :key="JSON.stringify([hallIdentityScope, apiStore.authorizationGeneration, scheduleAgentId])"
+                :agent-id="scheduleAgentId" :disabled="voiceInteractionLocked" />
             </template>
           </PrivateDiscussionPanel>
 
@@ -3216,10 +3216,10 @@ const resolvePermittedConversationAgent = candidate => {
   )) || null
 }
 
-const newsAgentId = computed(() => {
+const scheduleAgentId = computed(() => {
   if (chatMode.value !== 'private') return ''
   const agent = resolvePermittedConversationAgent({ agentId: chatContext.value.targetAgentId })
-  return agent?.personaCode === 'linchong' ? agent.agentId : ''
+  return agent?.agentId || ''
 })
 
 const handleStartAgentConversation = (candidate) => {
