@@ -12,7 +12,7 @@
     <p v-else-if="notice" role="status">{{ notice }}</p>
     <template v-if="page">
       <p v-if="!page.items.length && !page.reminders.length">还没有定时任务。可以在好汉密议中通过定时工具创建。</p>
-      <p v-if="!page.deliveryConfigured && page.items.length" class="warning">成果投递服务尚未接通，订阅暂时无法发送。</p>
+      <p v-if="!page.deliveryConfigured && page.items.length" class="warning">部分接收渠道尚未接通，请核对订阅的接收类型。</p>
       <article v-for="item in page.items" :key="item.id">
         <header><small>{{ item.title }}</small><strong>{{ states[item.state] }}</strong></header>
         <h3>{{ item.input }}</h3>
@@ -62,7 +62,7 @@
       </label>
       <small v-if="editing?.state === 'PAUSED'">保存后仍为暂停状态。</small>
       <small v-else-if="editing?.state === 'ENDED'">保存后将重新启用订阅。</small>
-      <label class="consent"><input v-model="consent" type="checkbox" required />同意每期自动创建事项，交由「{{ selected.title }}」执行，自动验收（0 文）后投递成果。</label>
+      <label class="consent"><input v-model="consent" type="checkbox" required />同意每期自动创建事项，交由「{{ selected.title }}」执行，自动验收（0 文）后由消息发送技能投递至已授权账号。接收账号不会写入事项。</label>
       <p v-if="formError" role="alert">{{ formError }}</p>
       <button class="save" :disabled="busy || !consent || !draft.input || !draft.account">{{ busy ? '正在保存…' : '保存修改' }}</button>
     </form>
@@ -82,7 +82,7 @@ const periods = { DAILY: '每天', WEEKLY: '每周一', MONTHLY: '每月 1 日' 
 const reminderPeriods = { 1: '每年', 2: '每月', 3: '每周', 5: '每天', 6: '指定日期', 11: '每小时', 12: '每分钟', 13: '每秒' }
 const channels = { EMAIL: '邮箱', SMS: '短信', WECHAT: '微信' }
 const states = { ACTIVE: '执行中', PAUSED: '已暂停', ENDED: '已结束' }
-const outcomes = { ACCEPTED: '投递服务已受理', REJECTED: '投递被拒绝', UNKNOWN: '投递结果未知', PENDING: '事项执行或自动验收中', SENDING: '已验收，投递待确认', FAILED: '事项执行失败', REVIEW_FAILED: '自动验收失败', INVALID_OUTPUT: '验收成果无法读取', TIMEOUT: '等待成果超时', STOPPED: '本期停止投递', UNAVAILABLE: '无法派单，请检查工具状态', UNBOUND: '好汉已解绑', EXPIRED: '已超过结束日期', UNCONFIGURED: '投递服务未配置' }
+const outcomes = { ACCEPTED: '投递服务已受理', REJECTED: '投递被拒绝', UNKNOWN: '投递结果未知', PENDING: '事项执行或自动验收中', SENDING: '已验收，投递待确认', FAILED: '事项执行失败', REVIEW_FAILED: '自动验收失败', INVALID_OUTPUT: '验收成果无法读取', TIMEOUT: '等待成果超时', STOPPED: '本期停止投递', UNAVAILABLE: '无法派单，请检查工具状态', UNBOUND: '好汉已解绑', EXPIRED: '已超过结束日期', UNCONFIGURED: '接收渠道尚未配置', SKILL_REQUIRED: '消息发送技能未安装或不可用', NO_GRANT: '接收账号尚未获得发送授权', RATE_LIMIT: '发送频率已达上限' }
 const accounts = {
   EMAIL: { type: 'email', placeholder: '你的邮箱地址', max: 254 },
   SMS: { type: 'tel', placeholder: '你的手机号码', pattern: '\\+?[1-9][0-9]{6,14}', max: 16 },

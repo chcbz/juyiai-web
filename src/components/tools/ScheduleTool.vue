@@ -7,7 +7,7 @@
       <p>「{{ page.title }}」 · {{ pending.input }}</p>
       <p>{{ periods.get(pending.period) }} 09:00（北京时间），至 {{ pending.endDate }}（含）</p>
       <p>{{ channels.get(pending.channel) }}：{{ pending.account }}</p>
-      <p>每期自动创建事项并自动验收（0 文），验收后投递。接收账号不会写入事项。</p>
+      <p>每期自动创建事项并自动验收（0 文），验收后由消息发送技能投递至已授权账号。接收账号不会写入事项。</p>
       <details><summary>交付要求</summary>{{ page.delivery }}</details>
       <p v-if="error" role="alert">{{ error }}</p>
       <button :disabled="busy" @click="cancel">取消</button>

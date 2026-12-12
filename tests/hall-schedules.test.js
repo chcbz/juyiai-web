@@ -90,7 +90,7 @@ describe('个人定时任务', () => {
   })
 
   it('masks recipients, reports missing delivery and uses current revisions for maintenance', async () => {
-    const item = { ...tool, ...fields, id: 'a', taskId: 'task1', state: 'ACTIVE', revision: 1 }
+    const item = { ...tool, ...fields, id: 'a', taskId: 'task1', lastAt: '2026-12-12T01:00:00Z', outcome: 'NO_GRANT', state: 'ACTIVE', revision: 1 }
     const writes = []
     const wrapper = fixture('', {
       get: async () => ({ items: [{ ...item }], reminders: [], deliveryConfigured: false }),
@@ -101,6 +101,7 @@ describe('个人定时任务', () => {
     await flushPromises()
     expect(wrapper.text()).not.to.include(fields.account)
     expect(wrapper.text()).to.include('尚未接通')
+    expect(wrapper.text()).to.include('接收账号尚未获得发送授权')
     await wrapper.get('article > button').trigger('click')
     expect(wrapper.emitted('open-task')).to.deep.equal([[{ id: 'task1' }]])
     await wrapper.findAll('footer button')[1].trigger('click'); await flushPromises()

@@ -395,7 +395,7 @@ function installSchedulePreview(root, tool=null) {
   function list(){
     const d=dialog('定时任务',previewSchedules.length?'':'暂无任务。可在密议中通过工具创建。')
     for(const item of previewSchedules){
-      const p=document.createElement('p');p.textContent=`${item.tool.title} · ${item.topic} · ${item.period} 09:00 · 至 ${item.end} · ${item.channel}`;d.append(p)
+      const p=document.createElement('p');p.textContent=`${item.tool.title} · ${item.topic} · ${item.period} 09:00 · 至 ${item.end} · ${item.channel} · ${item.outcome || "等待执行"}`;d.append(p)
       for(const label of ['编辑',item.paused?'恢复':'暂停','删除']){
         const b=document.createElement('button');b.textContent=label;p.after(b)
         b.onclick=()=>{if(label==='删除'&&!confirm('删除这项定时任务？'))return;d.close();if(label==='编辑')return edit(item);if(label==='删除')previewSchedules.splice(previewSchedules.indexOf(item),1);else item.paused=!item.paused;list()}
@@ -404,7 +404,7 @@ function installSchedulePreview(root, tool=null) {
   }
   function edit(item){
     const selected=item?.tool||tool
-    const d=dialog(selected.title,`<p>兵工坊 · ${item?"管理定时任务":"工具预览"}</p><form style="display:grid;gap:12px;min-width:0"><label>${esc(selected.inputLabel)} <input name="topic" required></label><label>周期（北京时间 09:00） <select name="period"><option>每天</option><option>每周一</option><option>每月 1 日</option></select></label><label>结束日期 <input name="end" type="date" required></label><label>接收类型 <select name="channel"><option>邮箱</option><option>短信</option><option>微信</option></select></label><small hidden>需先添加微信号 zi_xxx_yue 为好友</small><label>接收账号 <input name="account" required></label><label><input type="checkbox" required> 同意每期自动创建事项、执行并自动验收（0 文），验收后投递。</label><button>保存定时任务</button></form>`)
+    const d=dialog(selected.title,`<p>兵工坊 · ${item?"管理定时任务":"工具预览"}</p><form style="display:grid;gap:12px;min-width:0"><label>${esc(selected.inputLabel)} <input name="topic" required></label><label>周期（北京时间 09:00） <select name="period"><option>每天</option><option>每周一</option><option>每月 1 日</option></select></label><label>结束日期 <input name="end" type="date" required></label><label>接收类型 <select name="channel"><option>邮箱</option><option>短信</option><option>微信</option></select></label><small hidden>需先添加微信号 zi_xxx_yue 为好友</small><label>接收账号 <input name="account" required></label><label><input type="checkbox" required> 同意每期自动创建事项、执行并自动验收（0 文），验收后由消息发送技能投递至已授权账号。</label><button>保存定时任务</button></form>`)
     const f=$('form',d);if(item)for(const k of ['topic','period','end','channel','account'])f.elements[k].value=item[k]
     f.onchange=()=>{$('small',f).hidden=f.elements.channel.value!=='微信';f.elements.account.type=f.elements.channel.value==='邮箱'?'email':'text'};f.onchange()
     f.onsubmit=e=>{e.preventDefault();const data=Object.fromEntries(new FormData(f));if(item)Object.assign(item,data);else {if(!confirm(`确认每期自动创建事项并验收？${data.period}，至 ${data.end}，${data.channel}：${data.account}`))return;previewSchedules.push({...data,tool:selected})};d.close();list()}
