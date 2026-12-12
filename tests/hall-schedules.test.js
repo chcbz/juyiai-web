@@ -2,11 +2,14 @@ import { expect } from 'chai'
 import { mount, flushPromises } from '@vue/test-utils'
 import { compile } from './helpers/compile-vue-component.js'
 
+import { taskTemplates, templateRows, readForm, draftRows } from '../src/components/tools/draftFields.js'
+const frame={name:'CodeToolFrame',props:['files','schedule'],render:()=>null}
+function host(agentApi){return compile('src/components/tools/ScheduleTool.vue','host',{'./CodeToolFrame.vue':frame,'../../composables/useHttp.js':{agentApi}})}
 const global = { stubs: { 'var-icon': true } }
 const tool = { code: 't_' + 'x'.repeat(22), title: '国际消息订阅', inputLabel: '人物或事件', publicationSha: 'a'.repeat(64) }
 const fields = { input: '气候大会', period: 'DAILY', endDate: '2099-12-31', channel: 'WECHAT', account: 'news_friend' }
 function fixture (agentId, agentApi) {
-  const component = compile('src/components/juyiting/HallSchedules.vue', 'schedules', { '../../composables/useHttp.js': { agentApi } })
+  const component = compile('src/components/juyiting/HallSchedules.vue', 'schedules', { '../tools/ScheduleTool.vue':host(agentApi), '../../composables/useHttp.js': { agentApi } })
   const wrapper = mount(component, { props: { agentId }, global })
   const dialog = wrapper.get('dialog').element
   dialog.showModal = () => { dialog.open = true }
@@ -26,58 +29,64 @@ describe('个人定时任务', () => {
     wrapper.unmount()
   })
 
-  it('keeps the same id and input on an ambiguous submission, and never submits an owner', async () => {
-    const writes = []
-    const wrapper = fixture('a', { get: async () => ({ items: [tool], wechatContact: 'zi_xxx_yue' }), post: async (path, body, options) => {
-      writes.push({ path, body, auth: options.needAuth })
-      if (writes.length === 1) throw Error('network')
-      return { id: body.id }
-    } })
-    await flushPromises()
-    await wrapper.get('.schedule-tools button').trigger('click')
-    await flushPromises()
-    await wrapper.get('textarea').setValue(fields.input)
-    await wrapper.get('input[type=date]').setValue(fields.endDate)
-    await wrapper.findAll('select')[1].setValue('SMS')
-    await wrapper.get('input[type=tel]').setValue('13812345678')
-    await wrapper.findAll('select')[1].setValue('WECHAT')
-    expect(wrapper.text()).to.include('zi_xxx_yue')
-    expect(wrapper.get('input[type=text]').element.value).to.equal('')
-    await wrapper.get('input[type=text]').setValue(fields.account)
-    await wrapper.get('form').trigger('submit'); await flushPromises()
-    expect(writes).to.be.empty
-    await wrapper.get('input[type=checkbox]').setValue(true)
-    await wrapper.get('form').trigger('submit'); await flushPromises()
-    expect(wrapper.get('[role=alert]').text()).to.include('未确认')
-    await wrapper.get('form').trigger('submit'); await flushPromises()
-    expect(writes).to.have.length(2)
-    expect(writes[0]).to.deep.equal(writes[1])
-    expect(writes[0]).to.deep.equal({ path: '/my-schedules/subscriptions', auth: true, body: { id: writes[0].body.id, agentId: 'a', code: tool.code, publicationSha: tool.publicationSha, autoConsent: true, fields } })
-    expect(wrapper.get('[role=status]').text()).to.include('已创建')
-    wrapper.unmount()
+  it('only dispatches schedule RPC through the current frame with a real activation',async()=>{
+    const calls=[], replies=[], port={postMessage:m=>replies.push(m),close(){}}
+    let ticket
+    const component=compile('src/components/tools/CodeToolFrame.vue','bridge',{'./toolBundle.js':{buildToolDocument:(_,t)=>{ticket=t;return 'tool'}}})
+    const w=mount(component,{attachTo:document.body,props:{files:{},schedule:async data=>{calls.push(data);return {created:true}}}})
+    const activation=Object.getOwnPropertyDescriptor(navigator,'userActivation')
+    try {
+      const proof=crypto.randomUUID(),event=new window.Event('message')
+      Object.assign(event,{source:w.get('iframe').element.contentWindow,origin:'null',data:{kind:'tool-ready',ticket,proof},ports:[port]})
+      window.dispatchEvent(event)
+      Object.defineProperty(navigator,'userActivation',{value:{isActive:false},configurable:true})
+      const rpc=(id,method='schedules.create')=>port.onmessage({data:{proof,id,method,args:fields}})
+      await rpc(1);expect(replies.at(-1).ok).to.equal(false)
+      navigator.userActivation.isActive=true
+      await rpc(2,'tasks.submit');expect(calls).to.be.empty
+      await rpc(3);await rpc(3);expect(calls).to.deep.equal([fields]);expect(replies.at(-1).ok).to.equal(true)
+    }finally{if(activation)Object.defineProperty(navigator,'userActivation',activation);else delete navigator.userActivation;w.unmount()}
   })
-
-  it('uses the selected publication for any persona and does not send display metadata', async () => {
-    const second = { title: '读书计划', inputLabel: '书名与目标', code: 't_' + 'y'.repeat(22), publicationSha: 'b'.repeat(64) }
-    const writes = []
-    const wrapper = fixture('another', {
-      get: async (path, params, options) => {
-        expect([path, params, options.needAuth]).to.deep.equal(['/my-schedules/tools', { agentId: 'another' }, true])
-        return { items: [tool, second], wechatContact: 'contact' }
-      },
-      post: async (path, body) => { writes.push(body); return { id: body.id } }
-    })
-    await flushPromises()
-    await wrapper.findAll('.schedule-tools button')[1].trigger('click'); await flushPromises()
-    expect(wrapper.get('dialog').text()).to.include('书名与目标').and.not.include(tool.title)
-    await wrapper.get('textarea').setValue('论语')
-    await wrapper.get('input[type=date]').setValue(fields.endDate)
-    await wrapper.get('input[type=email]').setValue('reader@example.org')
-    await wrapper.get('input[type=checkbox]').setValue(true)
-    await wrapper.get('form').trigger('submit'); await flushPromises()
-    expect(writes[0]).to.include({ code: second.code, publicationSha: second.publicationSha, agentId: 'another' })
-    expect(writes[0]).not.to.have.property('title')
-    wrapper.unmount()
+  it('uses the Armory document and SDK for the entire subscription form', async () => {
+    const tpl=taskTemplates.find(t=>t.title===tool.title)
+    const doc=readForm(templateRows(tpl,draftRows({agentId:'executor',skillKey:'search',priceWen:5})))
+    expect(doc).to.include({agentId:'executor',skillKey:'search',priceWen:0,acceptanceMode:'auto',schedulePersona:'linchong'})
+    const d=document.implementation.createHTMLDocument('tool')
+    d.body.innerHTML=doc.files['index.html']
+    const sent=[]
+    new Function('document','juyi',doc.files['main.js'])(d,{schedules:{create:async data=>sent.push(data)}})
+    const field=id=>d.getElementById(id)
+    field('topic').value=fields.input;field('end').value=fields.endDate
+    field('account').value='someone@example.org';field('channel').value='WECHAT';field('channel').onchange()
+    expect(field('account').value).to.equal('');expect(field('wechat').hidden).to.equal(false)
+    expect(field('wechat').textContent).to.include('zi_xxx_yue')
+    field('account').value=fields.account
+    await d.querySelector('button').onclick()
+    expect(sent).to.deep.equal([fields])
+  })
+  it('launches published files, requires host consent, ignores spoofed fields and keeps retry identity',async()=>{
+    const writes=[]
+    const doc={...taskTemplates[0],publicationSha:tool.publicationSha}
+    const w=fixture('a',{get:async path=>path==='/my-schedules/tools'?{items:[tool]}:path===`/public-tools/${tool.code}`?doc:null,
+      post:async(path,body,opts)=>{writes.push({path,body,auth:opts.needAuth});if(writes.length===1)throw Error('network');return {id:body.id}}})
+    await flushPromises();await w.get('.schedule-tools button').trigger('click');await flushPromises()
+    const f=w.getComponent(frame);expect(f.props('files')).to.deep.equal(doc.files)
+    const dialog=w.findAll('dialog')[1];dialog.element.close=()=>{};dialog.element.showModal=()=>{}
+    const result=f.props('schedule')({...fields,owner:'x',autoConsent:true,code:'x'})
+    await flushPromises();expect(writes).to.be.empty;expect(dialog.text()).to.include(fields.account)
+    await dialog.findAll('button')[1].trigger('click');await flushPromises()
+    expect(dialog.text()).to.include('未确认')
+    await dialog.findAll('button')[1].trigger('click');await flushPromises()
+    expect(await result).to.deep.equal({created:true});expect(writes).to.have.length(2);expect(writes[0]).to.deep.equal(writes[1])
+    expect(writes[0]).to.deep.equal({path:'/my-schedules/subscriptions',auth:true,body:{id:writes[0].body.id,agentId:'a',code:tool.code,publicationSha:tool.publicationSha,fields,autoConsent:true}})
+    w.unmount()
+  })
+  it('does not launch replaced publications or create subscriptions from drafts',async()=>{
+    const w=fixture('a',{get:async path=>path==='/my-schedules/tools'?{items:[tool]}:{...taskTemplates[0],publicationSha:'changed'}})
+    await flushPromises();await w.get('button').trigger('click');await flushPromises()
+    expect(w.findComponent(frame).exists()).to.equal(false);expect(w.text()).to.include('改版');w.unmount()
+    const preview=mount(host({}),{props:{page:taskTemplates[0],draft:true,code:tool.code}})
+    expect(()=>preview.getComponent(frame).props('schedule')(fields)).to.throw('预览');preview.unmount()
   })
 
   it('masks recipients, reports missing delivery and uses current revisions for maintenance', async () => {

@@ -2,15 +2,15 @@
 <script setup>
 import { computed,onMounted,onBeforeUnmount,ref,watch } from 'vue'
 import { buildToolDocument } from './toolBundle.js'
-const props = defineProps({ files:Object, title:String, submit:Function,newRound:Function,readPreview:Function,download:Function,pick:Function,selection:Array,readThumbnail:Function,state:Object })
+const props = defineProps({ files:Object, title:String, schedule:Function,submit:Function,newRound:Function,readPreview:Function,download:Function,pick:Function,selection:Array,readThumbnail:Function,state:Object })
 const frame=ref(null), ticket=crypto.randomUUID();let port,disposed=false
-const content=computed(()=>{try{return buildToolDocument(props.files,props.submit?ticket:null)}catch{return ''}})
+const content=computed(()=>{try{return buildToolDocument(props.files,(props.submit||props.schedule)?ticket:null)}catch{return ''}})
 function pushState(){if(port&&!disposed&&props.state)port.postMessage({event:'state',value:JSON.parse(JSON.stringify(props.state))})}
 watch(()=>props.state,pushState)
 function pushSelection(){if(port&&!disposed)port.postMessage({event:'materials',value:(props.selection||[]).map(({id})=>({id}))})}
 watch(()=>props.selection,pushSelection)
 function connect(e){
-  if(disposed||port||!props.submit||e.origin!=='null'||e.source!==frame.value?.contentWindow||e.data?.kind!=='tool-ready'||e.data.ticket!==ticket||e.ports?.length!==1)return
+  if(disposed||port||(!props.submit&&!props.schedule)||e.origin!=='null'||e.source!==frame.value?.contentWindow||e.data?.kind!=='tool-ready'||e.data.ticket!==ticket||e.ports?.length!==1)return
   const proof=e.data.proof;if(typeof proof!=='string'||proof.length!==36)return
   port=e.ports[0];pushState();pushSelection();let reading=false,busy=false,lastId=0
   port.onmessage=async({data})=>{
@@ -23,15 +23,16 @@ function connect(e){
       catch{if(!disposed)port.postMessage({id,ok:false,reason:'缩略图不可用'})}finally{reading=false}
       return
     }
-    const submit=method==='tasks.submit'&&typeof args?.text==='string'&&args.text.trim()&&args.text.length<=4000
+    const schedule=method==='schedules.create' && props.schedule && args && typeof args==='object'
+    const submit=props.submit && method==='tasks.submit'&&typeof args?.text==='string'&&args.text.trim()&&args.text.length<=4000
     const outputMethod=method==='outputs.readPreview'?props.readPreview:method==='outputs.download'?props.download:null
     const preview=outputMethod&&typeof args?.outputId==='string'&&args.outputId.length<=200
     const pick=method==='materials.pick' && props.pick && typeof args?.text==='string' && args.text.length<=4000
     const reset=method==='tasks.newRound'&&props.newRound
-    const effect=reset||submit||pick||method==='outputs.download'
-    if(busy||(effect&&!navigator.userActivation?.isActive)||(!reset&&!submit&&!preview&&!pick)){port.postMessage({id,ok:false,reason:'操作不可用'});return}
+    const effect=schedule||reset||submit||pick||method==='outputs.download'
+    if(busy||(effect&&!navigator.userActivation?.isActive)||(!schedule&&!reset&&!submit&&!preview&&!pick)){port.postMessage({id,ok:false,reason:'操作不可用'});return}
     busy=true
-    try{const value=await (reset?props.newRound():submit?props.submit(args.text):pick?props.pick(args.text):outputMethod(args.outputId));if(!disposed)port.postMessage({id,ok:true,value})}
+    try{const value=await (schedule?props.schedule(args):reset?props.newRound():submit?props.submit(args.text):pick?props.pick(args.text):outputMethod(args.outputId));if(!disposed)port.postMessage({id,ok:true,value})}
     catch(e){if(!disposed)port.postMessage({id,ok:false,reason:e?.message || '操作未完成'})}finally{busy=false}
   }
 }

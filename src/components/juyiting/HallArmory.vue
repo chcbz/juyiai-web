@@ -1,6 +1,15 @@
 <template>
   <section class="armory" aria-label="我的工具">
     <header><h2>我的工具</h2><p>在这里预览草稿，管理对外发布的版本。</p></header>
+    <details>
+      <summary>从模板制作新工具</summary>
+      <p>先在密议中让「工具制作」创建新的事项草稿，确认承办好汉和技能。再回到草稿的「基本信息」应用模板、预览并发布。</p>
+      <form v-for="tpl in taskTemplates" :key="tpl.title" @submit.prevent="discuss(null,tpl)">
+        <strong>{{ tpl.title }}</strong><p>{{ tpl.description }}</p>
+        <label>制作好汉 <select v-model="makerId"><option value="">请选择</option><option v-for="a in own" :key="a.agentId" :value="a.agentId">{{ a.name || a.personaName || a.agentId }}</option></select></label>
+        <button :disabled="busy || !makerId">进入制作密议</button>
+      </form>
+    </details>
     <p v-if="note" role="status">{{ note }}</p>
     <article v-for="tool in items" :key="tool.code">
       <div class="card-head"><strong>{{ tool.title }}</strong><small :class="{live:tool.published}">{{ tool.published ? (tool.listed ? '首页可见' : '凭码访问') : '未发布' }}</small></div>
@@ -15,6 +24,11 @@
         <button v-if="!tool.published" :disabled="busy" @click="inspect(tool,'delete')">删除</button></div>
       <section v-if="panel?.code===tool.code && panel.mode==='basics'" class="detail">
         <h3>基本信息</h3><p>仅保存到草稿，发布后才对外生效。</p>
+        <details v-if="panel.document.operation==='task'">
+          <summary>应用事项工具模板</summary>
+          <p>保留当前承办好汉和技能，替换其他表单内容。请确认承办能力匹配，再保存草稿、预览和发布。</p>
+          <button v-for="tpl in taskTemplates" :key="tpl.title" :disabled="busy || panel.stale" @click="panel.rows=templateRows(tpl,panel.rows)">{{ tpl.title }}</button>
+        </details>
         <label v-for="row in panel.rows" :key="row.key">{{ labels.get(row.key) || row.key }}
           <input v-if="row.type==='number'" v-model="row.value" :name="row.key" type="number" step="any" :disabled="busy">
           <input v-else-if="row.type==='boolean'" v-model="row.value" :name="row.key" type="checkbox" :disabled="busy">
@@ -31,6 +45,7 @@
           <strong>{{ panel.document.title }}</strong><p>{{ panel.document.description }}</p>
           <template v-if="panel.document.operation==='task'"><p>每次 {{ panel.document.priceWen }} 文 · {{ panel.document.delivery }}</p></template>
         </template>
+        <p v-if="panel.document.schedulePersona && panel.mode==='publish'">密议角色：{{ panel.document.schedulePersona }}。公开展示后，同一租户和客户端下绑定该角色的用户可在密议打开；仅凭码时只在自己的密议展示。</p>
         <label v-if="panel.mode==='publish'">发布范围<select v-model="listed"><option :value="true">公开展示在首页</option><option :value="false">仅凭链接或小程序码访问</option></select></label>
         <p v-if="panel.mode==='delete'">删除「{{ tool.title }}」后无法恢复，已创建的事项不受影响。</p>
         <p v-if="panel.mode==='withdraw'">下架「{{ tool.title }}」后，原链接和小程序码将不能打开工具。草稿仍然保留。</p>
@@ -47,13 +62,13 @@
 </template>
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { labels, draftRows, readForm } from '../tools/draftFields.js'
+import { labels, draftRows, readForm, taskTemplates, templateRows } from '../tools/draftFields.js'
 import { agentApi } from '../../composables/useHttp.js'
 import { saveOutputBlob } from '../../utils/outputDownload.js'
 import { renderToolShareImage } from '../../utils/toolShareImage.js'
 import { publicEntryTarget } from '../../utils/publicEntryNavigation.js'
 const actionLabel={publish:'确认发布',withdraw:'确认下架',delete:'确认删除'}
-const panel=ref(null),listed=ref(true)
+const panel=ref(null),listed=ref(true),makerId=ref('')
 const editedDocument=computed(()=>{
   const p=panel.value;if(p?.mode!=='basics')return null
   const doc=readForm(p.rows)
@@ -103,10 +118,10 @@ function apply(tool){return run(async()=>{
   }
 })}
 function choose(tool){panel.value=null;selected.value=tool.code;agentId.value='';note.value=own.value.length?'':'暂无可选择的自家好汉。'}
-function discuss(tool){return run(async()=>{const id=agentId.value;const profile=await agentApi.get(`/${encodeURIComponent(id)}/profile-capabilities`,{},options);if(ctrl.signal.aborted || id!==agentId.value || !own.value.some(a=>a.agentId===id))return;
+function discuss(tool,tpl){return run(async()=>{const selection=tpl?makerId:agentId;const id=selection.value;const profile=await agentApi.get(`/${encodeURIComponent(id)}/profile-capabilities`,{},options);if(ctrl.signal.aborted || id!==selection.value || !own.value.some(a=>a.agentId===id))return;
   if(profile.agentId!==id || profile.skills?.status!=='AVAILABLE'){note.value='暂时无法确认技能，请稍后再试。';return}
   if(!profile.skills.items.some(s=>s.skillKey==='tool-maker' && s.installationVerified)){note.value='这位好汉尚未验证安装「工具制作」，请先安装或选择其他好汉。';return}
-  emit('optimize',{mode:'PRIVATE',taskId:null,targetAgentId:id,instruction:`请使用「工具制作」读取我名下工具 ${tool.code} 的最新草稿，和我讨论如何优化。未经我确认不要发布。`})})}
+  emit('optimize',{mode:'PRIVATE',taskId:null,targetAgentId:id,instruction:tpl?`请使用「工具制作」为兵工坊的「${tpl.title}」模板新建一个事项工具草稿。交付要求：${tpl.delivery}。请先和我确认真实承办好汉和技能，${tpl.priceWen} 文，${tpl.outputMimeType}，自动验收。只新建草稿，不覆盖旧工具、不发布。我会在基本信息中应用模板。`:`请使用「工具制作」读取我名下工具 ${tool.code} 的最新草稿，和我讨论如何优化。未经我确认不要发布。`})})}
 async function loadWxacode(code, transparent = false) {
   const image = await agentApi.get(`/my-tools/${encodeURIComponent(code)}/wxacode`, transparent ? { transparent: true } : {}, options)
   if (image.code !== code || !(transparent ? image.mime === 'image/png' : ['image/png', 'image/jpeg'].includes(image.mime)) || !image.base64) {

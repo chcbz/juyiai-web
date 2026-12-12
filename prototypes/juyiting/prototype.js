@@ -83,7 +83,7 @@ function renderAgents(){
  const panel=$('.agent-panel');if(!panel)return;
  const rows=$$('.agent-row',panel);
  $$('.status-filter button',panel).forEach((b,i)=>{b.dataset.action='complete-agent-filter';b.dataset.filter=String(i);b.classList.toggle('active',String(state.agentFilter||0)===String(i));b.setAttribute('aria-pressed',String(String(state.agentFilter||0)===String(i)));});
- rows.forEach((row,i)=>{row.dataset.action='choose-agent';row.dataset.agent=String(i);const scheduleExamples=[{persona:'林冲',title:'国际消息订阅',inputLabel:'人物、事件或关键词'},{persona:'吴用',title:'读书计划',inputLabel:'书名与阅读目标'}];
+ rows.forEach((row,i)=>{row.dataset.action='choose-agent';row.dataset.agent=String(i);
 const labels=['','候命','办事','出征','失联'];row.hidden=!!Number(state.agentFilter)&&!($('em',row)?.textContent||'').includes(labels[Number(state.agentFilter)]);row.style.display=row.hidden?'none':'';row.setAttribute('aria-pressed',state.selectedAgent?.id===String(i));row.classList.toggle('active',state.selectedAgent?.id===String(i));});
  const detail=$('.detail-card',panel);if(!detail)return;
  detail.classList.add('mmd','mmd-agent-detail');
@@ -404,9 +404,9 @@ function installSchedulePreview(root, tool=null) {
   }
   function edit(item){
     const selected=item?.tool||tool
-    const d=dialog(selected.title,`<form style="display:grid;gap:12px;min-width:0"><label>${esc(selected.inputLabel)} <input name="topic" required></label><label>周期（北京时间 09:00） <select name="period"><option>每天</option><option>每周一</option><option>每月 1 日</option></select></label><label>结束日期 <input name="end" type="date" required></label><label>接收类型 <select name="channel"><option>邮箱</option><option>短信</option><option>微信</option></select></label><small hidden>需先添加微信号 zi_xxx_yue 为好友</small><label>接收账号 <input name="account" required></label><label><input type="checkbox" required> 同意每期自动创建事项、执行并自动验收（0 文），验收后投递。</label><button>保存定时任务</button></form>`)
+    const d=dialog(selected.title,`<p>兵工坊 · ${item?"管理定时任务":"工具预览"}</p><form style="display:grid;gap:12px;min-width:0"><label>${esc(selected.inputLabel)} <input name="topic" required></label><label>周期（北京时间 09:00） <select name="period"><option>每天</option><option>每周一</option><option>每月 1 日</option></select></label><label>结束日期 <input name="end" type="date" required></label><label>接收类型 <select name="channel"><option>邮箱</option><option>短信</option><option>微信</option></select></label><small hidden>需先添加微信号 zi_xxx_yue 为好友</small><label>接收账号 <input name="account" required></label><label><input type="checkbox" required> 同意每期自动创建事项、执行并自动验收（0 文），验收后投递。</label><button>保存定时任务</button></form>`)
     const f=$('form',d);if(item)for(const k of ['topic','period','end','channel','account'])f.elements[k].value=item[k]
     f.onchange=()=>{$('small',f).hidden=f.elements.channel.value!=='微信';f.elements.account.type=f.elements.channel.value==='邮箱'?'email':'text'};f.onchange()
-    f.onsubmit=e=>{e.preventDefault();const data=Object.fromEntries(new FormData(f));if(item)Object.assign(item,data);else previewSchedules.push({...data,tool:selected});d.close();list()}
+    f.onsubmit=e=>{e.preventDefault();const data=Object.fromEntries(new FormData(f));if(item)Object.assign(item,data);else {if(!confirm(`确认每期自动创建事项并验收？${data.period}，至 ${data.end}，${data.channel}：${data.account}`))return;previewSchedules.push({...data,tool:selected})};d.close();list()}
   }
 }

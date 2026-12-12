@@ -18,7 +18,7 @@ function fixture(document, initial={}, shareFixture={}) {
     get: async (path, _, options) => {
       reads.push([path, options.needAuth])
       if (path === '/my-tools') return { items:[{code,title:document.title,...draft}], next:'' }
-      if (path.endsWith('/wxacode')) return { code, mime:'image/jpeg', base64:'AQID', ...shareFixture.image }
+      if (path.endsWith('/wxacode')) return { code, mime:_.transparent?'image/png':'image/jpeg', base64:'AQID', ...shareFixture.image }
       if (path.startsWith('/public-tools/')) return shareFixture.published
       return {...draft}
     },
@@ -32,10 +32,20 @@ function fixture(document, initial={}, shareFixture={}) {
   return { w,click,writes,navigations,reads,saved,renders }
 }
 describe('兵工坊',()=>{
+  it('applies the selected template only to the editable armory draft',async()=>{
+    const {w,click,writes}=fixture({title:'草稿',operation:'task',agentId:'a',skillKey:'search'})
+    try{
+      await flushPromises();await click('基本信息');await click('国际消息订阅');expect(writes).to.be.empty
+      await click('保存草稿');expect(writes).to.have.length(1)
+      const doc=writes[0][1].document
+      expect(doc).to.include({agentId:'a',skillKey:'search',schedulePersona:'linchong',priceWen:0})
+      expect(doc.files['main.js']).to.include('juyi.schedules.create')
+    }finally{w.unmount()}
+  })
   it('previews the current calculation locally, confirms the visibility and withdraws only after confirmation',async()=>{
     const {w,click,writes,navigations}=fixture({title:'分摊',operation:'divide',digits:2,leftLabel:'总额',rightLabel:'人数'});try{
       await flushPromises();await click('预览');expect(navigations).to.deep.equal([{path:`/quick-tools/${code}/draft`,query:{nativeOrientation:'portrait'}}]);expect(w.find('input').exists()).to.equal(false);await click('发布');expect(writes).to.be.empty
-      await w.get('select').setValue('false');await click('确认发布');expect(writes[0]).to.deep.equal([`/my-tools/${code}/publish`,{revision:2,listed:false}]);expect(w.text()).to.contain('凭码访问');await click('下架');await click('取消');expect(writes).to.have.length(1);await click('下架');await click('确认下架');expect(writes[1]).to.deep.equal([`/my-tools/${code}/withdraw`,{revision:3}]);for (const label of ['小程序码','分享图']) expect(w.findAll('button').map(b=>b.text())).not.to.include(label)
+      await w.get('.detail select').setValue('false');await click('确认发布');expect(writes[0]).to.deep.equal([`/my-tools/${code}/publish`,{revision:2,listed:false}]);expect(w.text()).to.contain('凭码访问');await click('下架');await click('取消');expect(writes).to.have.length(1);await click('下架');await click('确认下架');expect(writes[1]).to.deep.equal([`/my-tools/${code}/withdraw`,{revision:3}]);for (const label of ['小程序码','分享图']) expect(w.findAll('button').map(b=>b.text())).not.to.include(label)
     }finally{w.unmount()}
   })
   it('downloads the original code and uses only published metadata in the share image, including unlisted tools', async()=>{
@@ -73,7 +83,7 @@ describe('兵工坊',()=>{
     }finally{w.unmount()}
   })
   it('edits only the basic draft fields without publishing or entering a conversation',async()=>{
-    const {w,click,writes}=fixture({title:'旧名称',description:'旧简介',operation:'none'},{published:true});try{await flushPromises();const labels=w.findAll('button').map(b=>b.text());expect(labels.slice(0,2)).to.deep.equal(['基本信息','功能优化']);await click('基本信息');await w.get('[name=title]').setValue('不保存');await click('取消');expect(writes).to.be.empty;await click('基本信息');expect(w.get('[name=title]').element.value).to.equal('旧名称');await w.get('[name=title]').setValue('新名称');await w.get('[name=description]').setValue('新简介');await click('保存草稿');expect(writes).to.deep.equal([[`/my-tools/${code}/draft`,{revision:2,document:{title:'新名称',description:'新简介',operation:'none'}}]]);expect(w.get('.card-head strong').text()).to.equal('新名称');expect(w.find('button.publish.changed').exists()).to.equal(true)}finally{w.unmount()}
+    const {w,click,writes}=fixture({title:'旧名称',description:'旧简介',operation:'none'},{published:true});try{await flushPromises();const labels=w.findAll('article button').map(b=>b.text());expect(labels.slice(0,2)).to.deep.equal(['基本信息','功能优化']);await click('基本信息');await w.get('[name=title]').setValue('不保存');await click('取消');expect(writes).to.be.empty;await click('基本信息');expect(w.get('[name=title]').element.value).to.equal('旧名称');await w.get('[name=title]').setValue('新名称');await w.get('[name=description]').setValue('新简介');await click('保存草稿');expect(writes).to.deep.equal([[`/my-tools/${code}/draft`,{revision:2,document:{title:'新名称',description:'新简介',operation:'none'}}]]);expect(w.get('.card-head strong').text()).to.equal('新名称');expect(w.find('button.publish.changed').exists()).to.equal(true)}finally{w.unmount()}
   })
   it('renders actual JSON keys and preserves them when operation changes',async()=>{
     const doc={title:'测试',description:'说明',operation:'divide',digits:2,enabled:false,extra:{a:[1,2]},nullable:null}

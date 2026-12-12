@@ -1,0 +1,62 @@
+<template>
+  <p v-if="created" role="status">已创建，请到「我的 → 定时任务」查看事项和投递状态。</p>
+  <CodeToolFrame v-else :files="page.files" :title="page.title" :schedule="request" />
+  <dialog ref="dialog" aria-label="确认定时任务" @cancel.prevent="cancel">
+    <template v-if="pending">
+      <h3>确认定时任务</h3>
+      <p>「{{ page.title }}」 · {{ pending.input }}</p>
+      <p>{{ periods.get(pending.period) }} 09:00（北京时间），至 {{ pending.endDate }}（含）</p>
+      <p>{{ channels.get(pending.channel) }}：{{ pending.account }}</p>
+      <p>每期自动创建事项并自动验收（0 文），验收后投递。接收账号不会写入事项。</p>
+      <details><summary>交付要求</summary>{{ page.delivery }}</details>
+      <p v-if="error" role="alert">{{ error }}</p>
+      <button :disabled="busy" @click="cancel">取消</button>
+      <button :disabled="busy" @click="confirm">{{ busy ? '保存中…' : '同意并创建' }}</button>
+    </template>
+  </dialog>
+</template>
+<script setup>
+import { ref, onBeforeUnmount } from 'vue'
+import { agentApi } from '../../composables/useHttp.js'
+import CodeToolFrame from './CodeToolFrame.vue'
+const props = defineProps({ page:Object, code:String, agentId:String, draft:Boolean })
+const periods = new Map([['DAILY','每天'],['WEEKLY','每周一'],['MONTHLY','每月 1 日']])
+const channels = new Map([['EMAIL','邮箱'],['SMS','短信'],['WECHAT','微信']])
+const dialog=ref(null), pending=ref(null), busy=ref(false), created=ref(false), error=ref('')
+const ctrl=new AbortController()
+let resolve, reject, intent
+function request({input,period,endDate,channel,account}) {
+  if (props.draft) throw Error('仅供预览，请发布后使用。')
+  if (pending.value || created.value || ctrl.signal.aborted) throw Error('请勿重复提交。')
+  if (!periods.has(period) || !channels.has(channel) || typeof endDate!=='string' || !/^\d{4}-\d\d-\d\d$/.test(endDate)
+    || ![input,account].every(s=>typeof s==='string' && s.trim() && !/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(s))
+    || input.length>200 || account.length>254) throw Error('请核对输入、周期和接收信息。')
+  const fields={input:input.trim(),period,endDate,channel,account:account.trim()}
+  const key=JSON.stringify(fields)
+  if (intent?.key!==key) intent={key,id:crypto.randomUUID()}
+  pending.value=fields;error.value='';dialog.value.showModal()
+  return new Promise((ok,fail)=>{resolve=ok;reject=fail})
+}
+function cancel(){
+  if (busy.value || !pending.value) return
+  dialog.value.close();pending.value=null;reject(Error('已取消'))
+}
+onBeforeUnmount(()=>{ctrl.abort();reject?.(Error('工具已关闭'))})
+async function confirm(){
+  if (busy.value || !pending.value) return
+  busy.value=true;error.value=''
+  try {
+    const {id}=intent
+    const target=props.agentId ? {agentId:props.agentId} : {schedulePersona:props.page.schedulePersona}
+    const result=await agentApi.post('/my-schedules/subscriptions',{id,...target,code:props.code,publicationSha:props.page.publicationSha,fields:{...pending.value},autoConsent:true},{needAuth:true,autoLoading:false,signal:ctrl.signal})
+    if(ctrl.signal.aborted)return
+    if(result.id!==id)throw Error('回执不匹配')
+    resolve({created:true});dialog.value.close();pending.value=null;created.value=true;intent=null
+  } catch(e) {
+    error.value=({INVALID_ACCOUNT:'请取消并检查接收账号。',NO_REMAINING_RUN:'请取消并延后结束日期。',TOOL_UNAVAILABLE:'工具已变更，请重新打开。',AGENT_REQUIRED:'请先绑定对应好汉，或从本人密议打开。'})[e.code] || '创建未确认，请到「我的」核对或重试。'
+  } finally {busy.value=false}
+}
+</script>
+<style scoped>
+dialog{max-width:min(86vw,400px);max-height:80vh;border:0;border-radius:16px;padding:20px;color:#253b35;overflow-wrap:anywhere;line-height:1.6}dialog::backdrop{background:#13272180}button{padding:10px 16px;margin:12px 10px 0 0;border:0;border-radius:9px}button:last-child{background:#285446;color:white}iframe{height:68svh}
+</style>

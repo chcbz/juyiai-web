@@ -1,6 +1,7 @@
 <template>
   <div v-if="agentId" v-show="tools.length || error" class="schedule-tools">
-    <button v-for="tool in tools" :key="tool.code" type="button" :disabled="disabled || busy" @click="openEditor(tool)"><var-icon name="clock-outline" /> {{ tool.title }}</button>
+    <button v-for="tool in tools" :key="tool.code" type="button" :disabled="disabled || busy" @click="launch(tool)"><var-icon name="clock-outline" /> {{ tool.title }}</button>
+    <small v-if="error" role="alert">{{ error }}</small>
     <button v-if="error" type="button" :disabled="busy" @click="load">重新加载定时工具</button>
     <small v-if="notice" role="status">{{ notice }}</small>
   </div>
@@ -21,7 +22,7 @@
         <p v-if="item.lastAt">最近执行：{{ time(item.lastAt) }} · {{ outcomes[item.outcome] || '结果待确认' }}</p>
         <button v-if="item.taskId" :disabled="busy" @click="$emit('open-task', { id: item.taskId })">查看本期事项</button>
         <footer>
-          <button :disabled="busy" @click="openEditor(item, item)">编辑</button>
+          <button :disabled="busy" @click="openEditor(item)">编辑</button>
           <button v-if="item.state !== 'ENDED'" :disabled="busy" @click="change(item, item.state === 'ACTIVE' ? 'pause' : 'resume')">{{ item.state === 'ACTIVE' ? '暂停' : '恢复' }}</button>
           <button :disabled="busy" @click="change(item, 'delete')">删除</button>
         </footer>
@@ -34,7 +35,13 @@
       </article>
     </template>
   </section>
-  <dialog ref="dialog" class="schedule-editor" :aria-label="selected?.title" @cancel="busy && $event.preventDefault()" @close="draft = null">
+  <dialog v-if="agentId" ref="launcher" class="schedule-editor" @close="published=null">
+    <template v-if="published">
+      <header><h2>{{ published.title }}</h2><button type="button" @click="launcher.close()">关闭</button></header>
+      <ScheduleTool :key="published.publicationSha" :code="selected.code" :page="published" :agent-id="agentId" />
+    </template>
+  </dialog>
+  <dialog v-else ref="dialog" class="schedule-editor" :aria-label="selected?.title" @cancel="busy && $event.preventDefault()" @close="draft = null">
     <form v-if="draft" @submit.prevent="save">
       <header><h2>{{ selected.title }}</h2><button type="button" :disabled="busy" @click="dialog.close()">取消</button></header>
       <p v-if="selected.delivery">{{ selected.delivery }}</p>
@@ -57,13 +64,14 @@
       <small v-else-if="editing?.state === 'ENDED'">保存后将重新启用订阅。</small>
       <label class="consent"><input v-model="consent" type="checkbox" required />同意每期自动创建事项，交由「{{ selected.title }}」执行，自动验收（0 文）后投递成果。</label>
       <p v-if="formError" role="alert">{{ formError }}</p>
-      <button class="save" :disabled="busy || !consent || !draft.input || !draft.account">{{ busy ? '正在保存…' : editing ? '保存修改' : '创建定时任务' }}</button>
+      <button class="save" :disabled="busy || !consent || !draft.input || !draft.account">{{ busy ? '正在保存…' : '保存修改' }}</button>
     </form>
   </dialog>
 </template>
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import ScheduleTool from '../tools/ScheduleTool.vue'
 import { agentApi } from '../../composables/useHttp.js'
 
 defineEmits(['open-task'])
@@ -122,24 +130,28 @@ async function refresh () {
   else page.value = data
 }
 function load () { return run(refresh) }
-function newScheduleId () {
-  if (crypto.randomUUID) return crypto.randomUUID()
-  // Older embedded WebViews expose getRandomValues but not randomUUID.
-  const bytes = crypto.getRandomValues(new Uint8Array(16))
-  bytes[6] = (bytes[6] & 15) | 64
-  bytes[8] = (bytes[8] & 63) | 128
-  return Array.from(bytes, (b, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + b.toString(16).padStart(2, '0')).join('')
+const launcher = ref(null), published = ref(null)
+function launch (tool) {
+  return run(async () => {
+    const doc = await agentApi.get(`/public-tools/${encodeURIComponent(tool.code)}`, {}, { ...options, needAuth: false })
+    if (ctrl.signal.aborted) return
+    if (doc.operation !== 'task' || !doc.schedulePersona || !doc.files || doc.publicationSha !== tool.publicationSha) {
+      throw Object.assign(new Error(), { code: 'TOOL_UNAVAILABLE' })
+    }
+    selected.value = tool
+    published.value = doc
+    await nextTick()
+    launcher.value?.showModal()
+  })
 }
-let creationId
-async function openEditor (tool, item = null) {
-  selected.value = tool
+async function openEditor (item) {
+  selected.value = item
   error.value = ''
   consent.value = false
   editing.value = item
-  creationId = item ? null : newScheduleId()
   openedAt.value = Date.now()
   formError.value = notice.value = ''
-  const { input, period, endDate, channel, account } = item || { input: '', period: 'DAILY', endDate: '', channel: 'EMAIL', account: '' }
+  const { input, period, endDate, channel, account } = item
   draft.value = { input, period, endDate, channel, account }
   await nextTick()
   dialog.value?.showModal()
@@ -149,17 +161,12 @@ function save () {
   return run(async () => {
     const item = editing.value
     const fields = { ...draft.value }
-    const path = item ? `${base}/subscriptions/${item.id}/edit` : `${base}/subscriptions`
-    const body = item ? { revision: item.revision, fields } : { id: creationId, agentId: props.agentId, code: selected.value.code, publicationSha: selected.value.publicationSha, fields }
-    body.autoConsent = true
-    const result = await agentApi.post(path, body, options)
+    const result = await agentApi.post(`${base}/subscriptions/${item.id}/edit`, { revision: item.revision, fields, autoConsent: true }, options)
     if (ctrl.signal.aborted) return
-    if (result.id !== (item ? item.id : creationId)) throw new Error('订阅回执不匹配')
+    if (result.id !== item.id) throw new Error('订阅回执不匹配')
     dialog.value.close()
-    notice.value = item ? '修改已保存。' : '已创建，请到「我的 → 定时任务」查看事项和投递状态。'
-    if (item) {
-      try { await refresh() } catch { error.value = '修改已保存，列表刷新失败，请重新刷新。' }
-    }
+    notice.value = '修改已保存。'
+    try { await refresh() } catch { error.value = '修改已保存，列表刷新失败，请重新刷新。' }
   }, formError)
 }
 function change (item, action) {
