@@ -31,7 +31,8 @@ if (location.hash === '#task-tool') addEventListener('load', () => {
     const clock=startClock();message.textContent='正在提交…';
     setTimeout(()=>{message.textContent='正在办理…'},400);
     setTimeout(()=>{message.textContent='已收到描述，正在生成图片。'},1600);
-    setTimeout(()=>{clearInterval(clock);timer.hidden=true;message.textContent='成果已就绪';if(motion)motion.cancel();art.replaceChildren(Object.assign(new Image(),{src:'assets/bird-v2.svg',alt:'示例成果'}));button.disabled=false;button.dataset.done='1';button.textContent='再做一张'},4500);
+    setTimeout(()=>{clearInterval(clock);timer.hidden=true;message.textContent='成果已就绪';if(motion)motion.cancel();const link=document.createElement('a');link.href='assets/bird-v2.svg';link.download='bird.svg';link.textContent='下载';art.append(link);
+      setTimeout(()=>{if(art.isConnected)art.replaceChildren(location.search.includes('preview=error')?'暂时无法预览，不影响下载。':Object.assign(new Image(),{src:link.href,alt:'示例成果'}),link)},1800);button.disabled=false;button.dataset.done='1';button.textContent='再做一张'},4500);
     setTimeout(()=>{bar.hidden=true},10500);
   };
 })

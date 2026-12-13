@@ -12,7 +12,7 @@ watch(()=>props.selection,pushSelection)
 function connect(e){
   if(disposed||port||(!props.submit&&!props.schedule)||e.origin!=='null'||e.source!==frame.value?.contentWindow||e.data?.kind!=='tool-ready'||e.data.ticket!==ticket||e.ports?.length!==1)return
   const proof=e.data.proof;if(typeof proof!=='string'||proof.length!==36)return
-  port=e.ports[0];pushState();pushSelection();let reading=false,busy=false,lastId=0
+  port=e.ports[0];pushState();pushSelection();let reading=false,previewing=false,busy=null,lastId=0
   port.onmessage=async({data})=>{
     if(data?.proof!==proof)return
     const {id,method,args}=data||{};if(!Number.isSafeInteger(id)||id<=lastId)return;lastId=id
@@ -30,10 +30,13 @@ function connect(e){
     const pick=method==='materials.pick' && props.pick && typeof args?.text==='string' && args.text.length<=4000
     const reset=method==='tasks.newRound'&&props.newRound
     const effect=schedule||reset||submit||pick||method==='outputs.download'
-    if(busy||(effect&&!navigator.userActivation?.isActive)||(!schedule&&!reset&&!submit&&!preview&&!pick)){port.postMessage({id,ok:false,reason:'操作不可用'});return}
-    busy=true
+    // One preview and one download may overlap. Mutating operations stay exclusive.
+    const read=method==='outputs.readPreview'
+    const occupied=read ? previewing || (busy && busy!=='outputs.download') : busy || (previewing && method!=='outputs.download')
+    if(occupied||(effect&&!navigator.userActivation?.isActive)||(!schedule&&!reset&&!submit&&!preview&&!pick)){port.postMessage({id,ok:false,reason:'操作不可用'});return}
+    if(read)previewing=true;else busy=method
     try{const value=await (schedule?props.schedule(args):reset?props.newRound():submit?props.submit(args.text):pick?props.pick(args.text):outputMethod(args.outputId));if(!disposed)port.postMessage({id,ok:true,value})}
-    catch(e){if(!disposed)port.postMessage({id,ok:false,reason:e?.message || '操作未完成'})}finally{busy=false}
+    catch(e){if(!disposed)port.postMessage({id,ok:false,reason:e?.message || '操作未完成'})}finally{if(read)previewing=false;else busy=null}
   }
 }
 onMounted(()=>window.addEventListener('message',connect));onBeforeUnmount(()=>{disposed=true;window.removeEventListener('message',connect);port?.close()})

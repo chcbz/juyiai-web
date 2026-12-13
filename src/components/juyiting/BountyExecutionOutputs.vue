@@ -112,10 +112,14 @@ const deliveryMessage = computed(() => deliveryProjection.value.message)
 watch(allItems, value => emit('outputs-change', value), { immediate: true })
 let abort = null; let epoch = 0; let refreshQueued = false
 const inFlight = new Set()
+// A single, page-local validated read, never a download permission.
+let toolRead = null
+const readKey = item => JSON.stringify([outputItemKey(item), item.sha256, item.contentMimeType, item.byteLength])
 const validRootRequest = () => props.enabled && catalogRequests.value.length > 0 && catalogRequests.value.every(request => exactOutputId(request?.requestId) && request.conversationId === props.conversationId)
 const sha256Blob = async blob => Array.from(new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', await blob.arrayBuffer())), byte => byte.toString(16).padStart(2, '0')).join('')
 const patchMap = (target, key, value) => { target.value = { ...target.value, [key]: value } }
 const cleanup = () => {
+  toolRead = null
   epoch++; refreshQueued = false; abort?.abort(); abort = null
   for (const controller of inFlight) controller.abort(); inFlight.clear()
   requestSnapshots.value = []; items.value = []; executionDeliveries.value = []; previewSources.value = {}
@@ -184,6 +188,7 @@ const list = async () => {
       const key = outputItemKey(previous)
       if (current.get(key) !== previous.sha256) { const next = { ...previewSources.value }; delete next[key]; previewSources.value = next }
     }
+    if (toolRead && !catalog.some(item => readKey(item) === toolRead.key)) toolRead = null
     items.value = catalog; executionDeliveries.value = deliveries; error.value = ''
   } catch (cause) { if (!controller.signal.aborted && generation === epoch) error.value = cause?.message || '读取成果失败' }
   finally {
@@ -195,15 +200,24 @@ const list = async () => {
 }
 const refresh = () => { error.value = ''; if (abort) refreshQueued = true; else void list() }
 const refreshFromUser = () => { void skillResults.refresh(); emit('catalog-refresh-needed'); refresh() }
-const bytes = async (item, url, mime, signal) => {
+const bytes = async (item, url, mime, signal, reuse = null) => {
   const generation = epoch; const controller = new AbortController(); inFlight.add(controller)
   const cancel = () => controller.abort()
   if (signal?.aborted) cancel()
   signal?.addEventListener('abort', cancel, { once: true })
   try {
-    const response = await api.execute({ url: url.replace(/^\/chat/, ''), method: 'GET', responseType: 'blob', autoLoading: false, needAuth: true, signal: controller.signal })
+    // Keep the authenticated download endpoint's acceptance + digest checks.
+    // HEAD isn't allowed by the browser CORS policy. A server ignoring Range
+    // returns the full body, which must pass the ordinary checks below.
+    let meta
+    const options = reuse ? { headers: { Range: 'bytes=0-0' }, onSuccess: (_, result) => { meta = result } } : {}
+    const response = await api.execute({ url: url.replace(/^\/chat/, ''), method: 'GET', responseType: 'blob', autoLoading: false, needAuth: true, signal: controller.signal, ...options })
     if (controller.signal.aborted || generation !== epoch) return null
     if (!(response instanceof Blob)) throw new Error('暂时无法读取成果内容，请重试。')
+    if (reuse && meta?.status === 206) {
+      if (response.size !== 1 || meta.headers.etag !== `"${item.sha256}"`) throw Error('成果版本不匹配，请刷新后重试。')
+      return reuse
+    }
     const blob = response
     if (String(blob.size) !== item.byteLength) throw new Error('成果字节长度与清单不一致，已拒绝使用。')
     if (await sha256Blob(blob) !== item.sha256) throw new Error('成果摘要校验失败，已拒绝使用。')
@@ -273,14 +287,29 @@ const previewSelected = item => {
 async function readToolPreview(outputId){
   const match=displayItems.value.filter(item=>item.outputId===outputId && item.previewUrl && ['image/png','image/jpeg','image/webp'].includes(item.contentMimeType))
   if(match.length!==1)throw Error('未找到当前成果')
-  return previewSource(match[0],match[0].previewUrl).load({})
+  const item = match[0], key = readKey(item)
+  if (toolRead?.key === key) return toolRead.pending
+  const pending = previewSource(item, item.previewUrl).load({})
+  if (Number(item.byteLength) <= 8 * 1024 * 1024) toolRead = { key, pending }
+  try { return await pending }
+  catch (error) {
+    if (toolRead?.pending === pending) toolRead = null
+    throw error
+  }
 }
-async function saveToolOutput(id){
-  const match=displayItems.value.filter(item=>item.outputId===id && item.downloadUrl)
-  if(match.length!==1)throw Error('未找到当前成果')
-  const src=previewSource(match[0]), generation=epoch, blob=await src.load({})
-  if(generation!==epoch)throw Error('事项已切换')
-  await saveOutputBlob({blob,item:{name:src.filename},isCurrent:()=>generation===epoch})
+async function saveToolOutput(id) {
+  const matches = () => displayItems.value.filter(item => item.outputId === id && item.downloadUrl)
+  const match = matches()
+  if (match.length !== 1) throw Error('未找到当前成果')
+  const item = match[0], key = readKey(item), generation = epoch
+  const isCurrent = () => generation === epoch && matches().length === 1 && readKey(matches()[0]) === key
+  const pending = toolRead?.key === key && toolRead.pending
+  // Preview failure cannot deny a valid download. Never retry an authorization failure.
+  const cached = pending ? await pending.catch(() => null) : null
+  if (!isCurrent()) throw Error('事项已切换')
+  const blob = await bytes(item, item.downloadUrl, downloadMimeType(item.contentMimeType), undefined, cached)
+  if (!blob || !isCurrent()) throw Error('事项已切换')
+  await saveOutputBlob({ blob, item: { name: outputDownloadName(item) }, isCurrent })
 }
 defineExpose({ saveToolOutput,readToolPreview,refreshFiles: refresh, previewSelected, loading, refresh: refreshFromUser })
 const onVisibility = () => {

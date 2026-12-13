@@ -48,6 +48,49 @@ const item = stepId => {
 const step = id => ({ stepId: id, kind: 'EXECUTE', executionId: `execution-${id}` })
 
 describe('bounty output gallery live owner scope', () => {
+  it('shares the in-flight tool preview but authorizes each save and rejects stale bytes', async () => {
+    const calls = [], saved = []
+    let release, mode = 'ok'
+    const original = new Blob([Buffer.alloc(20)], { type: 'image/png' })
+    const mockApi = {
+      get: async () => [item('step-1')],
+      execute: async options => {
+        calls.push(options.url)
+        if (!options.url.endsWith('?download=true')) return new Promise(resolve => { release = resolve })
+        expect(options.headers.Range).to.equal('bytes=0-0')
+        if (mode === 'denied') throw Error('denied')
+        options.onSuccess(null, { status: 206, headers: { etag: mode === 'ok' ? `"${zeroDigest}"` : 'changed' } })
+        return original.slice(0, 1)
+      }
+    }
+    const Component = new Function('Vue', 'deps', 'FilePreview', script)(Vue, {
+      filePreviewKind, previewMime, richDocumentKind, revisionProgressPending,
+      useHallSkillResults, skillResultDataText, skillResultStatus, inlineSkillResults, createApi: () => mockApi,
+      exactOutputId, outputCatalogItems, outputItemKey, previewKind, scopedExecutionSteps, downloadMimeType,
+      outputDownloadName, currentOutputDelivery, completedTextItem, completedExecutionDelivery, saveOutputBlob: x => saved.push(x.blob)
+    }, FilePreview)
+    const wrapper = mount(Component, { props: { enabled: true, filesOnly: true, readOnly: true,
+      taskId: 'task', conversationId: 'conversation-1', identityKey: 'owner', completeRequestCatalog: true,
+      catalog: [{ request: { requestId: 'request-1', conversationId: 'conversation-1', steps: [step('step-1')], turns: [] } }] } })
+    try {
+      await flushPromises()
+      const api = wrapper.vm.$.exposed
+      const preview = api.readToolPreview('output_1'), download = api.saveToolOutput('output_1')
+      release(original)
+      expect(await preview).to.equal(original)
+      await download
+      expect(saved[0]).to.equal(original)
+      for (mode of ['denied', 'changed']) {
+        const failure = await api.saveToolOutput('output_1').catch(error => error)
+        expect(failure.message).to.include(mode === 'denied' ? 'denied' : '版本不匹配')
+      }
+      expect(calls).to.have.length(4)
+      expect(saved).to.have.length(1)
+      await wrapper.setProps({ identityKey: 'next', catalog: [] })
+      const error = await api.saveToolOutput('output_1').catch(cause => cause)
+      expect(error.message).to.include('未找到')
+    } finally { wrapper.unmount() }
+  })
   for (const completeRequestCatalog of [false, true]) it(`previews committed JSON and discards it on scope change (complete catalog=${completeRequestCatalog})`, async () => {
     const text = '[{"title":"Example Domain"}]'
     const bytes = Buffer.from(text)
