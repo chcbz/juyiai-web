@@ -80,13 +80,26 @@
 </template>
 
 <script setup>
-import { computed, defineAsyncComponent, watch } from 'vue'
+import { computed, defineAsyncComponent, provide, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { useApiStore } from '@/stores/api'
+import { economyApi } from '@/composables/useHttp'
+import { useLoginGrant } from '@/composables/useLoginGrant'
+import { createHydratedIdentityScope } from '@/utils/identityScope'
+import { log } from '@/utils/logger.js'
 import { useGlobalStore } from '@/stores/global'
 import { applyAppUpdate, dismissOfflineReady, promptInstall, usePwaState } from '@/utils/pwa'
 
 const SideMenu = defineAsyncComponent(() => import('@/components/SideMenu'))
 const globalStore = useGlobalStore()
+const apiStore = useApiStore()
+const loginGrant = useLoginGrant({
+  economyApi,
+  identityScope: computed(() => createHydratedIdentityScope(globalStore.user, apiStore.oauthClientId)),
+  authorizationGeneration: () => apiStore.authorizationGeneration,
+  onError: error => log.warn('Login grant unconfirmed:', error?.code || error?.name)
+})
+provide('loginGrantReady', loginGrant.ready)
 const route = useRoute()
 const { hasUpdate, isInstallable, isOfflineReady } = usePwaState()
 

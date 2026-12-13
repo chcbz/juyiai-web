@@ -8,7 +8,7 @@
   </section>
 </template>
 <script setup>
-import { computed,ref,watch,onBeforeUnmount } from 'vue'
+import { computed,inject,ref,watch,onBeforeUnmount } from 'vue'
 import { useRoute,useRouter } from 'vue-router'
 import { useApiStore } from '../../stores/api.js'
 import { useGlobalStore } from '../../stores/global.js'
@@ -25,6 +25,7 @@ import {useHallPageReturn,useHallReturnReceiver} from '../../composables/juyitin
 import {returnSnapshot,returnTarget,returnTargetKey} from '../../utils/pageReturnState.js'
 import {hasWechatImportReturn} from '../../utils/miniProgramMaterialBridge.js'
 import HallMaterialPicker from '../juyiting/HallMaterialPicker.vue'
+const loginGrantReady=inject('loginGrantReady')
 const props=defineProps({code:{type:String,required:true},page:{type:Object,required:true},draft:Boolean})
 const api=useApiStore(), global=useGlobalStore(), route=useRoute(),router=useRouter()
 const scope=computed(()=>createHydratedIdentityScope(global.user,api.oauthClientId)), taskId=computed(()=>typeof route.query.taskId==='string'?route.query.taskId:'')
@@ -120,7 +121,12 @@ async function submitFromTool(input){
   text.value=input
   if(!scope.value){login();throw Error('请登录后重新点击办理')}
   const ticket=generation,storage=pendingKey();busy.value=true;message.value='正在提交…'
-  try{const i=intent.value||{key:crypto.randomUUID(),sha:props.page.publicationSha,text:text.value,attachments:materials.value.map(({fileId,version})=>({fileId,version}))};sessionStorage.setItem(storage,JSON.stringify(i));intent.value=i
+  try{
+    if(props.page.priceWen>0){
+      await loginGrantReady()
+      if(ticket!==generation)throw Error('办理现场已切换')
+    }
+    const i=intent.value||{key:crypto.randomUUID(),sha:props.page.publicationSha,text:text.value,attachments:materials.value.map(({fileId,version})=>({fileId,version}))};sessionStorage.setItem(storage,JSON.stringify(i));intent.value=i
     const r=await agentApi.post(`/tool-orders/${props.code}${props.draft?'/draft':''}`,{[props.draft?'draftSha':'publicationSha']:i.sha,text:i.text,...(props.page.acceptanceMode==='auto'?{autoConsent:true}:{}),...(i.attachments?.length?{attachments:i.attachments}:{})},{headers:{'Idempotency-Key':i.key}})
     if(ticket!==generation)throw Error('办理现场已切换')
     if(r?.code!==props.code || !r.taskId || r.publicationSha!==i.sha)throw Error('invalid receipt')

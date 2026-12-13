@@ -1,8 +1,8 @@
 import { onScopeDispose, ref, watch } from 'vue'
-import { isWenMoney } from '../../utils/wenAmount.js'
+import { isWenMoney } from '../utils/wenAmount.js'
 
-/** One authenticated hall-entry event per identity activation. Never awaited by the hall flow. */
-export function useHallCampaignGrant ({ economyApi, identityScope, authorizationGeneration, onError }) {
+/** One shared request per authenticated identity. Only money-dependent actions need to wait. */
+export function useLoginGrant ({ economyApi, identityScope, authorizationGeneration, onError }) {
   const status = ref('idle')
   let controller
   let generation = 0
@@ -13,8 +13,8 @@ export function useHallCampaignGrant ({ economyApi, identityScope, authorization
     controller = new AbortController()
     status.value = 'pending'
     try {
-      const receipt = await economyApi.create('/events', { event: 'HALL_ENTERED' },
-        { autoLoading: false, signal: controller.signal })
+      const receipt = await economyApi.create('/events', { event: 'USER_AUTHENTICATED' },
+        { autoLoading: false, timeout: 3000, signal: controller.signal })
       if (currentGeneration !== generation) return false
       if (!Array.isArray(receipt?.grants) || receipt.grants.some(grant =>
         typeof grant.campaignRef !== 'string' || !grant.campaignRef ||
@@ -31,7 +31,16 @@ export function useHallCampaignGrant ({ economyApi, identityScope, authorization
       return false // Re-entry/retry sends the same event; only the server knows claimed campaigns.
     }
   }
-  watch([identityScope, authorizationGeneration], notify, { immediate: true, flush: 'sync' })
+  let pending
+  function start () {
+    pending = notify()
+    return pending
+  }
+  function ready () {
+    // Retry a prior transport failure once on demand. Never retry a tool order here.
+    return status.value === 'unconfirmed' ? start() : pending
+  }
+  watch([identityScope, authorizationGeneration], start, { immediate: true, flush: 'sync' })
   onScopeDispose(() => { generation += 1; controller?.abort() })
-  return { status, retry: notify }
+  return { status, ready }
 }

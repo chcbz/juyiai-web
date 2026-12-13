@@ -1,17 +1,17 @@
 import { expect } from 'chai'
 import { effectScope, ref } from 'vue'
-import { useHallCampaignGrant } from '../src/composables/juyiting/useHallCampaignGrant.js'
+import { useLoginGrant } from '../src/composables/useLoginGrant.js'
 
 const flush = async () => { await Promise.resolve(); await Promise.resolve() }
 const receipt = { grants: [{ campaignRef: 'beta', transactionId: 'tx1', status: 'POSTED', amount: { amountMinor: '3500', currency: 'WEN' } }] }
 const create = (post, initial = 'identity-a') => {
   const identity = ref(initial), epoch = ref(1), scope = effectScope(), errors = []
-  const grant = scope.run(() => useHallCampaignGrant({ economyApi: { create: post },
+  const grant = scope.run(() => useLoginGrant({ economyApi: { create: post },
     identityScope: identity, authorizationGeneration: () => epoch.value, onError: e => errors.push(e) }))
   return { identity, epoch, scope, grant, errors }
 }
 
-describe('hall campaign business event', () => {
+describe('login campaign business event', () => {
   it('waits for authenticated identity, sends only event and leaves the page unblocked', async () => {
     const calls = [], h = create(async (...args) => { calls.push(args); return receipt }, '')
     expect(calls).to.have.length(0)
@@ -19,7 +19,7 @@ describe('hall campaign business event', () => {
     await flush()
     expect(calls).to.have.length(1)
     expect(calls[0][0]).to.equal('/events')
-    expect(calls[0][1]).to.deep.equal({ event: 'HALL_ENTERED' })
+    expect(calls[0][1]).to.deep.equal({ event: 'USER_AUTHENTICATED' })
     expect(calls[0][2].autoLoading).to.equal(false)
     expect(h.grant.status.value).to.equal('confirmed')
     h.scope.stop()
@@ -30,8 +30,22 @@ describe('hall campaign business event', () => {
     await flush()
     expect(h.grant.status.value).to.equal('unconfirmed')
     expect(h.errors).to.have.length(1)
-    expect(await h.grant.retry()).to.equal(true)
+    expect(await h.grant.ready()).to.equal(true)
     expect(attempts).to.equal(2)
+    h.scope.stop()
+  })
+  it('shares the pending request across consumers and resets on identity change', async () => {
+    const finish = []
+    const h = create(() => new Promise(resolve => finish.push(resolve)))
+    const initial = h.grant.ready()
+    expect(h.grant.ready()).to.equal(initial)
+    h.identity.value = 'identity-b'
+    const next = h.grant.ready()
+    expect(next).not.to.equal(initial)
+    finish[0](receipt); finish[1](receipt)
+    expect(await initial).to.equal(false)
+    expect(await next).to.equal(true)
+    expect(finish).to.have.length(2)
     h.scope.stop()
   })
   it('ignores late results and cancels transport on identity changes and disposal', async () => {
