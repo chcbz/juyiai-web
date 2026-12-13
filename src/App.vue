@@ -93,14 +93,18 @@ import { applyAppUpdate, dismissOfflineReady, promptInstall, usePwaState } from 
 const SideMenu = defineAsyncComponent(() => import('@/components/SideMenu'))
 const globalStore = useGlobalStore()
 const apiStore = useApiStore()
+const route = useRoute()
+// The callback may leave this document via history.go. Wait for the destination.
+const grantIdentity = computed(() => route.name === 'OAuthCallback'
+  ? '' : createHydratedIdentityScope(globalStore.user, apiStore.oauthClientId))
+provide('loginGrantHint', computed(() => grantIdentity.value ? '' : '登录领 20 文 · 限领一次'))
 const loginGrant = useLoginGrant({
   economyApi,
-  identityScope: computed(() => createHydratedIdentityScope(globalStore.user, apiStore.oauthClientId)),
+  identityScope: grantIdentity,
   authorizationGeneration: () => apiStore.authorizationGeneration,
   onError: error => log.warn('Login grant unconfirmed:', error?.code || error?.name)
 })
 provide('loginGrantReady', loginGrant.ready)
-const route = useRoute()
 const { hasUpdate, isInstallable, isOfflineReady } = usePwaState()
 
 // Action Sheet 相关状态 (预留功能)

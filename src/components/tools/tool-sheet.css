@@ -27,3 +27,4 @@
 .task-tool-layout{display:flex;flex-direction:column;flex:1;min-height:0}
 .tool-sheet .task-tool-layout > iframe{flex:1 1 0%;height:auto;min-height:0}
 .task-tool-layout > .activity-bar{flex:none}
+.made-tool > .grant-hint {flex:none;margin:0 4px 6px;border-radius:8px;text-align:center;color:#895022;background:#fcf6eb;font-size:13px;line-height:24px}

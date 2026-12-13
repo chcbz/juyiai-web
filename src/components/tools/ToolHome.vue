@@ -1,6 +1,9 @@
 <template>
   <section class="tools-home" aria-labelledby="quick-tools-title">
-    <h2 id="quick-tools-title">顺手小工具</h2>
+    <header>
+      <h2 id="quick-tools-title">顺手小工具</h2>
+      <small v-if="grantHint">{{ grantHint }}</small>
+    </header>
     <ul v-if="published.length" aria-label="可用工具" :tabindex="published.length > visibleRows ? 0 : undefined" :style="{ '--visible-rows': visibleRows }">
       <li v-for="tool in published" :key="tool.code"><RouterLink :to="publicEntryTarget(`/quick-tools/${tool.code}`, $route.query)"><span class="icon" aria-hidden="true">✦</span><strong class="copy" :title="tool.title">{{ tool.title }}</strong><i aria-hidden="true" /></RouterLink></li>
     </ul>
@@ -9,9 +12,10 @@
 </template>
 <script setup>
 import { publicEntryTarget } from '../../utils/publicEntryNavigation.js'
-import { ref, onMounted, onBeforeUnmount } from 'vue'
+import { inject, ref, onMounted, onBeforeUnmount } from 'vue'
 import { agentApi } from '../../composables/useHttp.js'
 import { validCode } from './madeTool.js'
+const grantHint = inject('loginGrantHint', '')
 const visibleRows = 4
 const published=ref([]), notice=ref('正在读取工具…'), cancel=new AbortController()
 onMounted(async () => {
@@ -22,7 +26,9 @@ onBeforeUnmount(() => cancel.abort())
 </script>
 <style scoped>
 .tools-home { box-sizing:border-box; min-width:0; padding:22px; border-radius:20px; background:#f7f4ed; color:#302c28; }
-h2 { margin:0 0 18px; font-size:24px; line-height:1.4; }
+header { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:18px; }
+small { font-size:13px; color:#895022; }
+h2 { margin:0; font-size:24px; line-height:1.4; }
 ul {
   --tool-row-height: 73px;
   box-sizing:border-box;

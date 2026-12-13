@@ -8,4 +8,7 @@ function mountToolHeader(root, {title, description, price, draft = false}) {
   if (price != null) {const meta = document.createElement('span'); meta.className = 'tool-meta'; meta.textContent = `每次 ${price} 文`; button.after(meta)}
   const intro = document.createElement('p'); intro.id='tool-intro';intro.className='tool-intro';intro.textContent=description;intro.hidden=true;
   button.onclick=()=>{intro.hidden=!intro.hidden;button.setAttribute('aria-expanded',String(!intro.hidden))};root.prepend(nav,intro);
+  if (!draft && price > 0 && !location.search.includes('signed=1') && !location.hash.includes('progress')) {
+    const hint=document.createElement('div');hint.textContent='登录领 20 文 · 限领一次';hint.style.cssText='font:13px/24px system-ui;text-align:center;color:#895022;background:#fcf6eb;border-radius:8px;margin:0 4px 6px';nav.after(hint)
+  }
 }

@@ -9,6 +9,7 @@
       </div>
       <RouterLink :to="publicEntryTarget('/juyiting', $route.query)">进入工作台 <span aria-hidden="true">→</span></RouterLink>
     </nav>
+    <div v-if="grantHint && !draft && page?.operation === 'task' && page.priceWen > 0" class="grant-hint">{{ grantHint }}</div>
     <p v-if="page" v-show="showIntro" id="tool-intro" class="tool-intro">{{ page.description }}</p>
     <aside v-if="draft" class="tool-draft-notice" aria-label="草稿提醒"><strong>当前为草稿。</strong>仅自己可见，不会自动发布。<span v-if="page?.schedulePersona">预览不会创建定时任务。</span><span v-else-if="page?.operation === 'task'">确认办理会创建真实事项，并按页面标价计费。</span></aside>
     <template v-if="page">
@@ -23,11 +24,12 @@ import { useApiStore } from '../../stores/api.js'
 import CodeToolFrame from './CodeToolFrame.vue'
 import ScheduleTool from './ScheduleTool.vue'
 import TaskTool from './TaskTool.vue'
-import { ref, watch } from 'vue'
+import { inject, ref, watch } from 'vue'
 import { agentApi } from '../../composables/useHttp.js'
 import { publicEntryTarget } from '../../utils/publicEntryNavigation.js'
 import { validCode } from './madeTool.js'
 const props = defineProps({ code: { type:String, required:true }, draft:Boolean })
+const grantHint = inject('loginGrantHint', '')
 const api=useApiStore()
 const page=ref(null), status=ref(''), showIntro=ref(false)
 watch([() => props.code, () => props.draft, () => props.draft && api.authorizationGeneration], async ([code,draft], _, cleanup) => {
