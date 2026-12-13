@@ -75,12 +75,15 @@
                   role="status"
                   title="最近上报的默认执行模型；不代表某次调用或工具模型，离线时仍保留最近记录。"
                 >
-                  <span>模型：</span>
+                  <span>执行模型：</span>
                   <span v-if="!canReadProfile">仅拥有者可查看模型</span>
                   <span v-else-if="profileCapabilitiesLoading">正在读取模型…</span>
                   <span v-else-if="profileCapabilitiesError" class="profile-error">模型读取失败，可刷新重试</span>
                   <span v-else-if="profile">{{ profile.executionModel || '暂未上报' }}</span>
                   <span v-else>模型资料尚未读取</span>
+                </small>
+                <small v-if="profile?.configuredModel" class="profile-model" aria-label="目标模型" role="status">
+                  目标模型：{{ profile.configuredModel }} · {{ modelTransitionText }}
                 </small>
               </div>
             </div>
@@ -347,6 +350,16 @@ const windowTitle = computed(() => canGoBack.value ? '好汉详情' : '好汉名
 const canManagePolicy = computed(() => props.selectedAgent?.boundToMe === true && props.selectedAgent?.canOperate === true && !props.selectedAgent?.systemAgent)
 const canReadProfile = computed(() => props.selectedAgent?.boundToMe === true && props.selectedAgent?.systemAgent !== true)
 const profile = computed(() => !props.profileCapabilitiesLoading && !props.profileCapabilitiesError && canReadProfile.value && props.profileCapabilities?.agentId === props.selectedAgent?.agentId ? props.profileCapabilities : null)
+const modelTransitionText = computed(() => {
+  switch (profile.value?.modelTransitionStatus) {
+    case 'APPLIED': return profile.value.executionModel === profile.value.configuredModel ? '已生效' : '未确认'
+    case 'VALIDATING': return '验证中'
+    case 'PREPARED': return '等待当前请求结束'
+    case 'REGISTERING': return '等待运行时确认'
+    case 'FAILED': return '切换失败，仍使用原模型'
+    default: return '未确认'
+  }
+})
 const displayedAbilities = computed(() => profile.value?.abilities || props.selectedAgent?.abilities || [])
 const installedCount = computed(() => profile.value?.skills.items.filter(item => item.installationVerified).length || 0)
 const displayAgent = agent => profile.value?.agentId === agent.agentId ? { ...agent, abilities: profile.value.abilities } : agent

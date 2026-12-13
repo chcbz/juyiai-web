@@ -392,6 +392,14 @@ describe('AgentPanel reported execution model', () => {
       expect(wrapper.get('.detail-head [aria-label="使用模型"]').text()).to.include('fixture-model/v2')
       expect(wrapper.find('section[aria-label="使用模型"]').exists()).to.equal(false)
       expect(text()).not.to.include('target-must-not-replace-reported')
+      const transition = async (configuredModel, modelTransitionStatus) => {
+        await wrapper.setProps({ profileCapabilities: { ...profile, configuredModel, modelTransitionStatus } })
+        return wrapper.get('[aria-label="目标模型"]').text()
+      }
+      expect(await transition('other', 'FAILED')).to.include('切换失败')
+      expect(await transition('other', 'APPLIED')).to.include('未确认')
+      expect(await transition(profile.executionModel, null)).to.include('未确认')
+      expect(await transition(profile.executionModel, 'APPLIED')).to.include('已生效')
       const longModel = 'fixture-model/' + 'long-'.repeat(60) + '<img src=x onerror=alert(1)>'
       await wrapper.setProps({ profileCapabilities: { ...profile, executionModel: longModel } })
       expect(text()).to.include(longModel)

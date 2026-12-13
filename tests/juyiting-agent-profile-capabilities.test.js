@@ -14,6 +14,11 @@ describe('Agent private profile closed projection', () => {
     expect(result.abilities).to.deep.equal([]); expect(result.skills.catalogRevision).to.equal(raw.skills.catalogRevision)
     expect(Object.isFrozen(result.skills.items[0])).to.equal(true)
   })
+  it('keeps model target and confirmation independent and drops unknown states', () => {
+    const data = { ...fixture(), executionModel: 'a', configuredModel: 'b', modelTransitionStatus: 'FAILED' }
+    expect(project(data, 'a')).to.include({ executionModel: 'a', configuredModel: 'b', modelTransitionStatus: 'FAILED' })
+    expect(project({ ...data, modelTransitionStatus: 'unknown' }, 'a').modelTransitionStatus).to.equal(null)
+  })
   it('rejects wrong identity, unsafe times and impossible ready', () => {
     const changes = [raw => { raw.agentId = 'b' }, raw => { raw.observedAt = 9007199254740992 }, raw => { raw.skills.catalogRevision = '01' }, raw => { raw.skills.items[0].skillVersion = 1 }, raw => { raw.skills.items[0].installationVerified = false }, raw => { raw.skills.items.push(item()) }, raw => { raw.skills.items[0].reasonCode = 'UNAVAILABLE' }]
     for (const change of changes) { const raw = fixture(); change(raw); expect(project(raw, 'a')).to.equal(null) }
