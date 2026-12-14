@@ -20,65 +20,35 @@
         <p v-if="item.lastAt">最近执行：{{ time(item.lastAt) }} · {{ outcomes[item.outcome] || '结果待确认' }}</p>
         <button v-if="item.taskId" :disabled="busy" @click="$emit('open-task', { id: item.taskId })">查看本期事项</button>
         <footer>
-          <button :disabled="busy" @click="openEditor(item)">编辑</button>
+          <button :disabled="busy" @click="launch(item)">编辑</button>
           <button v-if="item.state !== 'ENDED'" :disabled="busy" @click="change(item, item.state === 'ACTIVE' ? 'pause' : 'resume')">{{ item.state === 'ACTIVE' ? '暂停' : '恢复' }}</button>
           <button :disabled="busy" @click="change(item, 'delete')">删除</button>
         </footer>
       </article>
     </template>
   </section>
-  <dialog v-if="agentId" ref="launcher" class="schedule-editor" @close="published=null">
+  <dialog ref="launcher" class="schedule-editor" :aria-label="published?.title" @close="published=null; selected=null">
     <template v-if="published">
-      <header><h2>{{ published.title }}</h2><button type="button" @click="launcher.close()">关闭</button></header>
-      <ScheduleTool :key="published.publicationSha" :code="selected.code" :page="published" :agent-id="agentId" />
+      <header><h2>{{ agentId ? published.title : '编辑定时任务' }}</h2><button type="button" @click="launcher.close()">关闭</button></header>
+      <ScheduleTool :key="selected.id || published.publicationSha" :code="selected.code" :page="published" :agent-id="agentId"
+        :editing="agentId ? null : selected" @saved="saved" />
     </template>
-  </dialog>
-  <dialog v-else ref="dialog" class="schedule-editor" :aria-label="selected?.title" @cancel="busy && $event.preventDefault()" @close="draft = null">
-    <form v-if="draft" @submit.prevent="save">
-      <header><h2>{{ selected.title }}</h2><button type="button" :disabled="busy" @click="dialog.close()">取消</button></header>
-      <p v-if="selected.delivery">{{ selected.delivery }}</p>
-      <label>{{ selected.inputLabel }}
-        <textarea v-model.trim="draft.input" @input="draft.input = $event.target.value.replace(/[\r\n]+/g, ' ')" rows="3" maxlength="200" required />
-      </label>
-      <label>周期（北京时间 09:00）
-        <select v-model="draft.period"><option v-for="(label, key) in periods" :key="key" :value="key">{{ label }}</option></select>
-      </label>
-      <label>结束日期（含当天）<input v-model="draft.endDate" type="date" :min="firstDate" required /></label>
-      <small>下次执行：{{ firstDate }} 09:00</small>
-      <ToolResultFields v-if="selected.resultSkill" :skill="selected.resultSkill" v-model:parameters="draft.parameters" edit />
-      <small>修改、暂停和删除只影响后续派单，已创建的事项不变。</small>
-      <small v-if="editing?.state === 'PAUSED'">保存后仍为暂停状态。</small>
-      <small v-else-if="editing?.state === 'ENDED'">保存后将重新启用订阅。</small>
-      <label class="consent"><input v-model="consent" type="checkbox" required />同意每期自动创建事项，交由「{{ selected.title }}」按以上要求执行并自动验收（0 文）。</label>
-      <p v-if="formError" role="alert">{{ formError }}</p>
-      <button class="save" :disabled="busy || !consent || !draft.input">{{ busy ? '正在保存…' : '保存修改' }}</button>
-    </form>
   </dialog>
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import ToolResultFields from '../tools/ToolResultFields.vue'
+import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import ScheduleTool from '../tools/ScheduleTool.vue'
 import { agentApi } from '../../composables/useHttp.js'
 
 defineEmits(['open-task'])
-const consent = ref(false)
 const tools = ref([]), selected = ref(null)
 const props = defineProps({ agentId: { type: String, default: '' }, disabled: Boolean })
 const periods = { DAILY: '每天', WEEKLY: '每周一', MONTHLY: '每月 1 日' }
 const states = { ACTIVE: '执行中', PAUSED: '已暂停', ENDED: '已结束' }
 const outcomes = { CREATED: '事项已创建', PENDING: '事项执行或自动验收中', ACCEPTED: '事项已验收', FAILED: '事项未完成，请查看本期事项', UNAVAILABLE: '无法派单，请检查工具状态', UNBOUND: '好汉已解绑', EXPIRED: '已超过结束日期' }
-const schedules = ref(null), dialog = ref(null), draft = ref(null), editing = ref(null)
-const error = ref(''), formError = ref(''), notice = ref(''), busy = ref(false)
-const openedAt = ref(0)
-const firstDate = computed(() => {
-  const day = new Date(openedAt.value + 8 * 3600000)
-  if (day.getUTCHours() >= 9) day.setUTCDate(day.getUTCDate() + 1)
-  if (draft.value.period === 'WEEKLY') day.setUTCDate(day.getUTCDate() + (8 - day.getUTCDay()) % 7)
-  if (draft.value.period === 'MONTHLY' && day.getUTCDate() !== 1) day.setUTCMonth(day.getUTCMonth() + 1, 1)
-  return day.toISOString().slice(0, 10)
-})
+const schedules = ref(null)
+const error = ref(''), notice = ref(''), busy = ref(false)
 const time = ms => new Date(ms).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'short' })
 const ctrl = new AbortController()
 const options = { needAuth: true, autoLoading: false, signal: ctrl.signal }
@@ -86,14 +56,14 @@ const base = '/my-schedules'
 onBeforeUnmount(() => ctrl.abort())
 onMounted(load)
 
-async function run (action, target = error) {
+async function run (action) {
   if (busy.value) return
   busy.value = true
-  target.value = notice.value = ''
+  error.value = notice.value = ''
   try { await action() } catch (e) {
     if (ctrl.signal.aborted) return
-    target.value = ({
-      TOOL_UNAVAILABLE: '工具不可用或已改版，请重新选择。', INVALID_ACCOUNT: '请核对接收账号与类型。', NO_REMAINING_RUN: '结束日期前没有可执行的时间，请延后结束日期。',
+    error.value = ({
+      TOOL_UNAVAILABLE: '工具不可用或已改版，请重新选择。', NO_REMAINING_RUN: '结束日期前没有可执行的时间，请延后结束日期。',
       AGENT_REQUIRED: '请确认好汉仍由你绑定。', SUBSCRIPTION_CONFLICT: '任务已变更，请关闭表单并刷新定时任务。'
     })[e.code] || '操作未确认，请刷新定时任务核对或稍后重试。'
   } finally { busy.value = false }
@@ -111,9 +81,13 @@ function load () { return run(refresh) }
 const launcher = ref(null), published = ref(null)
 function launch (tool) {
   return run(async () => {
+    if (!/^t_[A-Za-z0-9_-]{22}$/.test(tool.code) || !/^[a-f0-9]{64}$/.test(tool.publicationSha)) {
+      throw Object.assign(new Error(), { code: 'TOOL_UNAVAILABLE' })
+    }
     const doc = await agentApi.get(`/public-tools/${encodeURIComponent(tool.code)}`, {}, { ...options, needAuth: false })
     if (ctrl.signal.aborted) return
-    if (doc.operation !== 'task' || !doc.schedulePersona || !doc.files || doc.publicationSha !== tool.publicationSha) {
+    if (doc.operation !== 'task' || !doc.schedulePersona || !doc.files || doc.publicationSha !== tool.publicationSha ||
+        (!props.agentId && (doc.resultSkill ?? null) !== (tool.resultSkill ?? null))) {
       throw Object.assign(new Error(), { code: 'TOOL_UNAVAILABLE' })
     }
     selected.value = tool
@@ -122,31 +96,10 @@ function launch (tool) {
     launcher.value?.showModal()
   })
 }
-async function openEditor (item) {
-  selected.value = item
-  error.value = ''
-  consent.value = false
-  editing.value = item
-  openedAt.value = Date.now()
-  formError.value = notice.value = ''
-  const { input, period, endDate } = item
-  draft.value = { input, period, endDate }
-  if (item.parametersJson) draft.value.parameters = JSON.parse(item.parametersJson)
-  await nextTick()
-  dialog.value?.showModal()
-}
-function save () {
-  if (!consent.value) return
-  return run(async () => {
-    const item = editing.value
-    const fields = { ...draft.value }
-    const result = await agentApi.post(`${base}/subscriptions/${item.id}/edit`, { revision: item.revision, fields, autoConsent: true }, options)
-    if (ctrl.signal.aborted) return
-    if (result.id !== item.id) throw new Error('订阅回执不匹配')
-    dialog.value.close()
-    notice.value = '修改已保存。'
-    try { await refresh() } catch { error.value = '修改已保存，列表刷新失败，请重新刷新。' }
-  }, formError)
+async function saved () {
+  launcher.value?.close()
+  await load()
+  notice.value = '修改已保存。'
 }
 function change (item, action) {
   if (action === 'delete' && !window.confirm('删除这项定时任务？已创建的事项不受影响。')) return
@@ -164,9 +117,7 @@ function change (item, action) {
 article,.schedule-editor{padding:18px;border:1px solid #e1e0d9;border-radius:14px;background:#fffefa;overflow-wrap:anywhere}
 header,footer{display:flex;align-items:center;justify-content:space-between;gap:8px}footer{justify-content:flex-start;margin-top:14px}
 h2,h3,p{margin:0}h2{font:500 22px/1.5 "Noto Serif CJK SC",serif}h3{margin:5px 0}small,p{color:#5b6861}strong,.warning,[role=alert]{color:#923f30}
-button,input,textarea,select{box-sizing:border-box;border:1px solid #d9dbd2;border-radius:9px;background:#fff;color:inherit;font:inherit;padding:8px 12px;min-width:0}
-button{cursor:pointer;color:#923f30}button:disabled{opacity:.55;cursor:default}.save{background:#923f30;color:white;border:0;min-height:44px}
+button{box-sizing:border-box;border:1px solid #d9dbd2;border-radius:9px;background:#fff;color:inherit;font:inherit;padding:8px 12px;min-width:0}
+button{cursor:pointer;color:#923f30}button:disabled{opacity:.55;cursor:default}
 .schedule-editor{width:min(440px,calc(100vw - 28px));max-height:88dvh;margin:auto;overflow:auto}.schedule-editor::backdrop{background:#17232166}
-form,label{display:grid;gap:6px;min-width:0;grid-template-columns:minmax(0,1fr)}form{gap:14px}input,textarea,select{width:100%;font-size:16px}
-.consent{grid-template-columns:auto 1fr;align-items:start;font-size:13px}.consent input{margin-top:4px;width:16px;height:16px}
 </style>

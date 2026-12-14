@@ -14,12 +14,40 @@ export function installToolSdk(ticket) {
     if(!gesture || !phase(gesture))throw Error('请直接点击工具中的操作按钮')
     gesture=null
   }
+  // Legacy bundles use named controls. New tools can own arbitrary layouts via schedules.watch.
+  const scheduleListeners = new Set()
+  let scheduleFields = null
+  function restoreSchedule(fields) {
+    scheduleFields = fields
+    if (scheduleListeners.size) {
+      for (const fn of [...scheduleListeners]) { try { fn(fields) } catch {} }
+      return
+    }
+    const values = { input:fields.input, period:fields.period, endDate:fields.endDate, ...fields.parameters }
+    const aliases = { input:'topic', endDate:'end' }
+    const controls = Object.keys(values).map(key => document.getElementById(key) ||
+      document.getElementsByName(key)[0] || (aliases[key] && document.getElementById(aliases[key])))
+    const buttons = document.querySelectorAll('button')
+    if (buttons.length !== 1 || controls.some(el => !el || !('value' in el))) {
+      document.body.textContent = '此版本的工具未提供可回填的表单，请联系工具作者。'
+      return
+    }
+    const entries = Object.values(values)
+    // Select changes can rebuild dependent fields. Apply them before restoring text.
+    for (const select of [true,false]) controls.forEach((el,i) => {
+      if ((el.tagName === 'SELECT') !== select) return
+      el.value = entries[i]
+      if (select) el.dispatchEvent(new Event('change', {bubbles:true}))
+    })
+    buttons[0].textContent = '保存修改'
+  }
   const materialListeners=new Set();let materials=[]
   let seq = 0, snapshot = null
   port.onmessage = event => {
     const data=eventData(event)
     if(data?.event==='materials'){materials=data.value;for(const fn of [...materialListeners]){try{fn(materials)}catch{}}return}
     if (data?.event === 'state') {
+      if (data.value?.schedule) { restoreSchedule(data.value.schedule); return }
       snapshot = data.value
       for(const listener of [...listeners]){try{listener(snapshot)}catch{/* One callback cannot block the others. */}}
       return
@@ -35,7 +63,9 @@ export function installToolSdk(ticket) {
   })
   const watch = (listener) => {if(typeof listener!=='function')throw TypeError('callback required');listeners.add(listener);if(snapshot)listener(snapshot);return ()=>listeners.delete(listener)}
   Object.defineProperty(window,'juyi',{value:Object.freeze({
-    schedules:Object.freeze({create:({input,period,endDate,parameters})=>{consume();return request('schedules.create',{input,period,endDate,parameters})}}),
+    schedules:Object.freeze({
+      watch:fn=>{if(typeof fn!=='function')throw TypeError('callback required');scheduleListeners.add(fn);if(scheduleFields)fn(scheduleFields);return ()=>scheduleListeners.delete(fn)},
+      create:({input,period,endDate,parameters})=>{consume();return request('schedules.create',{input,period,endDate,parameters})}}),
     tasks:Object.freeze({retryOriginal:()=>{consume();return request('tasks.retryOriginal',{})},newRound:()=>{consume();return request('tasks.newRound',{})},submit:({text})=>{consume();return request('tasks.submit',{text})},watch}),
     materials:Object.freeze({watch:fn=>{if(typeof fn!=='function')throw TypeError('callback required');materialListeners.add(fn);fn(materials);return ()=>materialListeners.delete(fn)},readThumbnail:id=>request('materials.readThumbnail',{id}),pick:({text=''}={})=>{consume();return request('materials.pick',{text})}}),
     outputs:Object.freeze({readPreview:(outputId)=>request('outputs.readPreview',{outputId}),download:(outputId)=>{consume();return request('outputs.download',{outputId})}})
