@@ -15,7 +15,7 @@
       <article v-for="item in schedules" :key="item.id">
         <header><small>{{ item.title }}</small><strong>{{ states[item.state] }}</strong></header>
         <h3>{{ item.input }}</h3>
-        <p>{{ periods[item.period] }} 09:00 · 至 {{ item.endDate }}（含）</p>
+        <p>{{ describeSchedule(item) }}</p>
         <p v-if="item.nextAt">下次执行：{{ time(item.nextAt) }}（北京时间）</p>
         <p v-if="item.lastAt">最近执行：{{ time(item.lastAt) }} · {{ outcomes[item.outcome] || '结果待确认' }}</p>
         <button v-if="item.taskId" :disabled="busy" @click="$emit('open-task', { id: item.taskId })">查看本期事项</button>
@@ -38,15 +38,16 @@
 
 <script setup>
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { describeSchedule } from '../tools/scheduleRule.js'
 import ScheduleTool from '../tools/ScheduleTool.vue'
 import { agentApi } from '../../composables/useHttp.js'
 
 defineEmits(['open-task'])
 const tools = ref([]), selected = ref(null)
 const props = defineProps({ agentId: { type: String, default: '' }, disabled: Boolean })
-const periods = { DAILY: '每天', WEEKLY: '每周一', MONTHLY: '每月 1 日' }
+
 const states = { ACTIVE: '执行中', PAUSED: '已暂停', ENDED: '已结束' }
-const outcomes = { CREATED: '事项已创建', PENDING: '事项执行或自动验收中', ACCEPTED: '事项已验收', FAILED: '事项未完成，请查看本期事项', UNAVAILABLE: '无法派单，请检查工具状态', UNBOUND: '好汉已解绑', EXPIRED: '已超过结束日期' }
+const outcomes = { SKIPPED: '错过多期，已跳过', CREATED: '事项已创建', PENDING: '事项执行或自动验收中', ACCEPTED: '事项已验收', FAILED: '事项未完成，请查看本期事项', UNAVAILABLE: '无法派单，请检查工具状态', UNBOUND: '好汉已解绑', EXPIRED: '已超过结束日期' }
 const schedules = ref(null)
 const error = ref(''), notice = ref(''), busy = ref(false)
 const time = ms => new Date(ms).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'short' })

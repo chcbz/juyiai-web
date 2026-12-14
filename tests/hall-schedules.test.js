@@ -4,14 +4,16 @@ import { compile } from './helpers/compile-vue-component.js'
 
 import { taskTemplates, templateRows, readForm, draftRows } from '../src/components/tools/draftFields.js'
 import * as params from '../src/components/tools/resultParameters.js'
+import * as rules from '../src/components/tools/scheduleRule.js'
+const config=compile('src/components/tools/ScheduleConfig.vue','config',{'./scheduleRule.js':rules})
 const resultFields=compile('src/components/tools/ToolResultFields.vue','resultFields',{})
 const frame={name:'CodeToolFrame',props:['files','schedule','state'],render:()=>null}
-function host(agentApi){return compile('src/components/tools/ScheduleTool.vue','host',{'./ToolResultFields.vue':resultFields,'./resultParameters.js':params,'./CodeToolFrame.vue':frame,'../../composables/useHttp.js':{agentApi}})}
+function host(agentApi){return compile('src/components/tools/ScheduleTool.vue','host',{'./ScheduleConfig.vue':config,'./scheduleRule.js':rules,'./ToolResultFields.vue':resultFields,'./resultParameters.js':params,'./CodeToolFrame.vue':frame,'../../composables/useHttp.js':{agentApi:{post:(path,...args)=>path==='/my-schedules/preview'?Promise.resolve({times:['2099-01-01T09:00+08:00']}):agentApi.post(path,...args)}}})}
 const global = { stubs: { 'var-icon': true } }
 const tool = { code: 't_' + 'x'.repeat(22), title: '国际消息订阅', inputLabel: '人物或事件', publicationSha: 'a'.repeat(64) }
 const fields = { input: '气候大会', period: 'DAILY', endDate: '2099-12-31', parameters: { channel: 'WECHAT', account: 'news_friend' } }
 function fixture (agentId, agentApi) {
-  const component = compile('src/components/juyiting/HallSchedules.vue', 'schedules', { '../tools/ScheduleTool.vue':host(agentApi), '../../composables/useHttp.js': { agentApi } })
+  const component = compile('src/components/juyiting/HallSchedules.vue', 'schedules', { '../tools/scheduleRule.js':rules,'../tools/ScheduleTool.vue':host(agentApi), '../../composables/useHttp.js': { agentApi } })
   const wrapper = mount(component, { props: { agentId }, global })
   const dialog = wrapper.get('dialog').element
   dialog.showModal = () => { dialog.open = true }
@@ -20,6 +22,24 @@ function fixture (agentId, agentApi) {
 }
 
 describe('个人定时任务', () => {
+  it('previews the host rule, ignores iframe timing injection and saves the same rule',async()=>{
+    const calls=[]
+    const api={post:async(path,body)=>{calls.push({path,body});return path.endsWith('/preview') ? {times:['2099-01-01T09:00+08:00']} : {id:body.id}}}
+    const component=compile('src/components/tools/ScheduleTool.vue','newSchedule',{'./ScheduleConfig.vue':config,'./scheduleRule.js':rules,'./ToolResultFields.vue':resultFields,'./resultParameters.js':params,'./CodeToolFrame.vue':frame,'../../composables/useHttp.js':{agentApi:api}})
+    const w=mount(component,{props:{page:{...tool,files:{}},agentId:'a',code:tool.code}})
+    const dialog=w.get('dialog');dialog.element.showModal=()=>{};dialog.element.close=()=>{}
+    const result=w.getComponent(frame).props('schedule')({input:'普通任务',rule:{mode:'CRON'}})
+    await flushPromises();await w.get('fieldset select').setValue('INTERVAL')
+    expect(w.findAll('button')[1].element.disabled).to.equal(true)
+    await new Promise(resolve=>setTimeout(resolve,350))
+    const preview=calls.at(-1)
+    expect(preview.path).to.equal('/my-schedules/preview')
+    expect(Object.keys(preview.body)).to.deep.equal(['rule'])
+    expect(preview.body.rule).to.include({mode:'INTERVAL',unit:'MINUTES',every:90})
+    await w.findAll('button')[1].trigger('click');await result
+    expect(calls.at(-1).body.fields).to.deep.equal({input:'普通任务',rule:preview.body.rule})
+    w.unmount()
+  })
   it('places the authenticated entry between library and reminders', async () => {
     const wrapper = mount(compile('src/components/juyiting/HallMinePage.vue', 'mine', {}), { global })
     const buttons = wrapper.findAll('button')
@@ -77,15 +97,15 @@ describe('个人定时任务', () => {
     const field=id=>d.getElementById(id)
     expect(Array.from(field('channel').options, o=>o.value)).to.deep.equal(['EMAIL','WECHAT'])
     expect(()=>params.resultParameters('message-send',{channel:'SMS',account:'13800000000'})).to.throw()
-    field('topic').value=fields.input;field('end').value=fields.endDate
+    field('topic').value=fields.input;expect(field('end')).to.equal(null)
     field('account').value='someone@example.org';field('channel').value='WECHAT';field('channel').onchange()
     expect(field('account').value).to.equal('');expect(field('wechat').hidden).to.equal(false)
     expect(field('wechat').textContent).to.include('zi_xxx_yue')
     field('account').value=fields.parameters.account
     await d.querySelector('button').onclick()
-    expect(sent).to.deep.equal([fields])
+    expect(sent).to.deep.equal([{input:fields.input,parameters:fields.parameters}])
     new Function('document','juyi',doc.files['main.js'])(d,{schedules:{watch:cb=>cb({...fields,input:'新主题',period:'WEEKLY'})}})
-    expect(field('topic').value).to.equal('新主题');expect(field('period').value).to.equal('WEEKLY')
+    expect(field('topic').value).to.equal('新主题');expect(field('period')).to.equal(null)
     expect(field('account').value).to.equal(fields.parameters.account);expect(d.querySelector('button').textContent).to.equal('保存修改')
   })
   it('launches published files, requires host consent, ignores spoofed fields and keeps retry identity',async()=>{
