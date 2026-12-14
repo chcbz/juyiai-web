@@ -392,7 +392,7 @@ function installSchedulePreview(root, tool=null) {
   if ($$('[data-schedule-preview]',root).some(el=>el.dataset.schedulePreview===(tool?.title||'mine'))) return
   const trigger=document.createElement('button')
   trigger.dataset.schedulePreview=tool?.title||'mine'
-  trigger.innerHTML=create?esc(tool.title):'<span>◷</span><span><strong>定时任务</strong><small>管理周期、事项和定时提醒</small></span>'
+  trigger.innerHTML=create?esc(tool.title):'<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 2v6m10-6v6M3 11h18M7 16h3m4 0h3"/></svg><span><strong>定时任务</strong><small>管理工具创建的定时任务和关联事项</small></span>'
   if(create) $('.panel-toolbar',root)?.after(trigger)
   else $$('button',root).find(b=>b.textContent.includes('典籍阁'))?.after(trigger)
   trigger.onclick=()=>create?edit():list()

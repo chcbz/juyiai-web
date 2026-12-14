@@ -26,8 +26,25 @@ describe('个人定时任务', () => {
     const i = buttons.findIndex(button => button.text().includes('定时任务'))
     expect(buttons[i - 1].text()).to.include('典籍阁')
     expect(buttons[i + 1].text()).to.include('待办提醒')
+    expect(buttons[i].get('var-icon-stub').attributes('name')).to.equal('calendar-month-outline')
     await buttons[i].trigger('click')
     expect(wrapper.emitted('open')).to.deep.equal([['schedules']])
+    wrapper.unmount()
+  })
+
+  it('excludes ordinary reminders from both the tool list and its empty state', async () => {
+    const reminders = [{ id: 'birthday', title: '生日提醒', status: 1, period: 1 }]
+    const items = [{ ...tool, ...fields, id: 'a', state: 'ACTIVE' }]
+    const wrapper = fixture('', { get: async () => ({ items: [...items], reminders }) })
+    await flushPromises()
+    expect(wrapper.findAll('article')).to.have.length(1)
+    expect(wrapper.text()).to.include(fields.input)
+    expect(wrapper.text()).not.to.match(/生日提醒|取消提醒/)
+    items.pop()
+    await wrapper.get('header button').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('article')).to.be.empty
+    expect(wrapper.text()).to.include('还没有定时任务')
     wrapper.unmount()
   })
 

@@ -796,3 +796,4 @@ button[data-v-baseline-chat]:disabled {
   cursor: not-allowed;
   opacity: 0.55;
 }
+.hall-mine-page.hall-mine-page{flex:1;min-height:0;overflow-y:auto;padding-bottom:calc(96px + env(safe-area-inset-bottom))}

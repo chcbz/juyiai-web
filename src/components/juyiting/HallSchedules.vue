@@ -1,6 +1,6 @@
 <template>
   <div v-if="agentId" v-show="tools.length || error" class="schedule-tools">
-    <button v-for="tool in tools" :key="tool.code" type="button" :disabled="disabled || busy" @click="launch(tool)"><var-icon name="clock-outline" /> {{ tool.title }}</button>
+    <button v-for="tool in tools" :key="tool.code" type="button" :disabled="disabled || busy" @click="launch(tool)"><var-icon name="calendar-month-outline" /> {{ tool.title }}</button>
     <small v-if="error" role="alert">{{ error }}</small>
     <button v-if="error" type="button" :disabled="busy" @click="load">重新加载定时工具</button>
     <small v-if="notice" role="status">{{ notice }}</small>
@@ -10,9 +10,9 @@
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-else-if="busy" role="status">正在处理…</p>
     <p v-else-if="notice" role="status">{{ notice }}</p>
-    <template v-if="page">
-      <p v-if="!page.items.length && !page.reminders.length">还没有定时任务。可以在好汉密议中通过定时工具创建。</p>
-      <article v-for="item in page.items" :key="item.id">
+    <template v-if="schedules">
+      <p v-if="!schedules.length">还没有定时任务。可以在好汉密议中通过定时工具创建。</p>
+      <article v-for="item in schedules" :key="item.id">
         <header><small>{{ item.title }}</small><strong>{{ states[item.state] }}</strong></header>
         <h3>{{ item.input }}</h3>
         <p>{{ periods[item.period] }} 09:00 · 至 {{ item.endDate }}（含）</p>
@@ -24,12 +24,6 @@
           <button v-if="item.state !== 'ENDED'" :disabled="busy" @click="change(item, item.state === 'ACTIVE' ? 'pause' : 'resume')">{{ item.state === 'ACTIVE' ? '暂停' : '恢复' }}</button>
           <button :disabled="busy" @click="change(item, 'delete')">删除</button>
         </footer>
-      </article>
-      <article v-for="item in page.reminders" :key="'reminder:' + item.id">
-        <header><small>定时提醒 · {{ reminderPeriods[item.period] }}</small><strong>{{ item.status === 1 ? '已启用' : '已取消' }}</strong></header>
-        <h3>{{ item.title }}</h3>
-        <p v-if="item.endTime">结束：{{ time(item.endTime) }}</p>
-        <button v-if="item.status === 1" :disabled="busy" @click="change(item, 'cancel')">取消提醒</button>
       </article>
     </template>
   </section>
@@ -73,10 +67,9 @@ const consent = ref(false)
 const tools = ref([]), selected = ref(null)
 const props = defineProps({ agentId: { type: String, default: '' }, disabled: Boolean })
 const periods = { DAILY: '每天', WEEKLY: '每周一', MONTHLY: '每月 1 日' }
-const reminderPeriods = { 1: '每年', 2: '每月', 3: '每周', 5: '每天', 6: '指定日期', 11: '每小时', 12: '每分钟', 13: '每秒' }
 const states = { ACTIVE: '执行中', PAUSED: '已暂停', ENDED: '已结束' }
 const outcomes = { CREATED: '事项已创建', PENDING: '事项执行或自动验收中', ACCEPTED: '事项已验收', FAILED: '事项未完成，请查看本期事项', UNAVAILABLE: '无法派单，请检查工具状态', UNBOUND: '好汉已解绑', EXPIRED: '已超过结束日期' }
-const page = ref(null), dialog = ref(null), draft = ref(null), editing = ref(null)
+const schedules = ref(null), dialog = ref(null), draft = ref(null), editing = ref(null)
 const error = ref(''), formError = ref(''), notice = ref(''), busy = ref(false)
 const openedAt = ref(0)
 const firstDate = computed(() => {
@@ -112,7 +105,7 @@ async function refresh () {
     : await agentApi.get(base, {}, options)
   if (ctrl.signal.aborted) return
   if (catalog) tools.value = data.items
-  else page.value = data
+  else schedules.value = data.items
 }
 function load () { return run(refresh) }
 const launcher = ref(null), published = ref(null)
@@ -156,10 +149,9 @@ function save () {
   }, formError)
 }
 function change (item, action) {
-  if (['delete', 'cancel'].includes(action) && !window.confirm(action === 'delete' ? '删除这项定时任务？已创建的事项不受影响。' : '取消这项定时提醒？')) return
+  if (action === 'delete' && !window.confirm('删除这项定时任务？已创建的事项不受影响。')) return
   return run(async () => {
-    if (action === 'cancel') await agentApi.post(`${base}/reminders/cancel`, { id: item.id }, options)
-    else await agentApi.post(`${base}/subscriptions/${item.id}/${action}`, { revision: item.revision }, options)
+    await agentApi.post(`${base}/subscriptions/${item.id}/${action}`, { revision: item.revision }, options)
     await refresh()
   })
 }
