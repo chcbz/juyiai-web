@@ -55,7 +55,8 @@ const owned=computed(()=>Boolean(scope.value && receipt.value?.taskId && receipt
 const results=ref(null),resultState=ref(null)
 const sameVersion=computed(()=>owned.value && receipt.value.publicationSha===props.page.publicationSha)
 const activity=ref(null)
-const notice=computed(()=>busy.value?{label:'正在提交事项',terminal:false}:sameVersion.value && activity.value?.taskId===taskId.value?activity.value:null)
+const capacityMessage='当前办理人数较多，未创建事项，请稍后再试。'
+const notice=computed(()=>busy.value?{label:'正在提交事项',terminal:false}:message.value===capacityMessage?{label:capacityMessage,terminal:true}:sameVersion.value && activity.value?.taskId===taskId.value?activity.value:null)
 const toolState=computed(()=>{
   const state=sameVersion.value && resultState.value?.taskId===taskId.value ? resultState.value : {status:'idle',outputs:[]}
   return {...state,...orderDownloadState(state.outputs||[],receipt.value,props.page.acceptanceMode)}
@@ -132,7 +133,11 @@ async function submitFromTool(input){
     if(r?.code!==props.code || !r.taskId || r.publicationSha!==i.sha)throw Error('invalid receipt')
     previousInputs={owner:roundScope(),task:r.taskId,text:i.text,materials:materials.value.map(m=>({...m}))}
     await router.replace({path:route.path,query:{...Object.fromEntries(Object.entries(route.query).filter(([k])=>!['wechatImport','wechatFiles','wechatState'].includes(k))),taskId:r.taskId}});sessionStorage.removeItem(storage);return {taskId:r.taskId}
-  }catch(e){if(ticket===generation){message.value='提交未确认，请核对上次提交。';if(['INVALID_TASK_INPUT','TASK_INPUT_UNAVAILABLE'].includes(e?.code)){sessionStorage.removeItem(storage);intent.value=null;message.value='所选资料版本不可用；未创建事项，请重新选择。'}if(e?.status===409 && ['TOOL_PUBLICATION_CHANGED','TOOL_DRAFT_CHANGED'].includes(e?.code)){sessionStorage.removeItem(storage);intent.value=null;message.value=props.draft?'草稿已变更，请刷新后核对办理内容和价格。':'发布版本已变更，请刷新并核对新价格。'}}throw Error(message.value||'提交未确认')}
+  }catch(e){if(ticket===generation){message.value='提交未确认，请核对上次提交。'
+    if(e?.status===429 && e?.code==='TOOL_QUEUE_BUSY'){
+      sessionStorage.removeItem(storage);intent.value=null;message.value=capacityMessage
+    }
+    if(['INVALID_TASK_INPUT','TASK_INPUT_UNAVAILABLE'].includes(e?.code)){sessionStorage.removeItem(storage);intent.value=null;message.value='所选资料版本不可用；未创建事项，请重新选择。'}if(e?.status===409 && ['TOOL_PUBLICATION_CHANGED','TOOL_DRAFT_CHANGED'].includes(e?.code)){sessionStorage.removeItem(storage);intent.value=null;message.value=props.draft?'草稿已变更，请刷新后核对办理内容和价格。':'发布版本已变更，请刷新并核对新价格。'}}throw Error(message.value||'提交未确认')}
   finally{if(ticket===generation)busy.value=false}
 }
 </script>

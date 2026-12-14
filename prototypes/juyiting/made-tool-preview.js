@@ -23,6 +23,11 @@ if (location.hash === '#task-tool') addEventListener('load', () => {
     input.value='一只停在树枝上的蓝色小鸟';input.readOnly=true;bar.hidden=false;
     message.textContent='已收到描述，正在生成图片。';startClock(2000);return;
   }
+  if(new URLSearchParams(location.search).get("preview")==="busy"){
+    input.value="一只停在树枝上的蓝色小鸟";button.disabled=false;bar.hidden=false;timer.hidden=true;
+    message.textContent="当前办理人数较多，未创建事项，请稍后再试。";
+    setTimeout(()=>{if(!input.readOnly)bar.hidden=true},6000);
+  }
   input.oninput = () => { button.disabled = !input.value.trim() };
   button.onclick = () => {
     if(button.dataset.done){delete button.dataset.done;button.textContent='生成图片 · 1 文';input.readOnly=false;document.querySelector('.round-art')?.remove();bar.hidden=true;input.focus();return}
