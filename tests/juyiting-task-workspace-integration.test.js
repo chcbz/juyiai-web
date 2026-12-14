@@ -1,3 +1,7 @@
+import { makerInstruction } from '../src/components/tools/armoryIdeas.js'
+import { isTerminalMatter } from '../src/composables/juyiting/useHallOrdinaryCancellation.js'
+import { projectHallTask } from '../src/composables/juyiting/hallTaskPresentation.js'
+import { pointAndStartFeedback } from '../src/composables/juyiting/useHallPointAndStart.js'
 import { useHallPageReturn } from '../src/composables/juyiting/useHallPageReturn.js'
 import { useHallTerminalTextHistory } from '../src/composables/juyiting/useHallTerminalTextHistory.js'
 import { useHallAgentAbilitiesEditor } from '../src/composables/juyiting/useHallAgentAbilitiesEditor.js'
@@ -99,7 +103,7 @@ const createHallIntegrationMocks = ({ mode, LibraryPanel, TaskWorkspacePanel, wo
   }
   const taskWorkspace = workspaceState || null
   return {
-    ...HallPanelHelpers, useHallPageReturn, useHallHomeMode, freezePrivateMaterialRefs, confirmHallLeave, hasMeaningfulHallLeaveWork,
+    ...HallPanelHelpers, isTerminalMatter, projectHallTask, pointAndStartFeedback, useHallPageReturn, useHallHomeMode, freezePrivateMaterialRefs, confirmHallLeave, hasMeaningfulHallLeaveWork,
     resolveLiveMapPreviewActivation, isEconomyPreviewBuildEnabled,
     resolveAccountDisplayName: (user, fallback = '用户') => user?.nickname || user?.username || fallback,
     createHydratedIdentityScope, hasHydratedIdentity,
@@ -120,7 +124,7 @@ const createHallIntegrationMocks = ({ mode, LibraryPanel, TaskWorkspacePanel, wo
     useHallPointAndStart: () => ({ state: Vue.ref({ intent: null, status: 'IDLE' }), busy: Vue.ref(false), start: async () => false, checkOriginal: async () => false, resumeOriginal: async () => false, observeOriginal: asyncNoop, stopObservation: noop, dispose: noop }),
 
     useGlobalStore: () => ({ setTitle: noop, setShowBack: noop, setShowAppBar: noop, setShowMore: noop }), useApiStore: () => ({ authorizationGeneration: 1, token: async () => false }),
-    useRouter: () => ({ push: asyncNoop }), onBeforeRouteLeave: noop,
+    useRouter: () => ({ currentRoute: Vue.ref({ query: {} }), push: asyncNoop }), onBeforeRouteLeave: noop,
     agentApi: {}, chatApi: {}, log: { warn: noop }, juyitingGame: {}, roleDialogues: { default: [''] }, statusFilters: [], taskStatusFilters: [],
     useHallHomeMode: () => { const homeMode = Vue.ref('map'); return { homeMode, isOverviewHome: Vue.computed(() => homeMode.value === 'overview'), setHomeMode: mode => { homeMode.value = mode } } },
     useHallData: () => hallData,
@@ -406,6 +410,17 @@ describe('C07 JuyiHall task workspace integration', () => {
   const flushPrefill = async () => {
     for (let n = 0; n < 12; n++) { await Promise.resolve(); await Vue.nextTick() }
   }
+
+  it('prefills the armory idea in private chat without attaching materials or sending', async () => {
+    const h = prefillHarness()
+    const instruction = makerInstruction('t_' + 'a'.repeat(22), { revision: 1, document: { operation: 'idea', title: '分账' } })
+    try {
+      expect(await h.wrapper.vm.openMaterialDeliberation({ mode: 'PRIVATE', taskId: null, targetAgentId: h.intent.targetAgentId, instruction })).to.equal(true)
+      expect(h.conversation.draft.value).to.equal(instruction)
+      expect(h.materials.value).to.deep.equal([])
+      expect(h.counters.sends).to.equal(0)
+    } finally { h.wrapper.unmount() }
+  })
 
   it('waits for the actual Hall restore before local prefill and never sends automatically', async () => {
     const restore = deferred(), h = prefillHarness({ restore })
