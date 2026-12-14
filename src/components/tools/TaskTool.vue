@@ -1,6 +1,6 @@
 <template>
   <section class="task-tool-layout" aria-label="办理工具事项">
-    <CodeToolFrame :key="JSON.stringify([code,page.publicationSha,scope,api.authorizationGeneration])" :files="page.files" :title="page.title" :state="toolState" :download="requestDownload" :read-preview="readPreview" :submit="submitFromTool" :new-round="newRound" :pick="pickMaterials" :selection="selection" :read-thumbnail="readThumbnail" />
+    <CodeToolFrame :key="JSON.stringify([code,page.publicationSha,scope,api.authorizationGeneration])" :files="page.files" :title="page.title" :state="toolState" :download="requestDownload" :read-preview="readPreview" :submit="submitFromTool" :retry-original="retryOriginal" :new-round="newRound" :pick="pickMaterials" :selection="selection" :read-thumbnail="readThumbnail" />
     <HallMaterialPicker v-if="scope && !taskId" ref="picker" dialog-only v-model="materials" :identity-scope="scope" :identity-epoch="api.authorizationGeneration" :wechat-context="materialContext" />
     <p v-if="pageReturn.error.value" role="alert">{{ pageReturn.error.value }}</p>
     <ToolActivityFloat v-if="notice" :key="JSON.stringify([scope,code,page.publicationSha,taskId,api.authorizationGeneration])" :notice="notice" />
@@ -30,6 +30,7 @@ const props=defineProps({code:{type:String,required:true},page:{type:Object,requ
 const api=useApiStore(), global=useGlobalStore(), route=useRoute(),router=useRouter()
 const scope=computed(()=>createHydratedIdentityScope(global.user,api.oauthClientId)), taskId=computed(()=>typeof route.query.taskId==='string'?route.query.taskId:'')
 const text=ref(''),receipt=ref(null),intent=ref(null),busy=ref(false),message=ref('');let generation=0
+const restored=ref(false)
 const materials=ref([])
 const handles=computed(()=>selectionHandles(scope.value && !taskId.value ? materials.value : []))
 const selection=computed(()=>Array.from(handles.value.keys(),id=>({id})))
@@ -59,6 +60,7 @@ const capacityMessage='当前办理人数较多，未创建事项，请稍后再
 const notice=computed(()=>busy.value?{label:'正在提交事项',terminal:false}:message.value===capacityMessage?{label:capacityMessage,terminal:true}:sameVersion.value && activity.value?.taskId===taskId.value?activity.value:null)
 const toolState=computed(()=>{
   const state=sameVersion.value && resultState.value?.taskId===taskId.value ? resultState.value : {status:'idle',outputs:[]}
+  if(restored.value && intent.value && !taskId.value)return {...state,retryMode:intent.value.sha===props.page.publicationSha?'SAME_REQUEST':'NONE'}
   return {...state,...orderDownloadState(state.outputs||[],receipt.value,props.page.acceptanceMode)}
 })
 // An acceptance notice is a hint, never download authorization.
@@ -107,18 +109,26 @@ async function newRound(){
 }
 watch([scope,taskId,()=>props.code,()=>props.page.publicationSha,()=>api.authorizationGeneration],async()=>{
   if(previousInputs && (previousInputs.owner!==roundScope() || (taskId.value && previousInputs.task!==taskId.value)))previousInputs=null
-  const ticket=++generation;activity.value=null;resultState.value=null;materials.value=[];receipt.value=null;intent.value=null;busy.value=false;text.value='';message.value=''
+  const ticket=++generation;restored.value=false;activity.value=null;resultState.value=null;materials.value=[];receipt.value=null;intent.value=null;busy.value=false;text.value='';message.value=''
   if(!scope.value)return
   try {
     if(taskId.value){const r=await agentApi.get(`/tool-orders/${props.code}/${encodeURIComponent(taskId.value)}`);if(ticket===generation){receipt.value=r;message.value=`事项 ${r.taskId} · 本次约定 ${r.priceWen} 文`};return}
-    const saved=JSON.parse(sessionStorage.getItem(pendingKey())||'null');if(saved){intent.value=saved;text.value=saved.text;materials.value=saved.attachments||[];message.value='已有一次提交，可用原请求核对；不会另建事项。';return}
+    const saved=JSON.parse(sessionStorage.getItem(pendingKey())||'null');if(saved){intent.value=saved;text.value=saved.text;materials.value=saved.attachments||[];message.value='提交结果未确认，重试可能完成下单。';restored.value=true;return}
     const loginDraft=JSON.parse(sessionStorage.getItem(loginKey())||'null');sessionStorage.removeItem(loginKey());if(loginDraft?.sha===props.page.publicationSha && loginDraft.expires>Date.now())text.value=loginDraft.text
   }catch{if(ticket===generation)message.value='无法读取当前账号的办理记录。'}
 },{immediate:true,flush:'sync'})
 onBeforeUnmount(()=>{generation++})
+function submissionError(message,code,outcome,retryMode){
+  return Object.assign(Error(message),{code,outcome,retryMode})
+}
+function retryOriginal(){
+  if(!intent.value)throw Error('没有待重试的请求')
+  return submitFromTool(intent.value.text)
+}
 async function submitFromTool(input){
   if(pageReturn.held.value || busy.value || taskId.value || !input?.trim())throw Error('当前不可提交')
-  if(intent.value && (intent.value.sha!==props.page.publicationSha || intent.value.text!==input))throw Error('已有未确认的原请求，不能另行提交')
+  if(intent.value?.sha && intent.value.sha!==props.page.publicationSha)throw submissionError('原请求版本已变更，请先核对事项记录。','TOOL_VERSION_CHANGED','UNKNOWN','NONE')
+  if(intent.value && intent.value.text!==input)throw submissionError('请重试原请求。','SUBMISSION_PENDING','UNKNOWN','SAME_REQUEST')
   text.value=input
   if(!scope.value){login();throw Error('请登录后重新点击办理')}
   const ticket=generation,storage=pendingKey();busy.value=true;message.value='正在提交…'
@@ -133,11 +143,21 @@ async function submitFromTool(input){
     if(r?.code!==props.code || !r.taskId || r.publicationSha!==i.sha)throw Error('invalid receipt')
     previousInputs={owner:roundScope(),task:r.taskId,text:i.text,materials:materials.value.map(m=>({...m}))}
     await router.replace({path:route.path,query:{...Object.fromEntries(Object.entries(route.query).filter(([k])=>!['wechatImport','wechatFiles','wechatState'].includes(k))),taskId:r.taskId}});sessionStorage.removeItem(storage);return {taskId:r.taskId}
-  }catch(e){if(ticket===generation){message.value='提交未确认，请核对上次提交。'
-    if(e?.status===429 && e?.code==='TOOL_QUEUE_BUSY'){
-      sessionStorage.removeItem(storage);intent.value=null;message.value=capacityMessage
+  }catch(e){
+    if(ticket!==generation)throw Error('办理现场已切换')
+    if(!intent.value)throw Error('暂时无法保存请求，请检查登录和浏览器存储。')
+    const capacity=e?.status===429 && e.code==='TOOL_QUEUE_BUSY'
+    const invalid=(e?.status===400 && e.code==='INVALID_TASK_INPUT') || (e?.status===404 && e.code==='TASK_INPUT_UNAVAILABLE')
+    const changed=e?.status===409 && ['TOOL_PUBLICATION_CHANGED','TOOL_DRAFT_CHANGED'].includes(e.code)
+    if(capacity || invalid || changed){
+      sessionStorage.removeItem(storage);intent.value=null;restored.value=false
+      message.value=capacity?capacityMessage:invalid?'所选资料版本不可用；未创建事项，请重新选择。':
+        props.draft?'草稿已变更，请刷新后核对办理内容和价格。':'发布版本已变更，请刷新并核对新价格。'
+      throw submissionError(message.value,e.code,'NOT_CREATED',changed?'NONE':'NEW_REQUEST')
     }
-    if(['INVALID_TASK_INPUT','TASK_INPUT_UNAVAILABLE'].includes(e?.code)){sessionStorage.removeItem(storage);intent.value=null;message.value='所选资料版本不可用；未创建事项，请重新选择。'}if(e?.status===409 && ['TOOL_PUBLICATION_CHANGED','TOOL_DRAFT_CHANGED'].includes(e?.code)){sessionStorage.removeItem(storage);intent.value=null;message.value=props.draft?'草稿已变更，请刷新后核对办理内容和价格。':'发布版本已变更，请刷新并核对新价格。'}}throw Error(message.value||'提交未确认')}
+    message.value='提交结果未确认，重试将继续原请求，可能完成下单。'
+    throw submissionError(message.value,'SUBMISSION_PENDING','UNKNOWN','SAME_REQUEST')
+  }
   finally{if(ticket===generation)busy.value=false}
 }
 </script>

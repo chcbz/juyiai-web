@@ -2,7 +2,7 @@
 <script setup>
 import { computed,onMounted,onBeforeUnmount,ref,watch } from 'vue'
 import { buildToolDocument } from './toolBundle.js'
-const props = defineProps({ files:Object, title:String, schedule:Function,submit:Function,newRound:Function,readPreview:Function,download:Function,pick:Function,selection:Array,readThumbnail:Function,state:Object })
+const props = defineProps({ files:Object, title:String, schedule:Function,submit:Function,retryOriginal:Function,newRound:Function,readPreview:Function,download:Function,pick:Function,selection:Array,readThumbnail:Function,state:Object })
 const frame=ref(null), ticket=crypto.randomUUID();let port,disposed=false
 const content=computed(()=>{try{return buildToolDocument(props.files,(props.submit||props.schedule)?ticket:null)}catch{return ''}})
 function pushState(){if(port&&!disposed&&props.state)port.postMessage({event:'state',value:JSON.parse(JSON.stringify(props.state))})}
@@ -25,18 +25,23 @@ function connect(e){
     }
     const schedule=method==='schedules.create' && props.schedule && args && typeof args==='object'
     const submit=props.submit && method==='tasks.submit'&&typeof args?.text==='string'&&args.text.trim()&&args.text.length<=4000
+    const retry=method==='tasks.retryOriginal' && props.retryOriginal
     const outputMethod=method==='outputs.readPreview'?props.readPreview:method==='outputs.download'?props.download:null
     const preview=outputMethod&&typeof args?.outputId==='string'&&args.outputId.length<=200
     const pick=method==='materials.pick' && props.pick && typeof args?.text==='string' && args.text.length<=4000
     const reset=method==='tasks.newRound'&&props.newRound
-    const effect=schedule||reset||submit||pick||method==='outputs.download'
+    const effect=schedule||reset||retry||submit||pick||method==='outputs.download'
     // One preview and one download may overlap. Mutating operations stay exclusive.
     const read=method==='outputs.readPreview'
     const occupied=read ? previewing || (busy && busy!=='outputs.download') : busy || (previewing && method!=='outputs.download')
-    if(occupied||(effect&&!navigator.userActivation?.isActive)||(!schedule&&!reset&&!submit&&!preview&&!pick)){port.postMessage({id,ok:false,reason:'操作不可用'});return}
+    if(occupied||(effect&&!navigator.userActivation?.isActive)||(!schedule&&!reset&&!retry&&!submit&&!preview&&!pick)){port.postMessage({id,ok:false,reason:'操作不可用'});return}
     if(read)previewing=true;else busy=method
-    try{const value=await (schedule?props.schedule(args):reset?props.newRound():submit?props.submit(args.text):pick?props.pick(args.text):outputMethod(args.outputId));if(!disposed)port.postMessage({id,ok:true,value})}
-    catch(e){if(!disposed)port.postMessage({id,ok:false,reason:e?.message || '操作未完成'})}finally{if(read)previewing=false;else busy=null}
+    try{const value=await (schedule?props.schedule(args):reset?props.newRound():retry?props.retryOriginal():submit?props.submit(args.text):pick?props.pick(args.text):outputMethod(args.outputId));if(!disposed)port.postMessage({id,ok:true,value})}
+    catch(e){
+      const error=(submit||retry) && ['NOT_CREATED','UNKNOWN'].includes(e?.outcome)
+        ? {code:e.code,outcome:e.outcome,retryMode:e.retryMode} : undefined
+      if(!disposed)port.postMessage({id,ok:false,reason:e?.message || '操作未完成',error})
+    }finally{if(read)previewing=false;else busy=null}
   }
 }
 onMounted(()=>window.addEventListener('message',connect));onBeforeUnmount(()=>{disposed=true;window.removeEventListener('message',connect);port?.close()})

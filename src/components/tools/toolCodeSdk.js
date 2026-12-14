@@ -27,7 +27,7 @@ export function installToolSdk(ticket) {
     const p = pending.get(data?.id)
     if (!p) return
     pending.delete(data.id)
-    if (data.ok) p.resolve(data.value); else p.reject(new Error(data.reason || '操作未完成'))
+    if (data.ok) p.resolve(data.value); else p.reject(Object.assign(new Error(data.reason || '操作未完成'),data.error))
   }
   const request = (method, args) => new NativePromise((resolve,reject) => {
     if (pending.size >= 8) return reject(new Error('请先完成当前操作'))
@@ -36,7 +36,7 @@ export function installToolSdk(ticket) {
   const watch = (listener) => {if(typeof listener!=='function')throw TypeError('callback required');listeners.add(listener);if(snapshot)listener(snapshot);return ()=>listeners.delete(listener)}
   Object.defineProperty(window,'juyi',{value:Object.freeze({
     schedules:Object.freeze({create:({input,period,endDate,parameters})=>{consume();return request('schedules.create',{input,period,endDate,parameters})}}),
-    tasks:Object.freeze({newRound:()=>{consume();return request('tasks.newRound',{})},submit:({text})=>{consume();return request('tasks.submit',{text})},watch}),
+    tasks:Object.freeze({retryOriginal:()=>{consume();return request('tasks.retryOriginal',{})},newRound:()=>{consume();return request('tasks.newRound',{})},submit:({text})=>{consume();return request('tasks.submit',{text})},watch}),
     materials:Object.freeze({watch:fn=>{if(typeof fn!=='function')throw TypeError('callback required');materialListeners.add(fn);fn(materials);return ()=>materialListeners.delete(fn)},readThumbnail:id=>request('materials.readThumbnail',{id}),pick:({text=''}={})=>{consume();return request('materials.pick',{text})}}),
     outputs:Object.freeze({readPreview:(outputId)=>request('outputs.readPreview',{outputId}),download:(outputId)=>{consume();return request('outputs.download',{outputId})}})
   })})

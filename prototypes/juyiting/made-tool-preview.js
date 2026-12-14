@@ -10,7 +10,7 @@ if (location.hash === '#made-tool') addEventListener('load', () => {
   document.querySelector('main a').onclick = () => { location.hash = '#tool-home'; location.reload() }
 })
 if (location.hash === '#task-tool') addEventListener('load', () => {
-  document.body.innerHTML = `<main class="tool-sheet task-demo"><section class="tool-panel"><small>文字生图 · PNG</small><h1>图片生成</h1><p>输入你想要的画面，生成一张可预览、可下载的 PNG 图片。</p><label class="tool-field">描述画面<textarea maxlength="4000" placeholder="描述主体、环境、构图和风格……"></textarea></label><button class="tool-primary" type="button" disabled>生成图片 · 1 文</button></section><footer class="activity-bar" aria-label="事项动态" hidden><span role="status"></span><small role="timer" aria-live="off"></small></footer></main>`
+  document.body.innerHTML = `<main class="tool-sheet task-demo"><section class="tool-panel"><small>文字生图 · PNG</small><h1>图片生成</h1><p>输入你想要的画面，生成一张可预览、可下载的 PNG 图片。</p><label class="tool-field">描述画面<textarea maxlength="4000" placeholder="描述主体、环境、构图和风格……"></textarea></label><button class="tool-primary" type="button" disabled>生成图片</button></section><footer class="activity-bar" aria-label="事项动态" hidden><span role="status"></span><small role="timer" aria-live="off"></small></footer></main>`
   mountToolHeader(document.querySelector('main'), {title:'图片生成',description:'描述你想看到的画面，在这里查看和下载生成的图片。',price:1});
   const input = document.querySelector('textarea'), button = document.querySelector('.tool-primary'), bar = document.querySelector('.activity-bar');
   const message=bar.querySelector('[role=status]'),timer=bar.querySelector('[role=timer]');
@@ -28,10 +28,11 @@ if (location.hash === '#task-tool') addEventListener('load', () => {
     message.textContent="当前办理人数较多，未创建事项，请稍后再试。";
     setTimeout(()=>{if(!input.readOnly)bar.hidden=true},6000);
   }
+  if(location.search.includes('preview=retry')){input.value='一只停在树枝上的蓝色小鸟';input.readOnly=true;button.disabled=false;button.textContent='重试原请求';bar.hidden=false;timer.hidden=true;message.textContent='提交结果未确认，重试将继续原请求，可能完成下单。'}
   input.oninput = () => { button.disabled = !input.value.trim() };
   button.onclick = () => {
-    if(button.dataset.done){delete button.dataset.done;button.textContent='生成图片 · 1 文';input.readOnly=false;document.querySelector('.round-art')?.remove();bar.hidden=true;input.focus();return}
-    button.disabled = true; input.readOnly = true; bar.hidden=false;
+    if(button.dataset.done){delete button.dataset.done;button.textContent='生成图片';input.readOnly=false;document.querySelector('.round-art')?.remove();bar.hidden=true;input.focus();return}
+    button.disabled = true; input.readOnly = true; bar.hidden=false;timer.hidden=false;
     const art=document.createElement('div');art.className='round-art';art.textContent='正在渲染…';button.after(art);const motion=!matchMedia('(prefers-reduced-motion: reduce)').matches && art.animate([{opacity:.35},{opacity:1}],{duration:900,iterations:Infinity,direction:'alternate'});
     const clock=startClock();message.textContent='正在提交…';
     setTimeout(()=>{message.textContent='正在办理…'},400);
