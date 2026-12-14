@@ -9,6 +9,7 @@ import { compile } from './helpers/compile-vue-component.js'
 import { publicEntryTarget } from '../src/utils/publicEntryNavigation.js'
 import { validCode } from '../src/components/tools/madeTool.js'
 
+import * as armoryIdeas from '../src/components/tools/armoryIdeas.js'
 import * as draftFields from '../src/components/tools/draftFields.js'
 const code = 't_' + 'a'.repeat(22)
 function fixture(document, initial={}, shareFixture={}) {
@@ -17,7 +18,7 @@ function fixture(document, initial={}, shareFixture={}) {
   const agentApi = {
     get: async (path, _, options) => {
       reads.push([path, options.needAuth])
-      if (path === '/my-tools') return { items:[{code,title:document.title,...draft}], next:'' }
+      if (path === '/my-tools') return { items:shareFixture.empty?[]:[{code,title:document.title,operation:document.operation,description:document.description,...draft}], next:'' }
       if (path.endsWith('/wxacode')) return { code, mime:_.transparent?'image/png':'image/jpeg', base64:'AQID', ...shareFixture.image }
       if (path.startsWith('/public-tools/')) return shareFixture.published
       return {...draft}
@@ -26,12 +27,79 @@ function fixture(document, initial={}, shareFixture={}) {
       writes.push([path,data]); if(path.endsWith('/delete'))return {deleted:true}; if(path.endsWith('/draft'))return {revision:data.revision+1,changed:true}; draft.published=path.endsWith('/publish'); draft.listed=data.listed===true; draft.revision++; return {...draft}
     }
   }
-  const component=compile('src/components/juyiting/HallArmory.vue','armory',{'../tools/draftFields.js':draftFields,'../../composables/useHttp.js':{agentApi},'../../utils/outputDownload.js':{saveOutputBlob:input=>saved.push(input)},'../../utils/toolShareImage.js':{renderToolShareImage:input=>{renders.push(input);return new Blob(['poster'],{type:'image/png'})}},'../../utils/publicEntryNavigation.js':{publicEntryTarget}})
+  const component=compile('src/components/juyiting/HallArmory.vue','armory',{'../tools/armoryIdeas.js':armoryIdeas,'../tools/madeTool.js':{validCode},'../tools/draftFields.js':draftFields,'../../composables/useHttp.js':{agentApi},'../../utils/outputDownload.js':{saveOutputBlob:input=>saved.push(input)},'../../utils/toolShareImage.js':{renderToolShareImage:input=>{renders.push(input);return new Blob(['poster'],{type:'image/png'})}},'../../utils/publicEntryNavigation.js':{publicEntryTarget}})
   const navigations=[]; const w=mount(component,{props:{agents:[]},global:{mocks:{$router:{push:t=>navigations.push(t)},$route:{query:{nativeOrientation:'portrait'}}}}})
   const click=async text=>{await w.findAll('button').find(b=>b.text()===text).trigger('click'); await flushPromises()}
-  return { w,click,writes,navigations,reads,saved,renders }
+  return { w,click,writes,navigations,reads,saved,renders,agentApi,draft }
 }
 describe('兵工坊',()=>{
+  const idea={title:'分账',description:'',operation:'idea'}
+  const agent=agentId=>({agentId,boundToMe:true,canOperate:true})
+  const ready=agentId=>({agentId,skills:{status:'AVAILABLE',items:[{skillKey:'tool-maker',installationVerified:true,runtimeState:'RUNTIME_READY'}]}})
+  it('saves a title alone, reuses the same key after a lost reply and offers no live actions',async()=>{
+    const {w,agentApi,click}=fixture(idea,{}, {empty:true})
+    const attempts=[]
+    agentApi.post=async(path,data,options)=>{
+      attempts.push([path,data,options.headers['Idempotency-Key']])
+      if(attempts.length===1)throw new Error('连接中断')
+      return {...idea,code,published:false,listed:false,changed:false}
+    }
+    try{
+      await flushPromises();await w.get('[aria-label="新建工具草稿"]').trigger('click')
+      await w.get('[name=title]').setValue('  ');await w.get('form.idea').trigger('submit');expect(attempts).to.be.empty
+      await w.get('[name=title]').setValue(' 分账 ');await w.get('form.idea').trigger('submit');await flushPromises()
+      expect(w.text()).to.contain('连接中断');expect(w.get('[name=title]').element.value).to.equal(' 分账 ')
+      await w.get('form.idea').trigger('submit');await flushPromises()
+      expect(attempts[0][2]).to.be.a('string');expect(attempts[1]).to.deep.equal(attempts[0]);expect(attempts[1].slice(0,2)).to.deep.equal(['/my-tools/ideas',{title:'分账',description:''}])
+      expect(w.get('article').text()).to.contain('待完善')
+      expect(w.findAll('article button').map(b=>b.text())).to.deep.equal(['密议完善','编辑想法','删除'])
+      await click('密议完善');expect(w.text()).to.contain('草稿已保留');expect(w.emitted('optimize')).to.be.undefined
+    }finally{w.unmount()}
+  })
+  it('creates a template idea without an executor or a prior conversation',async()=>{
+    const {w,click,writes,agentApi}=fixture(idea)
+    agentApi.post=async(path,data)=>{writes.push([path,data]);return {...idea,title:data.title,code:'t_'+'b'.repeat(22)}}
+    try{
+      await flushPromises();await click('用此模板新建草稿');expect(writes).to.be.empty
+      await w.get('form.idea').trigger('submit');await flushPromises()
+      expect(writes[0][0]).to.equal('/my-tools/ideas');expect(writes[0][1].template).to.deep.equal(draftFields.taskTemplates[0]);expect(writes[0][1].template).not.to.have.property('agentId')
+    }finally{w.unmount()}
+  })
+  it('keeps the edited idea on a stale version and never overwrites a completed tool',async()=>{
+    const {w,click,agentApi,draft}=fixture(idea)
+    try{
+      await flushPromises();await click('编辑想法');await w.get('[name=title]').setValue('聚餐')
+      const calls=[];agentApi.post=async(...args)=>{calls.push(args);throw Object.assign(new Error(),{status:409})}
+      await w.get('form.idea').trigger('submit');await flushPromises()
+      expect(calls[0].slice(0,2)).to.deep.equal([`/my-tools/${code}/basics`,{title:'聚餐',description:'',revision:2}]);expect(w.get('[name=title]').element.value).to.equal('聚餐')
+      await click('取消');draft.document={...idea,operation:'code'};await click('编辑想法');expect(w.find('form.idea').exists()).to.equal(false);expect(w.get('article').text()).to.contain('预览')
+    }finally{w.unmount()}
+  })
+  it('prefills only an owned verified maker with the latest idea, exact code and revision',async()=>{
+    const {w,click,agentApi,writes}=fixture(idea)
+    try{
+      await flushPromises();await w.setProps({agents:[agent('maker'),{...agent('other'),boundToMe:false},agent('offline')]})
+      const paths=[];agentApi.get=async path=>{
+        paths.push(path)
+        if(path.endsWith('/draft'))return {document:{...idea,description:'按人数分摊'},revision:7}
+        const profile=ready(path.split('/')[1]);if(profile.agentId==='offline')profile.skills.items[0].runtimeState='UNAVAILABLE';return profile
+      }
+      await click('密议完善');expect(paths).not.to.include('/other/profile-capabilities');expect(paths.at(-1)).to.equal(`/my-tools/${code}/draft`)
+      const intent=w.emitted('optimize')[0][0];expect(intent).to.include({mode:'PRIVATE',targetAgentId:'maker',taskId:null})
+      for(const part of [code,'第 7 版','按人数分摊','不新建、不发布'])expect(intent.instruction).to.contain(part)
+      expect(writes).to.be.empty
+    }finally{w.unmount()}
+  })
+  it('requires explicit selection among multiple makers',async()=>{
+    const {w,click,agentApi,draft}=fixture(idea)
+    try{
+      await flushPromises();await w.setProps({agents:[agent('a'),agent('b')]})
+      agentApi.get=async path=>path.endsWith('/draft')?draft:ready(path.split('/')[1])
+      await click('密议完善');expect(w.emitted('optimize')).to.be.undefined
+      await w.get('article select').setValue('b');await w.get('article form').trigger('submit');await flushPromises()
+      expect(w.emitted('optimize')[0][0].targetAgentId).to.equal('b')
+    }finally{w.unmount()}
+  })
   it('applies the selected template only to the editable armory draft',async()=>{
     const {w,click,writes}=fixture({title:'草稿',operation:'task',agentId:'a',skillKey:'search'})
     try{
