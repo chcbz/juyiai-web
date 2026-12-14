@@ -58,6 +58,8 @@ describe('个人定时任务', () => {
     const sent=[]
     new Function('document','juyi',doc.files['main.js'])(d,{schedules:{create:async data=>sent.push(data)}})
     const field=id=>d.getElementById(id)
+    expect(Array.from(field('channel').options, o=>o.value)).to.deep.equal(['EMAIL','WECHAT'])
+    expect(()=>params.resultParameters('message-send',{channel:'SMS',account:'13800000000'})).to.throw()
     field('topic').value=fields.input;field('end').value=fields.endDate
     field('account').value='someone@example.org';field('channel').value='WECHAT';field('channel').onchange()
     expect(field('account').value).to.equal('');expect(field('wechat').hidden).to.equal(false)
