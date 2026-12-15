@@ -35,7 +35,7 @@ function readInitial () {
     const values = item?.parametersJson ? JSON.parse(item.parametersJson) : undefined
     const video = props.page.resultSkill === 'bilibili-publish'
     if (video) {
-      const args = item ? resultParameters(props.page.resultSkill, values) : { channel: 'EMAIL', account: '', mid: '' }
+      const args = item ? resultParameters(props.page.resultSkill, values) : { channel: 'EMAIL', account: '' }
       return { rule: initialRule(item || {}), parameters: { ...args, publish: '' } }
     }
     const parameters = !item && props.page.resultSkill === 'message-send'
@@ -64,7 +64,7 @@ async function confirm () {
   try {
     const args = resultParameters(props.page.resultSkill, parameters.value)
     if (args) fields.parameters = args
-  } catch { error.value = props.page.resultSkill === 'bilibili-publish' ? '请核对投稿账号、公开授权及接收信息。' : '请核对接收信息。'; return }
+  } catch { error.value = props.page.resultSkill === 'bilibili-publish' ? '请核对公开投稿授权及接收信息。' : '请核对接收信息。'; return }
   const key = JSON.stringify(fields)
   const edit = props.editing
   if (intent?.key !== key) intent = { key, id:edit?.id ?? crypto.randomUUID() }
@@ -82,7 +82,11 @@ async function confirm () {
     if (edit) emit('saved')
     else created.value = true
   } catch (e) {
-    error.value = ({VIDEO_UNAVAILABLE:'视频投稿能力尚未启用。',SUBSCRIPTION_CONFLICT:'任务已变更，请关闭并刷新。',INVALID_ACCOUNT:'请检查接收账号。',NO_REMAINING_RUN:'没有下一次执行时间，请调整规则。',TOOL_UNAVAILABLE:'工具已变更，请重新打开。',AGENT_REQUIRED:'请先绑定对应好汉，或从本人密议打开。'})[e.code] || '保存未确认，请到「我的」核对或重试。'
+    error.value = ({
+      VIDEO_ACCOUNT_UNAVAILABLE: '暂时无法确认 B 站账号，请检查发布端是否在线，稍后重试。',
+      VIDEO_SKILL_REQUIRED: '请先启用视频制作和 B 站投稿技能。',
+      VIDEO_ACCOUNT_CHANGED: 'B 站账号已变更，请恢复原账号或重新订阅。',
+      VIDEO_UNAVAILABLE:'视频投稿能力尚未启用。',SUBSCRIPTION_CONFLICT:'任务已变更，请关闭并刷新。',INVALID_ACCOUNT:'请检查接收账号。',NO_REMAINING_RUN:'没有下一次执行时间，请调整规则。',TOOL_UNAVAILABLE:'工具已变更，请重新打开。',AGENT_REQUIRED:'请先绑定对应好汉，或从本人密议打开。'})[e.code] || '保存未确认，请到「我的」核对或重试。'
   } finally { busy.value = false }
 }
 </script>

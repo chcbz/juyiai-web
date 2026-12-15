@@ -64,6 +64,9 @@ async function run (action) {
   try { await action() } catch (e) {
     if (ctrl.signal.aborted) return
     error.value = ({
+      VIDEO_ACCOUNT_UNAVAILABLE: '暂时无法确认 B 站账号，请检查发布端是否在线，稍后重试。',
+      VIDEO_SKILL_REQUIRED: '请先启用视频制作和 B 站投稿技能。',
+      VIDEO_ACCOUNT_CHANGED: 'B 站账号已变更，请恢复原账号或重新订阅。',
       TOOL_UNAVAILABLE: '工具不可用或已改版，请重新选择。', NO_REMAINING_RUN: '结束日期前没有可执行的时间，请延后结束日期。',
       AGENT_REQUIRED: '请确认好汉仍由你绑定。', SUBSCRIPTION_CONFLICT: '任务已变更，请关闭表单并刷新定时任务。'
     })[e.code] || '操作未确认，请刷新定时任务核对或稍后重试。'

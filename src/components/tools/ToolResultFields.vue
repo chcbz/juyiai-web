@@ -2,13 +2,9 @@
   <fieldset v-if="video || skill === 'message-send'">
     <legend>事项步骤 · {{ video ? '视频制作与公开投稿' : '消息发送' }}</legend>
     <template v-if="video">
-      <label>本人 B 站 MID
-        <input inputmode="numeric" required pattern="[1-9][0-9]{0,18}" maxlength="19" :value="modelValue.mid"
-          @input="emit('update:modelValue', { ...modelValue, mid: $event.target.value, publish: '' })">
-      </label>
       <label class="publication"><input type="checkbox" required :checked="modelValue.publish === 'PUBLIC'"
         @change="emit('update:modelValue', { ...modelValue, publish: $event.target.checked ? 'PUBLIC' : '' })">
-        授权每期将事项成果制作成视频并在上述账号公开投稿。视频公开核验通过后才发送链接。</label>
+        授权每期制作视频并使用已绑定的 B 站账号公开投稿。视频公开核验通过后才发送链接。</label>
     </template>
     <label>接收类型
       <select :value="modelValue.channel" @change="changeChannel">
