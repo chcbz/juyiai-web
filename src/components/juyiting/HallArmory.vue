@@ -19,13 +19,6 @@
     </form>
     <p v-if="note" role="status">{{ note }}</p>
     <template v-if="!idea">
-      <details>
-        <summary>从模板制作新工具</summary>
-        <div v-for="tpl in taskTemplates" :key="tpl.title" class="detail">
-          <strong>{{ tpl.title }}</strong><p>{{ tpl.description }}</p>
-          <button :disabled="busy" @click="startIdea(tpl)">用此模板新建草稿</button>
-        </div>
-      </details>
       <article v-for="tool in items" :key="tool.code">
         <div class="card-head"><strong>{{ tool.title }}</strong><small :class="{live:tool.published}">{{ tool.published ? (tool.listed ? '首页可见' : '凭码访问') : tool.operation==='idea' ? '待完善' : '未发布' }}</small></div>
         <p v-if="tool.operation==='idea'">{{ tool.description || '还没想好细节？让好汉问你几个问题。' }}</p>
@@ -46,11 +39,6 @@
           <button v-if="!tool.published" :disabled="busy" @click="inspect(tool,'delete')">删除</button></div>
         <section v-if="panel?.code===tool.code && panel.mode==='basics'" class="detail">
           <h3>基本信息</h3><p>仅保存到草稿，发布后才对外生效。</p>
-          <details v-if="panel.document.operation==='task'">
-            <summary>应用事项工具模板</summary>
-            <p>保留当前承办好汉和技能，替换其他表单内容。请确认承办能力匹配，再保存草稿、预览和发布。</p>
-            <button v-for="tpl in taskTemplates" :key="tpl.title" :disabled="busy || panel.stale" @click="panel.rows=templateRows(tpl,panel.rows)">{{ tpl.title }}</button>
-          </details>
           <label v-for="row in panel.rows.filter(isBasic)" :key="row.key">{{ labels.get(row.key) }}
             <textarea v-model="row.value" :name="row.key" rows="2" :disabled="busy" />
           </label>
@@ -93,7 +81,7 @@
 import { findToolMakers, makerInstruction } from '../tools/armoryIdeas.js'
 import { validCode } from '../tools/madeTool.js'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { labels, draftRows, readForm, taskTemplates, templateRows } from '../tools/draftFields.js'
+import { labels, draftRows, readForm } from '../tools/draftFields.js'
 import { agentApi } from '../../composables/useHttp.js'
 import { saveOutputBlob } from '../../utils/outputDownload.js'
 import { renderToolShareImage } from '../../utils/toolShareImage.js'
@@ -115,11 +103,11 @@ onBeforeUnmount(()=>ctrl.abort())
 async function run(action){if(busy.value)return;busy.value=true;note.value='';try{await action()}catch(e){if(!ctrl.signal.aborted)note.value=e.message || '操作失败，请重试。'}finally{busy.value=false}}
 function load(){return run(async()=>{failed.value=true;note.value='正在读取工具…';const page=await agentApi.get('/my-tools',{after:next.value},options);if(ctrl.signal.aborted)return;const existing=new Set(items.value.map(t=>t.code));items.value.push(...page.items.filter(t=>!existing.has(t.code)));next.value=page.next;failed.value=false;note.value=items.value.length?'':'点击右上角的＋，创建第一份工具草稿。'})}
 onMounted(load)
-function startIdea(template, draft) {
+function startIdea(draft) {
   panel.value=null
   selected.value=''
   note.value=''
-  idea.value={title:template?.title || '', description:template?.description || '', template, ...draft}
+  idea.value={title:'', description:'', ...draft}
   nextTick(()=>titleInput.value?.focus())
 }
 function saveIdea(){return run(async()=>{
@@ -132,10 +120,9 @@ function saveIdea(){return run(async()=>{
       if(ctrl.signal.aborted)return
       Object.assign(items.value.find(t=>t.code===form.code),fields)
     }else{
-      const data={...fields,...(form.template?{template:form.template}:{})}
-      const input=JSON.stringify(data)
+      const input=JSON.stringify(fields)
       if(form.input!==input)Object.assign(form,{input,key:crypto.randomUUID()})
-      const created=await agentApi.post('/my-tools/ideas',data,{...options,headers:{'Idempotency-Key':form.key}})
+      const created=await agentApi.post('/my-tools/ideas',fields,{...options,headers:{'Idempotency-Key':form.key}})
       if(ctrl.signal.aborted)return
       if(!validCode(created?.code) || created.operation!=='idea')throw new Error('未能确认保存结果，请重试。')
       items.value=[created,...items.value.filter(t=>t.code!==created.code)]
@@ -156,7 +143,7 @@ function inspect(tool,mode){return run(async()=>{
   panel.value=null;selected.value=''; const d=await agentApi.get(`/my-tools/${encodeURIComponent(tool.code)}/draft`,{},options)
   if(ctrl.signal.aborted)return
   syncTool(tool,d)
-  if(mode==='idea' && tool.operation==='idea')return startIdea(null,{code:tool.code,revision:d.revision,title:tool.title,description:tool.description})
+  if(mode==='idea' && tool.operation==='idea')return startIdea({code:tool.code,revision:d.revision,title:tool.title,description:tool.description})
   if(mode==='idea' || (tool.operation==='idea' && mode!=='delete')){note.value='草稿已更新，请核对后再操作。';return}
   if(mode==='delete' && d.published){note.value='工具已发布，请先下架再删除。';return}
   if(mode==='withdraw' && !d.published){note.value='该工具已经下架。';return}

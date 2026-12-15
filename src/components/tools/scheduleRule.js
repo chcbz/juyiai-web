@@ -1,6 +1,7 @@
 export const units = { MINUTES: '分钟', HOURS: '小时', DAYS: '天', WEEKS: '周', MONTHS: '月', YEARS: '年' }
 export function initialRule (item) {
   if (item.ruleJson) return JSON.parse(item.ruleJson)
+  if (item.period && !['DAILY','WEEKLY','MONTHLY'].includes(item.period)) throw Error('未知调度规则')
   const unit = ({ WEEKLY: 'WEEKS', MONTHLY: 'MONTHS' })[item.period] || 'DAYS'
   const today = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10)
   return { mode: 'CALENDAR', unit, start: `${today}T00:00`, zone: 'Asia/Shanghai', misfire: 'COALESCE',

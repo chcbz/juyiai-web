@@ -50,7 +50,7 @@ const states = { ACTIVE: '执行中', PAUSED: '已暂停', ENDED: '已结束' }
 const outcomes = { SKIPPED: '错过多期，已跳过', CREATED: '事项已创建', PENDING: '事项执行或自动验收中', ACCEPTED: '事项已验收', FAILED: '事项未完成，请查看本期事项', UNAVAILABLE: '无法派单，请检查工具状态', UNBOUND: '好汉已解绑', EXPIRED: '已超过结束日期' }
 const schedules = ref(null)
 const error = ref(''), notice = ref(''), busy = ref(false)
-const time = ms => new Date(ms).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'short' })
+const time = ms => new Date(/^\d+$/.test(ms) ? Number(ms) : ms).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'short' })
 const ctrl = new AbortController()
 const options = { needAuth: true, autoLoading: false, signal: ctrl.signal }
 const base = '/my-schedules'
@@ -100,7 +100,7 @@ function launch (tool) {
 async function saved () {
   launcher.value?.close()
   await load()
-  notice.value = '修改已保存。'
+  if (!error.value) notice.value = '修改已保存。'
 }
 function change (item, action) {
   if (action === 'delete' && !window.confirm('删除这项定时任务？已创建的事项不受影响。')) return

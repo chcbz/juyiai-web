@@ -56,14 +56,13 @@ describe('兵工坊',()=>{
       await click('密议完善');expect(w.text()).to.contain('草稿已保留');expect(w.emitted('optimize')).to.be.undefined
     }finally{w.unmount()}
   })
-  it('creates a template idea without an executor or a prior conversation',async()=>{
-    const {w,click,writes,agentApi}=fixture(idea)
-    agentApi.post=async(path,data)=>{writes.push([path,data]);return {...idea,title:data.title,code:'t_'+'b'.repeat(22)}}
-    try{
-      await flushPromises();await click('用此模板新建草稿');expect(writes).to.be.empty
-      await w.get('form.idea').trigger('submit');await flushPromises()
-      expect(writes[0][0]).to.equal('/my-tools/ideas');expect(writes[0][1].template).to.deep.equal(draftFields.taskTemplates[0]);expect(writes[0][1].template).not.to.have.property('agentId')
-    }finally{w.unmount()}
+  it('starts with a blank idea rather than a business template',async()=>{
+    const {w}=fixture(idea)
+    try {
+      await flushPromises();expect(w.text()).not.to.match(/模板|国际消息订阅/)
+      await w.get('[aria-label="新建工具草稿"]').trigger('click')
+      expect(w.get('[name=title]').element.value).to.equal('')
+    } finally { w.unmount() }
   })
   it('keeps the edited idea on a stale version and never overwrites a completed tool',async()=>{
     const {w,click,agentApi,draft}=fixture(idea)
@@ -100,15 +99,12 @@ describe('兵工坊',()=>{
       expect(w.emitted('optimize')[0][0].targetAgentId).to.equal('b')
     }finally{w.unmount()}
   })
-  it('applies the selected template only to the editable armory draft',async()=>{
-    const {w,click,writes}=fixture({title:'草稿',operation:'task',agentId:'a',skillKey:'search'})
-    try{
-      await flushPromises();await click('基本信息');await click('国际消息订阅');expect(writes).to.be.empty
-      await click('保存草稿');expect(writes).to.have.length(1)
-      const doc=writes[0][1].document
-      expect(doc).to.include({agentId:'a',skillKey:'search',schedulePersona:'linchong',priceWen:0})
-      expect(doc.files['main.js']).to.include('juyi.schedules.create')
-    }finally{w.unmount()}
+  it('does not offer to overwrite an unrelated task with a subscription',async()=>{
+    const {w,click,writes}=fixture({title:'新年头像',operation:'task',agentId:'a',skillKey:'image'})
+    try {
+      await flushPromises();await click('基本信息')
+      expect(w.text()).not.to.match(/模板|国际消息订阅/);expect(writes).to.be.empty
+    } finally { w.unmount() }
   })
   it('previews the current calculation locally, confirms the visibility and withdraws only after confirmation',async()=>{
     const {w,click,writes,navigations}=fixture({title:'分摊',operation:'divide',digits:2,leftLabel:'总额',rightLabel:'人数'});try{

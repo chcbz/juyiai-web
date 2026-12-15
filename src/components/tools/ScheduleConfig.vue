@@ -55,7 +55,7 @@ const rule = computed(() => {
 })
 const preview = ref([]), message = ref('')
 watch(rule, (value, old, cleanup) => {
-  if (old) emit('change', value)
+  emit('change', value)
   emit('ready', false)
   preview.value = []
   message.value = '正在预览…'

@@ -2,13 +2,13 @@ import { expect } from 'chai'
 import { mount, flushPromises } from '@vue/test-utils'
 import { compile } from './helpers/compile-vue-component.js'
 
-import { taskTemplates, templateRows, readForm, draftRows } from '../src/components/tools/draftFields.js'
+
 import * as params from '../src/components/tools/resultParameters.js'
 import * as rules from '../src/components/tools/scheduleRule.js'
 const config=compile('src/components/tools/ScheduleConfig.vue','config',{'./scheduleRule.js':rules})
 const resultFields=compile('src/components/tools/ToolResultFields.vue','resultFields',{})
-const frame={name:'CodeToolFrame',props:['files','schedule','state'],render:()=>null}
-function host(agentApi){return compile('src/components/tools/ScheduleTool.vue','host',{'./ScheduleConfig.vue':config,'./scheduleRule.js':rules,'./ToolResultFields.vue':resultFields,'./resultParameters.js':params,'./CodeToolFrame.vue':frame,'../../composables/useHttp.js':{agentApi:{post:(path,...args)=>path==='/my-schedules/preview'?Promise.resolve({times:['2099-01-01T09:00+08:00']}):agentApi.post(path,...args)}}})}
+
+function host(agentApi){return compile('src/components/tools/ScheduleTool.vue','host',{'./ScheduleConfig.vue':config,'./scheduleRule.js':rules,'./ToolResultFields.vue':resultFields,'./resultParameters.js':params,'../../composables/useHttp.js':{agentApi:{post:(path,...args)=>path==='/my-schedules/preview'?Promise.resolve({times:['2099-01-01T09:00+08:00']}):agentApi.post(path,...args)}}})}
 const global = { stubs: { 'var-icon': true } }
 const tool = { code: 't_' + 'x'.repeat(22), title: '国际消息订阅', inputLabel: '人物或事件', publicationSha: 'a'.repeat(64) }
 const fields = { input: '气候大会', period: 'DAILY', endDate: '2099-12-31', parameters: { channel: 'WECHAT', account: 'news_friend' } }
@@ -22,24 +22,6 @@ function fixture (agentId, agentApi) {
 }
 
 describe('个人定时任务', () => {
-  it('previews the host rule, ignores iframe timing injection and saves the same rule',async()=>{
-    const calls=[]
-    const api={post:async(path,body)=>{calls.push({path,body});return path.endsWith('/preview') ? {times:['2099-01-01T09:00+08:00']} : {id:body.id}}}
-    const component=compile('src/components/tools/ScheduleTool.vue','newSchedule',{'./ScheduleConfig.vue':config,'./scheduleRule.js':rules,'./ToolResultFields.vue':resultFields,'./resultParameters.js':params,'./CodeToolFrame.vue':frame,'../../composables/useHttp.js':{agentApi:api}})
-    const w=mount(component,{props:{page:{...tool,files:{}},agentId:'a',code:tool.code}})
-    const dialog=w.get('dialog');dialog.element.showModal=()=>{};dialog.element.close=()=>{}
-    const result=w.getComponent(frame).props('schedule')({input:'普通任务',rule:{mode:'CRON'}})
-    await flushPromises();await w.get('fieldset select').setValue('INTERVAL')
-    expect(w.findAll('button')[1].element.disabled).to.equal(true)
-    await new Promise(resolve=>setTimeout(resolve,350))
-    const preview=calls.at(-1)
-    expect(preview.path).to.equal('/my-schedules/preview')
-    expect(Object.keys(preview.body)).to.deep.equal(['rule'])
-    expect(preview.body.rule).to.include({mode:'INTERVAL',unit:'MINUTES',every:90})
-    await w.findAll('button')[1].trigger('click');await result
-    expect(calls.at(-1).body.fields).to.deep.equal({input:'普通任务',rule:preview.body.rule})
-    w.unmount()
-  })
   it('places the authenticated entry between library and reminders', async () => {
     const wrapper = mount(compile('src/components/juyiting/HallMinePage.vue', 'mine', {}), { global })
     const buttons = wrapper.findAll('button')
@@ -86,93 +68,67 @@ describe('个人定时任务', () => {
       await rpc(3);await rpc(3);expect(calls).to.deep.equal([fields]);expect(replies.at(-1).ok).to.equal(true)
     }finally{if(activation)Object.defineProperty(navigator,'userActivation',activation);else delete navigator.userActivation;w.unmount()}
   })
-  it('uses the Armory document and SDK for the entire subscription form', async () => {
-    const tpl=taskTemplates.find(t=>t.title===tool.title)
-    const doc=readForm(templateRows(tpl,draftRows({agentId:'executor',skillKey:'search',priceWen:5})))
-    expect(doc).to.include({agentId:'executor',skillKey:'search',priceWen:0,acceptanceMode:'auto',schedulePersona:'linchong'})
-    const d=document.implementation.createHTMLDocument('tool')
-    d.body.innerHTML=doc.files['index.html']
-    const sent=[]
-    new Function('document','juyi',doc.files['main.js'])(d,{schedules:{create:async data=>sent.push(data)}})
-    const field=id=>d.getElementById(id)
-    expect(Array.from(field('channel').options, o=>o.value)).to.deep.equal(['EMAIL','WECHAT'])
-    expect(()=>params.resultParameters('message-send',{channel:'SMS',account:'13800000000'})).to.throw()
-    field('topic').value=fields.input;expect(field('end')).to.equal(null)
-    field('account').value='someone@example.org';field('channel').value='WECHAT';field('channel').onchange()
-    expect(field('account').value).to.equal('');expect(field('wechat').hidden).to.equal(false)
-    expect(field('wechat').textContent).to.include('zi_xxx_yue')
-    field('account').value=fields.parameters.account
-    await d.querySelector('button').onclick()
-    expect(sent).to.deep.equal([{input:fields.input,parameters:fields.parameters}])
-    new Function('document','juyi',doc.files['main.js'])(d,{schedules:{watch:cb=>cb({...fields,input:'新主题',period:'WEEKLY'})}})
-    expect(field('topic').value).to.equal('新主题');expect(field('period')).to.equal(null)
-    expect(field('account').value).to.equal(fields.parameters.account);expect(d.querySelector('button').textContent).to.equal('保存修改')
-  })
-  it('launches published files, requires host consent, ignores spoofed fields and keeps retry identity',async()=>{
+  const doc = {...tool,operation:'task',schedulePersona:'agent',files:{'index.html':'旧周期'},resultSkill:'message-send'}
+  async function submit(w) {
+    await w.get('.consent input').setValue(true)
+    await w.get('form').trigger('submit');await flushPromises()
+  }
+  it('shows a single form on launch, clears the old account and retries the same intent',async()=>{
     const writes=[]
-    const doc={...taskTemplates[0],publicationSha:tool.publicationSha}
-    const w=fixture('a',{get:async path=>path==='/my-schedules/tools'?{items:[tool]}:path===`/public-tools/${tool.code}`?doc:null,
+    const w=fixture('a',{get:async path=>path==='/my-schedules/tools'?{items:[tool]}:doc,
       post:async(path,body,opts)=>{writes.push({path,body,auth:opts.needAuth});if(writes.length===1)throw Error('network');return {id:body.id}}})
     await flushPromises();await w.get('.schedule-tools button').trigger('click');await flushPromises()
-    const f=w.getComponent(frame);expect(f.props('files')).to.deep.equal(doc.files)
-    const dialog=w.findAll('dialog')[1];dialog.element.close=()=>{};dialog.element.showModal=()=>{}
-    expect(()=>f.props('schedule')({...fields,parameters:undefined})).to.throw('接收信息')
-    const result=f.props('schedule')({...fields,owner:'x',autoConsent:true,code:'x'})
-    await flushPromises();expect(writes).to.be.empty;expect(dialog.text()).to.include(fields.parameters.account)
-    await dialog.findAll('button')[1].trigger('click');await flushPromises()
-    expect(dialog.text()).to.include('未确认')
-    await dialog.findAll('button')[1].trigger('click');await flushPromises()
-    expect(await result).to.deep.equal({created:true});expect(writes).to.have.length(2);expect(writes[0]).to.deep.equal(writes[1])
-    expect(writes[0]).to.deep.equal({path:'/my-schedules/subscriptions',auth:true,body:{id:writes[0].body.id,agentId:'a',code:tool.code,publicationSha:tool.publicationSha,fields,autoConsent:true}})
-    w.unmount()
+    expect(w.find('iframe').exists()).to.equal(false);expect(w.findAll('dialog')).to.have.length(1)
+    expect(w.get('.rule select').element.value).to.equal('CALENDAR')
+    await w.get('textarea').setValue(fields.input)
+    await w.get('input[type=email]').setValue('a@example.org')
+    await w.get('fieldset:not(.rule):not(.schedule-body) select').setValue('WECHAT')
+    const account=w.get('input[autocomplete=off]');expect(account.element.value).to.equal('');expect(w.text()).to.include('zi_xxx_yue')
+    await account.setValue(fields.parameters.account);await w.get('form').trigger('submit');expect(writes).to.be.empty
+    await submit(w);expect(w.text()).to.include('未确认');await submit(w)
+    expect(writes).to.have.length(2);expect(writes[0]).to.deep.equal(writes[1]);expect(writes[0].auth).to.equal(true)
+    expect(writes[0].body).to.deep.equal({id:writes[0].body.id,agentId:'a',code:tool.code,publicationSha:tool.publicationSha,fields:{input:fields.input,parameters:fields.parameters,rule:rules.initialRule({})},autoConsent:true})
+    expect(()=>params.resultParameters('message-send',{channel:'SMS',account:'123'})).to.throw();w.unmount()
   })
-  it('does not launch replaced publications or create subscriptions from drafts',async()=>{
-    const w=fixture('a',{get:async path=>path==='/my-schedules/tools'?{items:[tool]}:{...taskTemplates[0],publicationSha:'changed'}})
-    await flushPromises();await w.get('button').trigger('click');await flushPromises()
-    expect(w.findComponent(frame).exists()).to.equal(false);expect(w.text()).to.include('改版');w.unmount()
-    const preview=mount(host({}),{props:{page:taskTemplates[0],draft:true,code:tool.code}})
-    expect(()=>preview.getComponent(frame).props('schedule')(fields)).to.throw('预览');preview.unmount()
-  })
-
-  it('never hands parameters to a different publication or falls back to creating',async()=>{
+  it('rejects replacement publications, missing identity, malformed rules and draft submissions',async()=>{
     for(const publicationSha of [undefined,'b'.repeat(64)]) {
       const item={...tool,...fields,id:'a',state:'ACTIVE',revision:1,publicationSha,resultSkill:'message-send',parametersJson:JSON.stringify(fields.parameters)}
-      const w=fixture('',{get:async path=>path==='/my-schedules'?{items:[item]}:{...taskTemplates[0],...tool}})
+      const w=fixture('',{get:async path=>path==='/my-schedules'?{items:[item]}:doc})
       await flushPromises();await w.findAll('footer button')[0].trigger('click');await flushPromises()
-      expect(w.findComponent(frame).exists()).to.equal(false)
-      expect(w.text()).to.include('改版').and.not.include(fields.parameters.account);w.unmount()
+      expect(w.find('form').exists()).to.equal(false);expect(w.text()).to.include('改版');w.unmount()
     }
+    const writes=[];const api={post:async(...args)=>writes.push(args)}
+    const preview=mount(host(api),{props:{page:doc,draft:true,code:tool.code}})
+    await flushPromises();await preview.get('form').trigger('submit');expect(writes).to.be.empty;preview.unmount()
+    const invalid=mount(host(api),{props:{page:{...doc,resultSkill:null},editing:{ruleJson:'{'}}})
+    expect(invalid.find('form').exists()).to.equal(false);invalid.unmount()
   })
-
-  it('creates and edits a plain task without a result skill or recipient',async()=>{
-    const plain={input:'论语',period:'WEEKLY',endDate:fields.endDate}
-    const writes=[]
-    const doc={...tool,operation:'task',title:'读书计划',files:{},schedulePersona:'wuyong',delivery:'内部交付指令'}
-    const api={post:async(path,body)=>{writes.push(body);return {id:body.id||'a'}},get:async path=>path==='/my-schedules'?{items:[{...tool,...plain,id:'a',state:'ACTIVE',revision:1,title:doc.title}]}:doc}
-    const w=mount(host(api),{props:{page:{title:'读书计划',files:{},schedulePersona:'wuyong'},code:tool.code}})
-    const dialog=w.get('dialog');dialog.element.close=()=>{};dialog.element.showModal=()=>{}
-    const schedule=w.getComponent(frame).props('schedule')
-    expect(()=>schedule(fields)).to.throw('未声明')
-    const result=schedule(plain);await flushPromises()
-    expect(dialog.text()).not.to.match(/接收|发送|投递/)
-    await dialog.findAll('button')[1].trigger('click');await result
-    expect(writes[0].fields).to.deep.equal(plain);w.unmount()
-    const editor=fixture('',api);await flushPromises();await editor.findAll('footer button')[0].trigger('click');await flushPromises()
-    expect(editor.text()).not.to.match(/接收|发送|投递/)
-    const f=editor.getComponent(frame)
-    expect(f.props('state')).to.deep.equal({schedule:plain})
-    const confirm=editor.findAll('dialog')[1];confirm.element.showModal=()=>{};confirm.element.close=()=>{}
-    const edit=f.props('schedule')(plain);await flushPromises()
-    expect(editor.text()).not.to.match(/内部交付指令|接收|发送|投递/)
-    await confirm.findAll('button')[1].trigger('click');await edit;await flushPromises()
-    expect(writes[1].fields).to.deep.equal(plain);editor.unmount()
+  it('uses only the previewed rule on public tools without a recipient',async()=>{
+    const calls=[]
+    const api={post:async(path,body)=>{calls.push({path,body});return path.endsWith('/preview') ? {times:['2099-01-01T09:00+08:00']} : {id:body.id}}}
+    const component=compile('src/components/tools/ScheduleTool.vue','newSchedule',{'./ScheduleConfig.vue':config,'./scheduleRule.js':rules,'./ToolResultFields.vue':resultFields,'./resultParameters.js':params,'../../composables/useHttp.js':{agentApi:api}})
+    const w=mount(component,{props:{page:{...doc,resultSkill:null,title:'读书计划',inputLabel:'书名'},code:tool.code}})
+    await flushPromises();expect(w.text()).not.to.match(/接收|发送|投递/)
+    await w.get('textarea').setValue('论语');await w.get('.rule select').setValue('INTERVAL')
+    await submit(w);expect(calls).to.have.length(1)
+    await new Promise(resolve=>setTimeout(resolve,350));const preview=calls.at(-1)
+    expect(preview.body.rule).to.include({mode:'INTERVAL',unit:'MINUTES',every:90})
+    await submit(w);expect(calls.at(-1).body.fields).to.deep.equal({input:'论语',rule:preview.body.rule})
+    expect(calls.at(-1).body.schedulePersona).to.equal('agent');w.unmount()
   })
-
+  it('restores rich rules, completed counts and a numeric timestamp without using a placeholder date',async()=>{
+    const rule={mode:'CALENDAR',unit:'WEEKS',start:'2099-01-01T00:00',times:['09:00','18:30'],days:[1,3],count:10,misfire:'SKIP',zone:'Asia/Shanghai'}
+    const item={...tool,id:'a',revision:3,nextAt:'4070908800000',period:'RULE',state:'ACTIVE',input:'阅读',ruleJson:JSON.stringify(rule),completed:'2'}
+    const writes=[];const w=fixture('',{get:async path=>path==='/my-schedules'?{items:[item]}:{...doc,resultSkill:null},post:async(path,body)=>{writes.push(body);return {id:'a'}}})
+    await flushPromises();expect(w.text()).not.to.include('Invalid Date');await w.findAll('footer button')[0].trigger('click');await flushPromises()
+    expect(w.get('.rule input[type=number]').attributes('min')).to.equal('3');expect(w.text()).not.to.include('接收账号')
+    await submit(w);expect(writes[0].fields.rule).to.deep.equal(rule);w.unmount()
+  })
   it('hides private parameters, reports task acceptance and uses current revisions for maintenance', async () => {
     const item = { ...tool, ...fields, id: 'a', taskId: 'task1', lastAt: '2026-12-12T01:00:00Z', resultSkill:'message-send',parametersJson:JSON.stringify(fields.parameters),outcome:'ACCEPTED', state: 'ACTIVE', revision: 1 }
     const writes = []
     const wrapper = fixture('', {
-      get: async path => path==='/my-schedules' ? { items: [{ ...item }], reminders: [] } : {...taskTemplates[0],publicationSha:tool.publicationSha},
+      get: async path => path==='/my-schedules' ? { items: [{ ...item }], reminders: [] } : doc,
       post: async (path, body) => {
         writes.push([path, body]); item.revision++; item.state = 'PAUSED'; return { id: item.id }
       }
@@ -186,16 +142,13 @@ describe('个人定时任务', () => {
     await wrapper.findAll('footer button')[1].trigger('click'); await flushPromises()
     expect(wrapper.text()).to.include('已暂停')
     await wrapper.findAll('footer button')[0].trigger('click'); await flushPromises()
-    const f=wrapper.getComponent(frame)
-    expect(f.props('state')).to.deep.equal({schedule:fields})
-    const confirm=wrapper.findAll('dialog')[1];confirm.element.showModal=()=>{};confirm.element.close=()=>{}
-    const edit=f.props('schedule')({...fields,input:'联合国',revision:100,id:'other',autoConsent:true});await flushPromises()
-    expect(writes).to.have.length(1)
-    expect(confirm.text()).to.include('保存后仍为暂停状态').and.not.include('联网检索')
-    await confirm.findAll('button')[1].trigger('click');await edit;await flushPromises()
-    expect(await edit).to.deep.equal({updated:true})
-    expect(writes).to.deep.equal([['/my-schedules/subscriptions/a/pause', { revision: 1 }],
-      ['/my-schedules/subscriptions/a/edit', { revision: 2, autoConsent: true, fields: { ...fields, input: '联合国' } }]])
+    expect(wrapper.get('textarea').element.value).to.equal(fields.input)
+    expect(wrapper.get('input[autocomplete=off]').element.value).to.equal(fields.parameters.account)
+    expect(wrapper.get('.rule input[type=date]').element.value).to.equal(fields.endDate)
+    expect(wrapper.text()).to.include('保存后仍为暂停状态').and.not.include('联网检索')
+    await wrapper.get('textarea').setValue('联合国');await submit(wrapper)
+    expect(writes).to.deep.equal([['/my-schedules/subscriptions/a/pause',{revision:1}],
+      ['/my-schedules/subscriptions/a/edit',{revision:2,autoConsent:true,fields:{input:'联合国',parameters:fields.parameters,rule:rules.initialRule(fields)}}]])
     wrapper.unmount()
   })
 })
