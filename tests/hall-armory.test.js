@@ -1,3 +1,4 @@
+import * as submission from '../src/components/tools/toolSubmission.js'
 import * as materialThumbs from '../src/components/tools/materialThumbnails.js'
 import {orderDownloadState} from '../src/components/tools/orderDownloadState.js'
 import * as pageReturn from '../src/composables/juyiting/useHallPageReturn.js'
@@ -165,21 +166,54 @@ describe('兵工坊',()=>{
     const reads=[];const files={'index.html':'<p>hi</p>','style.css':'','main.js':''};const document=task?{operation:'task',files,inputLabel:'提示',priceWen:12,delivery:'仅供承办者的执行约束'}:{operation:'code',files};const component=compile('src/components/tools/GeneratedTool.vue','draft',{'./TaskTool.vue':{name:'TaskTool',props:['draft','page'],render:()=>null},'./CodeToolFrame.vue':{name:'CodeToolFrame',props:['files'],render:()=>null},'../../stores/api.js':{useApiStore:()=>({})},'../../utils/publicEntryNavigation.js':{publicEntryTarget},'./madeTool.js':{validCode},'../../composables/useHttp.js':{agentApi:{get:async(path,_,options)=>{reads.push([path,options.needAuth]);return {document:{title:'测试工具',description:'工具简介示例',...document},draftSha:'fixture-sha'}}}}});
     const w=mount(component,{props:{draft:true,code},global:{stubs:{RouterLink:true},mocks:{$route:{query:{}}}}});try{await flushPromises();expect(reads).to.deep.equal([[`/my-tools/${code}/draft`,true]]);expect(w.get('aside').text().includes('按页面标价计费')).to.equal(task);expect(w.find('.tool-meta').exists()).to.equal(task);expect((w.get('#tool-intro').element.style.display!=='none')).to.equal(false);await w.get('.tool-name').trigger('click');expect(w.get('#tool-intro').text()).to.equal('工具简介示例');expect((w.get('#tool-intro').element.style.display!=='none')).to.equal(true);await w.get('.tool-name').trigger('click');expect((w.get('#tool-intro').element.style.display!=='none')).to.equal(false);expect(w.text()).not.to.include('仅供承办者的执行约束');if(task)expect(w.get('.tool-meta').text()).to.equal('每次 12 文');if(task){expect(w.getComponent({name:'TaskTool'}).props('draft')).to.equal(true);expect(w.getComponent({name:'TaskTool'}).props('page').publicationSha).to.equal('fixture-sha')}else{expect(w.getComponent({name:'CodeToolFrame'}).props('files')).to.deep.equal(files)}}finally{w.unmount()}
   })
-  it('does not render a platform action and submits once from the authored SDK action',async()=>{
+  it('keeps one intent across busy retries and protects unknown receipts',async()=>{
     const writes=[],navigation=[],route={path:`/quick-tools/${code}/draft`,query:{}};const sha='f'.repeat(64);
-    const component=compile('src/components/tools/TaskTool.vue','trial',{'./materialThumbnails.js':materialThumbs,'./orderDownloadState.js':{orderDownloadState},'./CodeToolFrame.vue':{name:'CodeToolFrame',props:['submit','retryOriginal','selection','readThumbnail'],render:()=>null},'../../composables/juyiting/useHallPageReturn.js':pageReturn,'../../utils/pageReturnState.js':returnState,'../../utils/miniProgramMaterialBridge.js':materialBridge,'../juyiting/HallMaterialPicker.vue':{name:'Picker',render:()=>null},'./ToolActivityFloat.vue':{props:['notice'],render:()=>null},'vue-router':{useRoute:()=>route,useRouter:()=>({replace:r=>navigation.push(r)})},'../../stores/api.js':{useApiStore:()=>({})},'../../stores/global.js':{useGlobalStore:()=>({})},'../../stores/util.js':{useUtilStore:()=>({})},'../../utils/identityScope.js':{createHydratedIdentityScope:()=>'owner'},'../../composables/juyiting/useHallDeliveryReview.js':{useHallDeliveryReview:()=>({})},'./TaskToolResults.vue':{},'../outputs/OutputList.vue':{},'../../composables/useHttp.js':{agentApi:{post:async(...args)=>{writes.push(args);if(writes.length===1)throw Object.assign(Error(),{status:429,code:'TOOL_QUEUE_BUSY'});if(writes.length===2)throw Object.assign(Error(),{status:429,code:'OTHER'});return {code,taskId:'trial-1',publicationSha:sha}}}}});
-    let finishGrant
+    const component=compile('src/components/tools/TaskTool.vue','trial',{'./toolSubmission.js':{...submission,submitWithBackoff:(post,current)=>submission.submitWithBackoff(post,current,async()=>{})},'./materialThumbnails.js':materialThumbs,'./orderDownloadState.js':{orderDownloadState},'./CodeToolFrame.vue':{name:'CodeToolFrame',props:['submit','retryOriginal','selection','readThumbnail'],render:()=>null},'../../composables/juyiting/useHallPageReturn.js':pageReturn,'../../utils/pageReturnState.js':returnState,'../../utils/miniProgramMaterialBridge.js':materialBridge,'../juyiting/HallMaterialPicker.vue':{name:'Picker',render:()=>null},'./ToolActivityFloat.vue':{props:['notice'],render:()=>null},'vue-router':{useRoute:()=>route,useRouter:()=>({replace:r=>navigation.push(r)})},'../../stores/api.js':{useApiStore:()=>({})},'../../stores/global.js':{useGlobalStore:()=>({})},'../../stores/util.js':{useUtilStore:()=>({})},'../../utils/identityScope.js':{createHydratedIdentityScope:()=>'owner'},'../../composables/juyiting/useHallDeliveryReview.js':{useHallDeliveryReview:()=>({})},'./TaskToolResults.vue':{},'../outputs/OutputList.vue':{},'../../composables/useHttp.js':{agentApi:{post:async(...args)=>{writes.push(args);if(writes.length<=3 || writes.length===5)throw Object.assign(Error(),{status:429,code:'TOOL_QUEUE_BUSY'});if(writes.length===4)throw Object.assign(Error(),{status:429,code:'OTHER'});return {code,taskId:'trial-1',publicationSha:sha}}}}});
+    Object.defineProperty(document,'hidden',{value:false,configurable:true})
+    let finishGrant, grants=0
     const pendingGrant = new Promise(resolve=>{finishGrant=resolve})
-    const w=mount(component,{global:{provide:{loginGrantReady:()=>pendingGrant}},props:{code,draft:true,page:{title:'图片生成',priceWen:12,publicationSha:sha}}});try{const frame=w.getComponent({name:'CodeToolFrame'});await flushPromises();expect(writes).to.be.empty;expect(w.find('button').exists()).to.equal(false);const picker=w.getComponent({name:'Picker'});picker.vm.$emit('update:modelValue',[{fileId:'private',version:'2'}]);await flushPromises();const [handle]=frame.props('selection');expect(Object.keys(handle)).to.deep.equal(['id']);expect(handle.id).not.to.equal('private');picker.vm.$emit('update:modelValue',[]);await flushPromises();let reason;try{await frame.props('readThumbnail')(handle.id)}catch(e){reason=e.message}expect(reason).to.equal('选材已变化');expect(writes).to.be.empty;const submitted=frame.props('submit')('一只鸟');await flushPromises();expect(writes).to.be.empty;finishGrant(false);
+    const w=mount(component,{global:{provide:{loginGrantReady:()=>{grants++;return pendingGrant}}},props:{code,draft:true,page:{title:'图片生成',priceWen:12,publicationSha:sha}}});try{const frame=w.getComponent({name:'CodeToolFrame'});await flushPromises();expect(writes).to.be.empty;expect(w.find('button').exists()).to.equal(false);const picker=w.getComponent({name:'Picker'});picker.vm.$emit('update:modelValue',[{fileId:'private',version:'2'}]);await flushPromises();const [handle]=frame.props('selection');expect(Object.keys(handle)).to.deep.equal(['id']);expect(handle.id).not.to.equal('private');picker.vm.$emit('update:modelValue',[]);await flushPromises();let reason;try{await frame.props('readThumbnail')(handle.id)}catch(e){reason=e.message}expect(reason).to.equal('选材已变化');expect(writes).to.be.empty;const submitted=frame.props('submit')('一只鸟');await flushPromises();expect(writes).to.be.empty;finishGrant(false);
       let busyError;try{await submitted}catch(e){busyError=e.message;expect(e).to.include({outcome:'NOT_CREATED',retryMode:'NEW_REQUEST',code:'TOOL_QUEUE_BUSY'})}
-      expect(busyError).to.include('未创建事项');expect(navigation).to.be.empty
+      expect(grants).to.equal(1);expect(busyError).to.include('未创建事项');expect(navigation).to.be.empty
       const unknown=await frame.props('submit')('一只鸟').catch(e=>e)
       expect(unknown).to.include({outcome:'UNKNOWN',retryMode:'SAME_REQUEST'})
       const changed=await frame.props('submit')('改动').catch(e=>e)
-      expect(changed.retryMode).to.equal('SAME_REQUEST');expect(writes.length).to.equal(2)
+      expect(changed.retryMode).to.equal('SAME_REQUEST');expect(writes.length).to.equal(4)
+      expect(writes[0]).to.deep.equal(writes[1]);expect(writes[1]).to.deep.equal(writes[2])
+      expect(await frame.props('retryOriginal')().catch(e=>e)).to.include({outcome:'UNKNOWN',retryMode:'SAME_REQUEST'})
+      expect(writes.length).to.equal(5)
       expect(await frame.props('retryOriginal')()).to.deep.equal({taskId:'trial-1'})
-      expect(writes.length).to.equal(3);expect(writes[1]).to.deep.equal(writes[2])
-      expect(writes[1][2].headers['Idempotency-Key']).not.to.equal(writes[0][2].headers['Idempotency-Key'])
-      expect(writes[0].slice(0,2)).to.deep.equal([`/tool-orders/${code}/draft`,{draftSha:sha,text:'一只鸟'}]);expect(writes[0][2].headers['Idempotency-Key']).to.be.a('string');expect(navigation[0]).to.deep.equal({path:route.path,query:{taskId:'trial-1'}})}finally{w.unmount()}
+      expect(writes.length).to.equal(6);expect(writes[3]).to.deep.equal(writes[4]);expect(writes[4]).to.deep.equal(writes[5])
+      expect(writes[3][2].headers['Idempotency-Key']).not.to.equal(writes[0][2].headers['Idempotency-Key'])
+      expect(writes[0].slice(0,2)).to.deep.equal([`/tool-orders/${code}/draft`,{draftSha:sha,text:'一只鸟'}]);expect(writes[0][2].headers['Idempotency-Key']).to.be.a('string');expect(navigation[0]).to.deep.equal({path:route.path,query:{taskId:'trial-1'}})}finally{delete document.hidden;w.unmount()}
+  })
+})
+
+describe('工具下单错峰',()=>{
+  const busy={status:429,code:'TOOL_QUEUE_BUSY'}
+  beforeEach(()=>Object.defineProperty(document,'hidden',{value:false,configurable:true}))
+  afterEach(()=>{delete document.hidden})
+  it('only retries explicit busy responses and stops immediately at the first receipt',async()=>{
+    const delays=[];let calls=0
+    const result=await submission.submitWithBackoff(async()=>{if(++calls<3)throw busy;return 'receipt'},()=>true,async ms=>delays.push(ms))
+    expect(result).to.equal('receipt');expect(calls).to.equal(3)
+    expect(delays[0]).to.be.within(300,600);expect(delays[1]).to.be.within(2000,2500)
+  })
+  it('never retries uncertain, conflicting or unrelated failures',async()=>{
+    for(const error of [Error('timeout'),{status:409},{status:503,code:busy.code},{status:429,code:'OTHER'}]){
+      let calls=0
+      const result=await submission.submitWithBackoff(async()=>{calls++;throw error},()=>true,async()=>{}).catch(e=>e)
+      expect(result).to.equal(error);expect(calls).to.equal(1)
+    }
+  })
+  it('stops on context change or page hide even if visible again',async()=>{
+    for(const change of ['context','visibilitychange','pagehide']){
+      let calls=0,active=true
+      await submission.submitWithBackoff(async()=>{calls++;throw busy},()=>active,async()=>{
+        if(change==='context')active=false
+        else (change==='pagehide'?window:document).dispatchEvent(new window.Event(change))
+      }).catch(e=>expect(e).to.equal(busy))
+      expect(calls).to.equal(1)
+    }
   })
 })

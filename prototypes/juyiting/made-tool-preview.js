@@ -24,9 +24,13 @@ if (location.hash === '#task-tool') addEventListener('load', () => {
     message.textContent='已收到描述，正在生成图片。';startClock(2000);return;
   }
   if(new URLSearchParams(location.search).get("preview")==="busy"){
-    input.value="一只停在树枝上的蓝色小鸟";button.disabled=false;bar.hidden=false;timer.hidden=true;
-    message.textContent="当前办理人数较多，未创建事项，请稍后再试。";
-    setTimeout(()=>{if(!input.readOnly)bar.hidden=true},6000);
+    input.value="一只停在树枝上的蓝色小鸟";input.readOnly=true;bar.hidden=false;
+    const clock=startClock();message.textContent='正在提交事项';
+    setTimeout(()=>{
+      clearInterval(clock);timer.hidden=true;input.readOnly=false;button.disabled=false;
+      message.textContent='当前办理人数较多，未创建事项，请稍后再试。';
+      setTimeout(()=>{if(!input.readOnly)bar.hidden=true},6000);
+    },2700);
   }
   if(location.search.includes('preview=retry')){input.value='一只停在树枝上的蓝色小鸟';input.readOnly=true;button.disabled=false;button.textContent='重试原请求';bar.hidden=false;timer.hidden=true;message.textContent='提交结果未确认，重试将继续原请求，可能完成下单。'}
   input.oninput = () => { button.disabled = !input.value.trim() };

@@ -18,6 +18,7 @@ import { useUtilStore } from '../../stores/util.js'
 import { useHallDeliveryReview } from '../../composables/juyiting/useHallDeliveryReview.js'
 import { materialThumbnail,selectionHandles } from './materialThumbnails.js'
 import CodeToolFrame from './CodeToolFrame.vue'
+import {queueBusy,submitWithBackoff} from './toolSubmission.js'
 import {orderDownloadState} from './orderDownloadState.js'
 import ToolActivityFloat from './ToolActivityFloat.vue'
 import TaskToolResults from './TaskToolResults.vue'
@@ -107,7 +108,7 @@ async function newRound(){
   previousInputs=null
   return true
 }
-watch([scope,taskId,()=>props.code,()=>props.page.publicationSha,()=>api.authorizationGeneration],async()=>{
+watch([scope,taskId,()=>props.draft,()=>props.code,()=>props.page.publicationSha,()=>api.authorizationGeneration],async()=>{
   if(previousInputs && (previousInputs.owner!==roundScope() || (taskId.value && previousInputs.task!==taskId.value)))previousInputs=null
   const ticket=++generation;restored.value=false;activity.value=null;resultState.value=null;materials.value=[];receipt.value=null;intent.value=null;busy.value=false;text.value='';message.value=''
   if(!scope.value)return
@@ -131,14 +132,17 @@ async function submitFromTool(input){
   if(intent.value && intent.value.text!==input)throw submissionError('请重试原请求。','SUBMISSION_PENDING','UNKNOWN','SAME_REQUEST')
   text.value=input
   if(!scope.value){login();throw Error('请登录后重新点击办理')}
-  const ticket=generation,storage=pendingKey();busy.value=true;message.value='正在提交…'
+  const original=!!intent.value, ticket=generation,storage=pendingKey();busy.value=true;message.value='正在提交…'
   try{
     if(props.page.priceWen>0){
       await loginGrantReady()
       if(ticket!==generation)throw Error('办理现场已切换')
     }
     const i=intent.value||{key:crypto.randomUUID(),sha:props.page.publicationSha,text:text.value,attachments:materials.value.map(({fileId,version})=>({fileId,version}))};sessionStorage.setItem(storage,JSON.stringify(i));intent.value=i
-    const r=await agentApi.post(`/tool-orders/${props.code}${props.draft?'/draft':''}`,{[props.draft?'draftSha':'publicationSha']:i.sha,text:i.text,...(props.page.acceptanceMode==='auto'?{autoConsent:true}:{}),...(i.attachments?.length?{attachments:i.attachments}:{})},{headers:{'Idempotency-Key':i.key}})
+    const path=`/tool-orders/${props.code}${props.draft?'/draft':''}`
+    const body={[props.draft?'draftSha':'publicationSha']:i.sha,text:i.text,...(props.page.acceptanceMode==='auto'?{autoConsent:true}:{}),...(i.attachments?.length?{attachments:i.attachments}:{})}
+    const post=()=>agentApi.post(path,body,{headers:{'Idempotency-Key':i.key}})
+    const r=original?await post():await submitWithBackoff(post,()=>ticket===generation && !pageReturn.held.value && intent.value?.key===i.key)
     if(ticket!==generation)throw Error('办理现场已切换')
     if(r?.code!==props.code || !r.taskId || r.publicationSha!==i.sha)throw Error('invalid receipt')
     previousInputs={owner:roundScope(),task:r.taskId,text:i.text,materials:materials.value.map(m=>({...m}))}
@@ -146,7 +150,7 @@ async function submitFromTool(input){
   }catch(e){
     if(ticket!==generation)throw Error('办理现场已切换')
     if(!intent.value)throw Error('暂时无法保存请求，请检查登录和浏览器存储。')
-    const capacity=e?.status===429 && e.code==='TOOL_QUEUE_BUSY'
+    const capacity=!original && queueBusy(e)
     const invalid=(e?.status===400 && e.code==='INVALID_TASK_INPUT') || (e?.status===404 && e.code==='TASK_INPUT_UNAVAILABLE')
     const changed=e?.status===409 && ['TOOL_PUBLICATION_CHANGED','TOOL_DRAFT_CHANGED'].includes(e.code)
     if(capacity || invalid || changed){
