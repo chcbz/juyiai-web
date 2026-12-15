@@ -90,6 +90,21 @@ describe('个人定时任务', () => {
     expect(writes[0].body).to.deep.equal({id:writes[0].body.id,agentId:'a',code:tool.code,publicationSha:tool.publicationSha,fields:{input:fields.input,parameters:fields.parameters,rule:rules.initialRule({})},autoConsent:true})
     expect(()=>params.resultParameters('message-send',{channel:'SMS',account:'123'})).to.throw();w.unmount()
   })
+  it('requires separate public consent for video and clears consent when the MID changes',async()=>{
+    const writes=[]
+    const page={...doc,resultSkill:'bilibili-publish'}
+    const w=mount(host({post:async(path,body)=>{writes.push(body);return {id:body.id}}}),{props:{page,code:tool.code}})
+    await flushPromises();await w.get('textarea').setValue('示例')
+    await w.get('input[type=email]').setValue('test@example.org')
+    await w.get('input[inputmode=numeric][maxlength="19"]').setValue('123')
+    await submit(w);expect(writes).to.be.empty
+    await w.get('.publication input').setValue(true)
+    await w.get('input[inputmode=numeric][maxlength="19"]').setValue('345')
+    expect(w.get('.publication input').element.checked).to.equal(false)
+    await w.get('.publication input').setValue(true);await submit(w)
+    expect(writes[0].fields.parameters).to.deep.equal({channel:'EMAIL',account:'test@example.org',mid:'345',publish:'PUBLIC'})
+    w.unmount()
+  })
   it('rejects replacement publications, missing identity, malformed rules and draft submissions',async()=>{
     for(const publicationSha of [undefined,'b'.repeat(64)]) {
       const item={...tool,...fields,id:'a',state:'ACTIVE',revision:1,publicationSha,resultSkill:'message-send',parametersJson:JSON.stringify(fields.parameters)}
