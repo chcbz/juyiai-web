@@ -602,7 +602,7 @@
             @replay="emit('open-onboarding', $event)"
           />
 
-          <HallArmory v-if="renderedPanel === 'armory' && hallIdentityScope"
+          <HallArmory ref="armoryPanel" v-if="renderedPanel === 'armory' && hallIdentityScope"
             :key="hallIdentityScope + ':' + apiStore.authorizationGeneration" :agents="operableRosterAgents"
             @optimize="openArmoryDiscussion" />
           <p v-else-if="renderedPanel === 'armory'">请登录后查看自己的工具。</p>
@@ -1022,6 +1022,7 @@ import OutputPreview from '@/components/outputs/OutputPreview.vue'
 import { isTerminalMatter } from '@/composables/juyiting/useHallOrdinaryCancellation'
 import HallOverview from '@/components/juyiting/HallOverview.vue'
 import { useHallPageReturn } from '../../composables/juyiting/useHallPageReturn.js'
+import { armoryDraftSource } from '@/components/tools/armoryDraftSource.js'
 import HallArmory from '@/components/juyiting/HallArmory.vue'
 import HallSchedules from '@/components/juyiting/HallSchedules.vue'
 import HallMinePage from '@/components/juyiting/HallMinePage.vue'
@@ -3043,7 +3044,8 @@ const accountEntryDisabled = computed(() => (isPanelSessionActive.value && !rend
 // Choose once: a resize must not unmount a live conversation or drop its draft.
 const desktopPrivateDock = globalThis.matchMedia?.('(min-width: 800px) and (hover: hover) and (pointer: fine)')?.matches === true
 const privateDock = ref(null)
-const dockServices = { apiStore, chatApi, globalStore, log, showToast, portraitStyle, portraitShortName,
+const armoryPanel = ref(null)
+const dockServices = { draftSource: armoryDraftSource(agentApi, (code, draft) => armoryPanel.value?.refreshDraft(code, draft)), apiStore, chatApi, globalStore, log, showToast, portraitStyle, portraitShortName,
   pageBusy: () => isConversationBusy.value || manualSendPending.value || voiceInteractionLocked.value }
 const hallLeaveHasMeaningfulWork = computed(() => privateDock.value?.hasWork || hasMeaningfulHallLeaveWork({
   draft: draft.value,

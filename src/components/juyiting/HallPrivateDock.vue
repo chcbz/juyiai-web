@@ -1,8 +1,9 @@
 <template>
   <div v-show="!suspended" class="private-dock">
-    <button v-show="!open" ref="launcher" class="pm-launch" type="button" title="密议" aria-label="打开密议"
+    <button v-show="!open" ref="launcher" class="pm-launch" type="button" title="密议" :aria-label="total ? `打开密议，${total} 条未读` : '打开密议'"
       :aria-expanded="open" aria-haspopup="dialog" :style="position" @click="launch" @pointerdown="beginDrag" @pointermove="moveDrag"
       @pointerup="endDrag" @pointercancel="endDrag">
+      <span v-if="total" class="pm-count">{{ total }}</span>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18 3 21l1-6a9 8 0 1 1 3 3Z"/><path d="M8 9h8m-8 4h5"/></svg>
     </button>
     <div v-show="open" class="pm-shade" @click.self="close">
@@ -10,7 +11,7 @@
         @keydown="onKey">
         <div class="pm-handle" aria-hidden="true" @pointerdown="beginSwipe" @pointerup="endSwipe"></div>
         <header>
-          <button v-if="inChat && agents.length > 1" type="button" aria-label="返回好汉列表" @click="showList">
+          <button v-if="inChat && (agents.length > 1 || total)" type="button" aria-label="返回好汉列表" @click="showList">
             <svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg>
           </button>
           <span v-if="inChat" class="pm-face" :style="services.portraitStyle(current)"></span>
@@ -23,18 +24,30 @@
         <p v-if="loading" role="status">正在读取好汉名册…</p>
         <p v-else-if="error" role="alert">名册暂时无法读取。<button type="button" @click="emit('retry')">重试</button></p>
         <p v-else-if="!agents.length">还没有可密议的好汉。<button type="button" @click="navigate('roster')">前往名册</button></p>
+        <p v-if="ready && stale" role="status">密议状态未同步。<button type="button" @click="refresh">重试</button></p>
         <div v-show="ready && !inChat" class="pm-list">
           <input v-model.trim="query" type="search" placeholder="搜索我的好汉" aria-label="搜索我的好汉" />
           <p v-if="!results.length">没有找到好汉。<button type="button" @click="query = ''">清除搜索</button></p>
-          <div v-for="agent in results" :key="agent.agentId" class="pm-row">
+          <div v-for="agent in results" :key="agent.agentId">
+          <div class="pm-row">
             <button type="button" @click="choose(agent)">
               <span class="pm-face" :style="services.portraitStyle(agent)"></span>
               <b>{{ name(agent) }}</b><small v-if="session.hasDraft(agent.agentId) || hasInputs(agent.agentId)">草稿</small>
             </button>
+            <button v-if="count(agent.agentId)" type="button" :aria-label="`查看${name(agent)}的未读话头`"
+              :aria-expanded="expanded === agent.agentId" @click="expanded = expanded === agent.agentId ? '' : agent.agentId">
+              <span class="pm-count">{{ count(agent.agentId) }}</span>
+            </button>
             <button type="button" :aria-label="`${pins.has(agent.agentId) ? '取消置顶' : '置顶'}${name(agent)}`"
-              :aria-pressed="pins.has(agent.agentId)" title="仅本次停留有效" @click="togglePin(agent.agentId)">
+              :aria-pressed="pins.has(agent.agentId)" :disabled="syncing" :title="enabled ? '跨设备同步' : '仅本次停留有效'" @click="togglePin(agent.agentId)">
               <svg viewBox="0 0 24 24"><path d="M9 3h6l-1 7 4 5H6l4-5Zm3 12v6"/></svg>
             </button>
+          </div>
+          <div v-if="expanded === agent.agentId" class="pm-unread">
+            <button v-for="t in threads(agent.agentId)" :key="t.conversationId" type="button" @click="choose(agent, t.conversationId)">
+              <b>{{ t.title || '密议' }}</b><small>{{ t.unreadCount }} 条未读</small>
+            </button>
+          </div>
           </div>
         </div>
         <p v-if="inChat && pageBusy" role="status">原页面正在处理议事，完成后可发送密议。</p>
@@ -45,8 +58,8 @@
           :mention-label="name" :sender-text="chat.senderText" :draft="note" @update:draft="updateNote"
           :has-private-reference="Boolean(chat.draftReference)"
           :conversation-id="chat.conversationId" :conversation-load-error="failed || chat.conversationLoadError"
-          :private-send-blocked="Boolean(pageBusy || failed || chat.conversationLoadError || chat.conversationHistoryLoading)"
-          :conversation-busy="chat.isConversationBusy || restoring || !ready"
+          :private-send-blocked="Boolean(checking || review || pageBusy || failed || chat.conversationLoadError || chat.conversationHistoryLoading)"
+          :conversation-busy="checking || chat.isConversationBusy || restoring || !ready"
           :conversation-history="chat.conversationHistory" :conversation-history-loading="chat.conversationHistoryLoading"
           :conversation-history-error="chat.conversationHistoryError" :conversation-history-has-more="chat.conversationHistoryHasMore"
           :conversation-history-deleting-id="chat.conversationHistoryDeletingId" :connection-status="chat.chatConnectionStatus"
@@ -60,7 +73,7 @@
           @load-older-messages="chat.loadOlderHallMessages" @cancel-deliberation="chat.cancelDeliberation"
           @load-history="chat.loadHallConversationHistory()" @load-more-history="chat.loadMoreHallConversationHistory"
           @new-conversation="session.start" @select-conversation="session.select" @delete-conversation="removeThread"
-          @load-messages="session.refresh" @retry-conversation="session.refresh" @send-message="session.send"
+          @load-messages="session.refresh" @retry-conversation="session.refresh" @send-message="sendChecked"
           @open-workspace="navigate('workspace')">
           <template #draft-reference>
             <div v-if="chat.draftReference" :key="chat.draftReference.text" class="pm-tool-card">
@@ -71,10 +84,19 @@
                 </summary>
                 <div tabindex="0">{{ chat.draftReference.text }}</div>
               </details>
+              <button v-if="chat.draftReference.idea && note.trim() && !review" type="button" class="pm-append"
+                :disabled="checking || !resumable || occupied" @click="prepareEdit">补入草稿</button>
               <button type="button" aria-label="移除工具草稿" title="移除工具草稿，保留补充文字"
-                :disabled="restoring || chat.isConversationBusy || occupied" @click="chat.setDraft(note)">
+                :disabled="checking || restoring || chat.isConversationBusy || occupied" @click="chat.setDraft(note)">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
               </button>
+            </div>
+            <div v-if="review" class="pm-review">
+              <small>原简介：{{ review.before || '未填写' }}</small>
+              <label>修改后 · 仅保存简介，不发消息<textarea v-model="review.description" :disabled="checking" rows="3"></textarea></label>
+              <small>{{ review.description.length }}/1200</small>
+              <button type="button" :disabled="checking" @click="review = null">取消</button>
+              <button type="button" :disabled="checking || !review.description.trim() || review.description.length > 1200 || review.description.trim() === review.before.trim()" @click="saveEdit">确认补入</button>
             </div>
           </template>
           <template #private-tools><slot v-if="visible && !restoring" name="tools" :agent-id="current.agentId" /></template>
@@ -89,6 +111,7 @@ import { computed, nextTick, onBeforeUnmount, provide, reactive, ref, shallowRef
 import { hallPageReturnKey } from '../../composables/juyiting/useHallPageReturn.js'
 import { trapPanelFocus } from '../../composables/juyiting/useHallPanels.js'
 import { isPrivateDockAgent, usePrivateDockSession } from '../../composables/juyiting/usePrivateDockSession.js'
+import { usePrivateInbox } from '../../composables/juyiting/usePrivateInbox.js'
 import PrivateDiscussionPanel from './PrivateDiscussionPanel.vue'
 
 const props = defineProps({ roster: Array, services: Object, identityScope: String, suspended: Boolean,
@@ -100,7 +123,8 @@ const open = ref(false), full = ref(false), listing = ref(true), query = ref('')
 const pins = reactive(new Set()), visited = new Set()
 const agents = shallowRef([])
 const ready = computed(() => !props.loading && !props.error)
-const occupied = computed(() => Boolean(panel.value?.materialPending))
+const checking = ref(false), review = ref(null)
+const occupied = computed(() => checking.value || Boolean(panel.value?.materialPending))
 const name = props.services.portraitShortName
 const session = usePrivateDockSession({ agents, services: props.services, identityScope: toRef(props, 'identityScope'), occupied,
   blocked: computed(() => props.pageBusy || props.suspended || !ready.value || !open.value || listing.value) })
@@ -149,7 +173,10 @@ async function removeThread (thread) {
 }
 const results = computed(() => agents.value.filter(a => name(a).toLowerCase().includes(query.value.toLowerCase()))
   .sort((a, b) => Number(pins.has(b.agentId)) - Number(pins.has(a.agentId))))
-const togglePin = id => pins.has(id) ? pins.delete(id) : pins.add(id)
+const expanded = ref('')
+const { total, count, threads, enabled, syncing, stale, refresh, togglePin } = usePrivateInbox({
+  services: props.services, agents, ready, open, listing, identity: toRef(props, 'identityScope'), current, chat, dialog, active: resumable, pins
+})
 const focusSheet = () => nextTick(() => { if (open.value) dialog.value?.focus({ preventScroll: true }) })
 let entryGeneration = 0
 let returnFocus = null
@@ -166,6 +193,44 @@ function openFor (id) {
   return true
 }
 const note = computed(() => chat.draftReference ? chat.draft.slice(chat.draftReference.text.length + 1) : chat.draft)
+let operation
+function invalidateEdit () { operation?.abort(); operation = null; checking.value = false; review.value = null }
+watch([slotKey, visible, () => chat.draftReference, note, () => props.services.apiStore.authorizationGeneration], invalidateEdit, { flush: 'sync' })
+onBeforeUnmount(invalidateEdit)
+async function checked (action) {
+  const ref = chat.draftReference, source = props.services.draftSource
+  if (!ref || !source || !resumable.value || occupied.value || props.pageBusy) return
+  const ctrl = new AbortController(), agent = current.value, original = note.value
+  operation = ctrl; checking.value = true
+  const live = () => !ctrl.signal.aborted && current.value?.agentId === agent.agentId && visible.value && chat.draftReference === ref && original === note.value
+  try {
+    const apply = await action(source, ref, agent, ctrl.signal, original)
+    if (live()) apply()
+  } catch (e) {
+    if (live()) props.services.showToast(e.message || '未能核对草稿，请稍后重试。')
+  } finally { if (operation === ctrl) { operation = null; checking.value = false } }
+}
+function prepareEdit () {
+  return checked(async (source, ref, agent, signal, original) => {
+    const preview = await source.prepare(ref, agent, signal, original)
+    return () => { review.value = preview }
+  })
+}
+function saveEdit () {
+  if (!review.value) return
+  return checked(async (source, ref, agent, signal) => {
+    const reference = await source.save(ref, agent, signal, review.value.description)
+    return () => { chat.setDraft(reference.text, { reference }); props.services.showToast('已补入草稿，未发送消息。') }
+  })
+}
+function sendChecked (input) {
+  if (checking.value || review.value) return false
+  if (!chat.draftReference || !props.services.draftSource) return session.send(input)
+  return checked(async (source, ref, agent, signal) => {
+    await source.resolve(ref, agent, signal)
+    return () => { checking.value = false; session.send(input) }
+  })
+}
 function updateNote (value) {
   const reference = chat.draftReference
   chat.setDraft(reference ? reference.text + (value ? `\n${value}` : '') : value, { reference })
@@ -183,7 +248,7 @@ async function prefillTool (id, instruction, sourceCurrent = () => true, tool = 
   }
   const inputs = panel.value.materialDraft().inputs
   const reference = tool?.title && tool.revision && tool.code
-    ? { title: tool.title, revision: tool.revision, code: tool.code, text: instruction } : null
+    ? { title: tool.title, revision: tool.revision, code: tool.code, text: instruction, draftSha: tool.draftSha, idea: tool.idea } : null
   const previous = chat.draftReference
   if (previous && previous.text === instruction && previous.code === reference?.code &&
       previous.revision === reference.revision && previous.title === reference.title) return true
@@ -194,8 +259,8 @@ async function prefillTool (id, instruction, sourceCurrent = () => true, tool = 
   props.services.showToast('已带入工具草稿说明，请确认后发送。')
   return true
 }
-function choose (agent) {
-  if (!ready.value || !session.choose(agent.agentId)) return
+function choose (agent, thread) {
+  if (!ready.value || !session.choose(agent.agentId, thread)) return
   entryGeneration++
   visited.add(agent.agentId)
   listing.value = false
@@ -206,6 +271,7 @@ function showList () { entryGeneration++; listing.value = true; query.value = ''
 function launch (event) {
   if (dragged && event.detail) return
   open.value = true
+  if (total.value) return showList()
   if (ready.value && agents.value.length === 1) choose(agents.value[0])
   else focusSheet()
 }
@@ -286,6 +352,9 @@ function endSwipe (event) {
 .pm-launch, header button, .pm-row button, p button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .pm-launch { pointer-events: auto; position: absolute; bottom: max(18%, 110px); right: 16px; width: 48px; height: 48px; border-radius: 50%; background: #fffaf0; color: #a33724; border: 1px solid #d9b88d; box-shadow: 0 4px 16px #49251430; touch-action: none; }
+.pm-count { display:inline-block; padding:2px 6px; border-radius:12px; color:#fff; background:#ab3424; font:600 12px/16px system-ui; }
+.pm-launch .pm-count { position:absolute; top:-5px; right:-5px; }
+.pm-unread button { width:100%; display:flex; align-items:center; gap:8px; min-height:44px; padding:0 12px 0 48px; color:inherit; font:inherit; background:#f8eedf; border:0; cursor:pointer; }
 .pm-launch svg { width: 26px; height: 26px; }
 .pm-shade { position: absolute; inset: 0; pointer-events: auto; background: #38201016; }
 .pm-sheet { display: flex; flex-direction: column; position: absolute; bottom: 18px; right: 18px; width: 416px; height: min(720px, 100% - 36px); overflow: hidden; border-radius: 18px; border: 1px solid #d9ba94; background: #fffaf0; box-shadow: 0 12px 46px #391d1133; outline: none; }
@@ -308,6 +377,12 @@ p button, small, [aria-pressed=true], header button:hover { color: #a33724; }
 .pm-tool-card small { font-size:12px; color:#87533b; }
 .pm-tool-card details div { overflow:auto; max-height:14vh; white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px; line-height:1.6; margin-top:6px; }
 .pm-tool-card button { background:none; color:inherit; border:none; font-size:20px; width:44px; height:44px; cursor:pointer; }
+.pm-tool-card .pm-append { width:auto; flex-shrink:0; font:600 13px system-ui; color:#9c3322; }
+.pm-review { max-height:28vh; overflow:auto; padding:8px; font-size:13px; overflow-wrap:anywhere; }
+.pm-review small,.pm-review label { display:block; margin-bottom:4px; }
+.pm-review textarea { display:block; width:100%; box-sizing:border-box; padding:6px; border:1px solid #d8baa1; border-radius:8px; font:inherit; }
+.pm-review button { min-height:40px; padding:0 12px; color:#9c3322; border:0; background:none; cursor:pointer; }
+.pm-review button:disabled { opacity:.5; }
 .pm-sheet :deep(.composer-send) { margin-left: auto; }
 .pm-sheet :deep(.composer-more), .pm-sheet :deep(.composer-inline-voice), .pm-sheet :deep(.composer-context),
 .pm-sheet :deep(.context-summary strong), .pm-sheet :deep(.context-summary small) { display: none; }

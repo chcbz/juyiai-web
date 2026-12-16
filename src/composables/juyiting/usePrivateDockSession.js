@@ -25,20 +25,26 @@ export function usePrivateDockSession ({ agents, identityScope, services, blocke
     else return true
     return false
   }
-  async function restore () {
+  async function restore (requested) {
     const id = conversationAgent.value?.agentId
     if (!id || disposed || busy.value) return false
     const ticket = ++generation
     loading.value = true
     failed.value = ''
     try {
-      const rows = await chat.loadHallConversationHistory()
+      let rows = await chat.loadHallConversationHistory()
       if (disposed || ticket !== generation || id !== conversationAgent.value?.agentId) return false
       if (chat.conversationHistoryError.value) {
         failed.value = chat.conversationHistoryError.value
         return false
       }
-      const thread = remembered.has(id) ? remembered.get(id) : rows[0]?.id
+      const thread = requested || (remembered.has(id) ? remembered.get(id) : rows[0]?.id)
+      while (requested && !rows.some(row => row.id === requested) && chat.conversationHistoryHasMore.value) {
+        const size = rows.length
+        rows = await chat.loadMoreHallConversationHistory()
+        if (disposed || ticket !== generation || id !== conversationAgent.value?.agentId) return false
+        if (rows.length <= size) break
+      }
       if (!thread) return true
       if (!rows.some(row => row.id === thread)) {
         failed.value = '原话头不在最近记录中，请从议事记录重选或另起话头。'
@@ -47,15 +53,20 @@ export function usePrivateDockSession ({ agents, identityScope, services, blocke
       return await chat.selectHallConversation(thread)
     } finally { if (ticket === generation) loading.value = false }
   }
-  function choose (id) {
+  function choose (id, requested) {
     const agent = agents.value.find(item => item.agentId === id && isPrivateDockAgent(item))
     if (disposed || !agent) return false
     const previous = conversationAgent.value?.agentId
-    if (id === previous) return true
+    if (id === previous) {
+      if (!requested || requested === chat.conversationId.value) return true
+      if (!canMove()) return false
+      restoring = restore(requested)
+      return true
+    }
     if (!canMove()) return false
     if (previous && !failed.value) remembered.set(previous, chat.conversationId.value)
     if (!context.enterPrivateConversation(agent)) return false
-    restoring = restore()
+    restoring = restore(requested)
     return true
   }
   function send (input) {

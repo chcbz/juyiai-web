@@ -1,3 +1,4 @@
+import { armoryDraftSource } from '../src/components/tools/armoryDraftSource.js'
 import { Dock } from './helpers/private-dock-probe.js'
 import { makerInstruction } from '../src/components/tools/armoryIdeas.js'
 import { isTerminalMatter } from '../src/composables/juyiting/useHallOrdinaryCancellation.js'
@@ -77,7 +78,7 @@ const loadActualHallForIntegration = (mocks, id, exposePrefill = false) => {
     .replace(/^import\s+(\w+)\s+from\s+['"][^'"]+['"];?\s*$/gm, (_line, name) => `var ${name} = mocks.${name}`)
     .replace(/import\.meta\.env/g, 'mocks.env')
     .replace('export default', 'return')
-  return new Function('Vue', 'mocks', body)(Vue, { useHallSelectedOutputReview, selectionKey, useHallDeliveryReview, useHallAgentProfileCapabilities, useHallAgentAbilitiesEditor, useExternalServicePolicy, assignedTaskTarget, useHallSkillCapabilities, currentBountyAssignmentRevision, ...mocks })
+  return new Function('Vue', 'mocks', body)(Vue, { armoryDraftSource, useHallSelectedOutputReview, selectionKey, useHallDeliveryReview, useHallAgentProfileCapabilities, useHallAgentAbilitiesEditor, useExternalServicePolicy, assignedTaskTarget, useHallSkillCapabilities, currentBountyAssignmentRevision, ...mocks })
 }
 
 const createHallIntegrationMocks = ({ mode, LibraryPanel, TaskWorkspacePanel, workspaceState = null, counters }) => {

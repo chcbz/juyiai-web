@@ -136,6 +136,10 @@ function saveIdea(){return run(async()=>{
     note.value='草稿状态已变化。请先复制要保留的内容，再返回兵工坊重新读取。'
   }
 })}
+defineExpose({ refreshDraft(code, draft) {
+  const tool=items.value.find(t=>t.code===code)
+  if(tool && !ctrl.signal.aborted)syncTool(tool,draft)
+} })
 function syncTool(tool,d){
   Object.assign(tool,{changed:d.changed,published:d.published,listed:d.listed,title:d.document.title,description:d.document.description,operation:d.document.operation})
 }
@@ -201,7 +205,8 @@ async function handoff(tool){
   if(ctrl.signal.aborted || selected.value!==tool.code || !makers.value.some(a=>a.agentId===id))return
   syncTool(tool,d)
   emit('optimize',{mode:'PRIVATE',taskId:null,targetAgentId:id,instruction:makerInstruction(tool.code,d),
-    reference:{title:d.document.title,revision:d.revision,code:tool.code}})
+    reference:{title:d.document.title,revision:d.revision,code:tool.code,
+      ...(d.draftSha ? {draftSha:d.draftSha,idea:d.document.operation==='idea'} : {})}})
 }
 async function loadWxacode(code, transparent = false) {
   const image = await agentApi.get(`/my-tools/${encodeURIComponent(code)}/wxacode`, transparent ? { transparent: true } : {}, options)

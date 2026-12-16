@@ -20,6 +20,58 @@ describe('Hall private dock', () => {
     }
   })
   after(() => { for (const key of installed) delete globalThis[key] })
+  it('refreshes an authoritative snapshot after pin and never reads from a summary', async () => {
+    const writes = []
+    const state = { pins: [], threads: [{ agentId: 'a1', conversationId: '42', title: '工具说明', generation: '1', messageId: '95', throughSequence: '2', unreadCount: '2' }] }
+    const w = mount(Dock, { props: { identityScope: 'user', roster, services: services({
+      get: async path => path === '/capabilities' ? { privateInbox: true } : state,
+      post: async (path, body) => { writes.push([path, body]); state.pins = [{ agentId: 'a1', pinned: true, revision: '1' }] }
+    }) } })
+    const hidden = Object.getOwnPropertyDescriptor(document, 'hidden')
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false })
+    try {
+      await w.get('.pm-launch').trigger('click'); await flushPromises()
+      expect(w.get('.pm-launch .pm-count').text()).to.equal('2')
+      await w.get('[aria-label="查看吴用的未读话头"]').trigger('click')
+      expect(w.get('.pm-unread').text()).to.include('工具说明')
+      await w.get('[aria-label="置顶吴用"]').trigger('click'); await flushPromises()
+      expect(writes).to.deep.equal([['/private/pin', { agentId: 'a1', expectedRevision: '0', pinned: true }]])
+      expect(w.get('.pm-row').text()).to.include('吴用')
+      await w.setProps({ roster: [roster[0]] }); await flushPromises()
+      expect(w.find('.pm-count').exists()).to.equal(false)
+    } finally { w.unmount(); if (hidden) Object.defineProperty(document, 'hidden', hidden); else delete document.hidden }
+  })
+  it('previews manual changes, commits the exact idea once, and never sends the supplement', async () => {
+    const f = ideaFixture(), network = services()
+    network.draftSource = f.source
+    const w = mount(Dock, { props: { identityScope: 'user', roster, services: network } })
+    try {
+      expect(await w.vm.prefillTool('a0', f.ref.text, undefined, f.ref)).to.equal(true)
+      await w.get('textarea').setValue('周末出发')
+      await w.get('.pm-append').trigger('click'); await flushPromises()
+      expect(w.get('.pm-review textarea').element.value).to.equal('两天一夜\n周末出发')
+      expect(f.writes).to.be.empty
+      await w.get('.pm-review textarea').setValue('周六早上出发')
+      await w.get('.pm-review button:last-child').trigger('click'); await flushPromises()
+      expect(f.writes).to.deep.equal([[`/my-tools/${f.ref.code}/basics`, { revision: 7, title: '出游助手', description: '周六早上出发' }]])
+      expect(w.get('.pm-tool-card').text()).to.include('第 8 版')
+      expect(w.get('textarea').element.value).to.equal('')
+      expect(w.find('.pm-review').exists()).to.equal(false)
+    } finally { w.unmount() }
+  })
+  it('keeps note and blocks sending when the server draft changed', async () => {
+    const f = ideaFixture(), notes = [], requests = []
+    const network = { ...services({ create: (...args) => requests.push(args) }), draftSource: f.source, showToast: m => notes.push(m) }
+    const w = mount(Dock, { props: { identityScope: 'user', roster, services: network } })
+    try {
+      await w.vm.prefillTool('a0', f.ref.text, undefined, f.ref)
+      await w.get('textarea').setValue('我的补充'); f.draft.revision++
+      await w.get('.probe-send').trigger('click'); await flushPromises()
+      expect(requests).to.be.empty; expect(f.writes).to.be.empty
+      expect(notes.at(-1)).to.include('已有变化')
+      expect(w.get('textarea').element.value).to.equal('我的补充')
+    } finally { w.unmount() }
+  })
   it('does not read on list, filters ACL, searches, pins, preserves text while closed and resets on revocation', async () => {
     let reads = 0
     const invalid = [{ systemAgent: true }, { canOperate: false }, { boundToMe: false }, { agentId: ' ' }]
@@ -208,5 +260,54 @@ describe('Hall private dock', () => {
     const failed = session({ list: async () => { throw Error('offline') } })
     try { failed.choose('a0'); await flushPromises(); expect(failed.failed.value).not.to.equal(''); expect(failed.send()).to.equal(false) }
     finally { failed.dispose() }
+  })
+})
+
+import { parsePrivateInbox, privateTailVisible } from '../src/composables/juyiting/usePrivateInbox.js'
+describe('Private inbox', () => {
+  const t = { agentId: 'a1', conversationId: '42', title: '草稿说明', generation: '1', messageId: '9007199254740993', throughSequence: '2', unreadCount: '2' }
+  it('keeps counts exact and only includes allowed subjects', () => {
+    const data = parsePrivateInbox({ pins: [], threads: [t, { ...t, conversationId: '43' }, { ...t, agentId: 'other' }] }, roster)
+    expect(data.total).to.equal('4')
+    expect(data.threads.get('42').messageId).to.equal(t.messageId)
+    for (const thread of [{ ...t, generation: '0' }, { ...t, throughSequence: 3 }, { ...t, unreadCount: '3' }]) {
+      expect(() => parsePrivateInbox({ pins: [], threads: [thread] }, roster)).to.throw()
+    }
+  })
+  it('does not acknowledge hidden, detached or unfocused content', () => {
+    expect(privateTailVisible(null, t.messageId)).to.equal(false)
+    expect(privateTailVisible(document.createElement('div'), t.messageId)).to.equal(false)
+  })
+})
+
+import { armoryDraftSource } from '../src/components/tools/armoryDraftSource.js'
+import { makerInstruction } from '../src/components/tools/armoryIdeas.js'
+function ideaFixture () {
+  const code = 't_' + 'a'.repeat(22), writes = [], confirmed = []
+  const draft = { revision: 7, draftSha: 'a'.repeat(64), document: { title: '出游助手', description: '两天一夜', operation: 'idea' } }
+  const ref = { code, title: draft.document.title, text: makerInstruction(code, draft), draftSha: draft.draftSha, revision: 7, idea: true }
+  const api = {
+    get: async path => path === `/my-tools/${code}/draft` ? structuredClone(draft) : { agentId: 'a0', skills: { status: 'AVAILABLE', items: [{ skillKey: 'tool-maker', installationVerified: true, runtimeState: 'RUNTIME_READY' }] } },
+    post: async (path, body) => {
+      writes.push([path, body]); draft.document.description = body.description; draft.revision++; draft.draftSha = 'b'.repeat(64)
+      return { revision: 8 }
+    }
+  }
+  return { draft, ref, api, writes, confirmed, source: armoryDraftSource(api, (...args) => confirmed.push(args)) }
+}
+describe('Armory explicit basics action', () => {
+  for (const mode of ['conflict', 'timeout', 'revoked', 'newer', 'aborted']) it(`does not report a successful save on ${mode}`, async () => {
+    const f = ideaFixture(), ctrl = new AbortController()
+    if (mode === 'aborted') ctrl.abort()
+    if (mode === 'revoked') f.api.get = async () => { throw new Error('revoked') }
+    f.api.post = async () => {
+      f.writes.push(1)
+      if (mode === 'newer') { f.draft.revision = 9; return { revision: 8 } }
+      throw Object.assign(new Error(), { status: mode === 'conflict' ? 409 : 504 })
+    }
+    let error
+    try { await f.source.save(f.ref, roster[0], ctrl.signal, '补充说明') } catch (e) { error = e }
+    expect(error).to.exist; expect(f.confirmed).to.be.empty
+    expect(f.writes).to.have.length(['aborted', 'revoked'].includes(mode) ? 0 : 1)
   })
 })
