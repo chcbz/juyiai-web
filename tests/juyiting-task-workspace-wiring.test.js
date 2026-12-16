@@ -278,6 +278,17 @@ describe('C07A task workspace wiring', () => {
   })
 })
 
+describe('private dock availability', () => {
+  it('enables touch devices without a trial URL and preserves the legacy fallback', () => {
+    const source = hallSource.slice(hallSource.indexOf('const desktopPrivateDock ='), hallSource.indexOf('const privateDock = ref(null)'))
+    const enabled = new Function('globalThis', `${source}\nreturn desktopPrivateDock`)
+    const touch = { matchMedia: () => ({ matches: false }) }
+    expect(enabled({ ...touch, visualViewport: { addEventListener () {} } })).to.equal(true)
+    expect(enabled(touch)).to.equal(false)
+    expect(enabled({ matchMedia: () => ({ matches: true }) })).to.equal(true)
+  })
+})
+
 describe('discussion entry drafts', () => {
   const agent = { agentId: 'agent-draft', displayName: '吴用', providerDisplayName: null, isMine: false, availability: 'online' }
   const task = { id: 'task-draft', title: '议事测试', status: 'assigned', assignedAgentIds: [agent.agentId], assignedTarget: agent }

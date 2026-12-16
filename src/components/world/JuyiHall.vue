@@ -3043,7 +3043,7 @@ watch(() => deliveryReview.operation.value.receipt, receipt => {
 const accountEntryDisabled = computed(() => (isPanelSessionActive.value && !renderedWorkbenchPage.value) || voiceInteractionLocked.value)
 // Choose once: a resize must not unmount a live conversation or drop its draft.
 const desktopPrivateDock = globalThis.matchMedia?.('(min-width: 800px) and (hover: hover) and (pointer: fine)')?.matches === true ||
-  (router.currentRoute.value.query.privateDock === '1' && Boolean(globalThis.visualViewport?.addEventListener))
+  typeof globalThis.visualViewport?.addEventListener === 'function'
 const privateDock = ref(null)
 const armoryPanel = ref(null)
 const draftSource = armoryDraftSource(agentApi, (code, draft) => armoryPanel.value?.refreshDraft(code, draft))
