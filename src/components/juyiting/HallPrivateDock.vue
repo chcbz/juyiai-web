@@ -60,7 +60,9 @@
           @load-history="chat.loadHallConversationHistory()" @load-more-history="chat.loadMoreHallConversationHistory"
           @new-conversation="session.start" @select-conversation="session.select" @delete-conversation="removeThread"
           @load-messages="session.refresh" @retry-conversation="session.refresh" @send-message="session.send"
-          @open-workspace="navigate('workspace')" />
+          @open-workspace="navigate('workspace')">
+          <template #private-tools><slot v-if="visible && !restoring" name="tools" :agent-id="current.agentId" /></template>
+        </PrivateDiscussionPanel>
       </section>
     </div>
   </div>
@@ -133,13 +135,48 @@ const results = computed(() => agents.value.filter(a => name(a).toLowerCase().in
   .sort((a, b) => Number(pins.has(b.agentId)) - Number(pins.has(a.agentId))))
 const togglePin = id => pins.has(id) ? pins.delete(id) : pins.add(id)
 const focusSheet = () => nextTick(() => { if (open.value) dialog.value?.focus({ preventScroll: true }) })
+let entryGeneration = 0
+let returnFocus = null
+// A named entry is not a launcher click: never fall back to a different agent.
+function openFor (id) {
+  const agent = agents.value.find(a => a.agentId === id)
+  if (!agent || props.suspended || !ready.value) {
+    props.services.showToast('暂时无法打开这位好汉的密议，请稍后重试。')
+    return false
+  }
+  if (!choose(agent)) return false
+  if (!open.value) returnFocus = document.activeElement
+  open.value = true
+  return true
+}
+async function prefillTool (id, instruction, sourceCurrent = () => true) {
+  if (typeof instruction !== 'string' || !instruction.trim() || !openFor(id)) return false
+  const ticket = entryGeneration
+  await session.whenRestored()
+  await nextTick()
+  const currentEntry = () => ticket === entryGeneration && sourceCurrent() && visible.value && current.value?.agentId === id &&
+    !restoring.value && !failed.value && !chat.conversationLoadError && !chat.isConversationBusy && !occupied.value
+  if (!currentEntry() || !panel.value) {
+    if (ticket === entryGeneration && visible.value) props.services.showToast('暂未带入工具说明，请在密议就绪后从兵工坊重试。')
+    return false
+  }
+  const inputs = panel.value.materialDraft().inputs
+  if (chat.draft === instruction && !inputs.length) return true
+  if ((chat.draft || inputs.length) && !globalThis.confirm?.('这段密议已有未发送的文字或资料。替换为工具草稿说明？取消会保留原稿。')) return false
+  if (!currentEntry() || !panel.value.applyMaterialDraft([])) return false
+  chat.setDraft(instruction)
+  props.services.showToast('已带入工具草稿说明，请确认后发送。')
+  return true
+}
 function choose (agent) {
   if (!ready.value || !session.choose(agent.agentId)) return
+  entryGeneration++
   visited.add(agent.agentId)
   listing.value = false
   focusSheet()
+  return true
 }
-function showList () { listing.value = true; query.value = ''; focusSheet() }
+function showList () { entryGeneration++; listing.value = true; query.value = ''; focusSheet() }
 function launch (event) {
   if (dragged && event.detail) return
   open.value = true
@@ -148,8 +185,13 @@ function launch (event) {
 }
 function close () {
   if (!open.value) return false
+  entryGeneration++
   open.value = full.value = false
-  nextTick(() => { if (!props.suspended) launcher.value?.focus({ preventScroll: true }) })
+  const target = returnFocus
+  returnFocus = null
+  nextTick(() => {
+    if (!props.suspended && !open.value) (target?.isConnected && target !== document.body ? target : launcher.value)?.focus({ preventScroll: true })
+  })
   return true
 }
 function navigate (target) { close(); emit(target) }
@@ -179,9 +221,9 @@ watch([ready, () => props.roster], ([ok, roster]) => {
   if (lostCurrent) showList()
   else if (open.value && next.length === 1 && !current.value) choose(next[0])
 }, { immediate: true })
-onBeforeUnmount(session.dispose)
+onBeforeUnmount(() => { entryGeneration++; session.dispose() })
 const sending = computed(() => chat.isSubmitting || chat.isAwaitingReply || chat.isStreaming || Boolean(chat.activeRequest && chat.isConversationBusy))
-defineExpose({ back, sending, hasWork: computed(() => sending.value || panel.value?.materialOccupied || chat.hasUnsentText || [...views.values()].some(view => view.inputs.length)) })
+defineExpose({ openFor, prefillTool, back, sending, hasWork: computed(() => sending.value || panel.value?.materialOccupied || chat.hasUnsentText || [...views.values()].some(view => view.inputs.length)) })
 
 const position = ref({})
 let drag, dragged = false, startY

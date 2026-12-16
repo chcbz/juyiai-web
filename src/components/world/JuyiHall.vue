@@ -604,7 +604,7 @@
 
           <HallArmory v-if="renderedPanel === 'armory' && hallIdentityScope"
             :key="hallIdentityScope + ':' + apiStore.authorizationGeneration" :agents="operableRosterAgents"
-            @optimize="openMaterialDeliberation($event)" />
+            @optimize="openArmoryDiscussion" />
           <p v-else-if="renderedPanel === 'armory'">请登录后查看自己的工具。</p>
           <HallSchedules v-if="renderedPanel === 'schedules' && hallIdentityScope" @open-task="openPendingTaskDetail"
             :key="hallIdentityScope + ':' + apiStore.authorizationGeneration" />
@@ -999,7 +999,11 @@
       :suspended="props.onboardingVisible || returnBlocking || workbenchMenuOpen || voiceInteractionLocked ||
         selectedOutputReview.open.value || deliveryReview.dialogOpen.value || (chatMode === 'private' && panelFrames.includes('chat'))"
       @retry="Promise.all([loadRosterAgents(), loadPersonaCatalog()])"
-      @roster="openPanel('agents')" @workspace="openBabaoBox" />
+      @roster="openPanel('agents')" @workspace="openBabaoBox">
+      <template #tools="{ agentId }">
+        <HallSchedules :key="agentId" :agent-id="agentId" :disabled="voiceInteractionLocked" />
+      </template>
+    </HallPrivateDock>
 
     <transition name="toast">
       <div v-if="toast" class="toast" role="status" aria-live="polite">{{ toast }}</div>
@@ -3236,13 +3240,20 @@ const handleStartAgentConversation = (candidate) => {
     showToast('只可与自家好汉密议')
     return false
   }
-  if (!openPanel('chat', { consumeAgentSelection: true })) return false
-  taskWorkspaceBinding.selectExplicitActor(agent)
+  if (!privateDock.value?.openFor(agent.agentId)) return false
   playAgentSelect()
-  enterPrivateConversation(agent)
-  markAgentSpeaking(agent, '入席密议', 'system')
-  showToast(`正与 ${portraitShortName(agent)} 密议`)
   return true
+}
+
+const openArmoryDiscussion = intent => {
+  if (renderedPanel.value !== 'armory' || intent?.mode !== 'PRIVATE' || intent.taskId !== null || intent.inputs?.length ||
+      !resolvePermittedConversationAgent({ agentId: intent.targetAgentId })) {
+    showToast('制作好汉已不可用，请重新选择。')
+    return false
+  }
+  const origin = materialPrefillGeneration
+  return privateDock.value?.prefillTool(intent.targetAgentId, intent.instruction,
+    () => origin === materialPrefillGeneration && renderedPanel.value === 'armory') ?? false
 }
 
 // A local handoff is not execution admission. Normal send remains the only writer.

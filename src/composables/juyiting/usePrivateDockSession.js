@@ -15,6 +15,7 @@ export function usePrivateDockSession ({ agents, identityScope, services, blocke
     conversationTask, chatMode, outgoingMetadata: ref({}), restoreByThread: true })
   const remembered = new Map()
   let generation = 0
+  let restoring = null
   const loading = ref(false), failed = ref('')
   const busy = computed(() => chat.isConversationBusy.value || loading.value || chat.conversationHistoryLoading.value)
   let disposed = false
@@ -54,7 +55,7 @@ export function usePrivateDockSession ({ agents, identityScope, services, blocke
     if (!canMove()) return false
     if (previous && !failed.value) remembered.set(previous, chat.conversationId.value)
     if (!context.enterPrivateConversation(agent)) return false
-    void restore()
+    restoring = restore()
     return true
   }
   function send (input) {
@@ -95,7 +96,7 @@ export function usePrivateDockSession ({ agents, identityScope, services, blocke
     chat.disposeHallConversation()
   }
   return { chat, conversationAgent, choose, send, failed, loading, dispose, refresh,
-    revoke, hasDraft: chat.hasPrivateDraft,
+    whenRestored: () => restoring, revoke, hasDraft: chat.hasPrivateDraft,
     select: id => move(chat.selectHallConversation, id), remove: id => move(chat.deleteHallConversation, id),
     start: () => move(chat.newHallConversation, { notify: false }) }
 }

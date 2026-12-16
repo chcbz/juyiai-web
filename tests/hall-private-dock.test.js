@@ -76,6 +76,45 @@ describe('Hall private dock', () => {
       reads[1]({ items: [] }); await flushPromises(); expect(s.loading.value).to.equal(false)
     } finally { s.dispose() }
   })
+  it('shares a named entry with the launcher and asks before replacing text or fixed inputs', async () => {
+    let reads = 0, sends = 0
+    const w = mount(Dock, { props: { identityScope: 'user', roster, services: services({
+      list: async () => { reads++; return { items: [] } }, create: () => { sends++ } }) } })
+    const confirm = globalThis.confirm
+    try {
+      expect(w.vm.openFor('not-mine')).to.equal(false)
+      expect(w.vm.openFor('a1')).to.equal(true); await flushPromises()
+      await w.get('textarea').setValue('原稿')
+      const files = [{ fileId: '44', version: '2' }]
+      w.vm.$refs.panel.attach(files)
+      await w.get('[aria-label="收起密议"]').trigger('click'); await w.get('.pm-launch').trigger('click')
+      expect(w.get('textarea').element.value).to.equal('原稿')
+      globalThis.confirm = () => false
+      expect(await w.vm.prefillTool('a1', '工具说明')).to.equal(false)
+      expect(w.vm.$refs.panel.materialDraft().inputs).to.deep.equal(files)
+      expect(w.get('textarea').element.value).to.equal('原稿')
+      globalThis.confirm = () => true
+      expect(await w.vm.prefillTool('a1', '工具说明')).to.equal(true)
+      expect(w.vm.$refs.panel.materialDraft().inputs).to.deep.equal([])
+      expect(w.get('textarea').element.value).to.equal('工具说明')
+      expect(reads).to.equal(1); expect(sends).to.equal(0)
+    } finally { globalThis.confirm = confirm; w.unmount() }
+  })
+  it('rejects closed, stale and superseded tool prefills while loading the named conversation', async () => {
+    let finish
+    const w = mount(Dock, { props: { identityScope: 'user', roster, services: services({
+      list: () => new Promise(resolve => { finish = resolve }) }) } })
+    try {
+      const first = w.vm.prefillTool('a0', '第一份')
+      const second = w.vm.prefillTool('a0', '第二份')
+      finish({ items: [] }); expect(await first).to.equal(false); expect(await second).to.equal(true)
+      expect(w.get('textarea').element.value).to.equal('第二份')
+      const late = w.vm.prefillTool('a1', '第三份'); await w.get('[aria-label="收起密议"]').trigger('click')
+      finish({ items: [] }); expect(await late).to.equal(false)
+      expect(await w.vm.prefillTool('a1', '原页面已离开', () => false)).to.equal(false)
+      expect(w.get('textarea').element.value).to.equal('')
+    } finally { w.unmount() }
+  })
   it('distinguishes unavailable, empty and sole-agent direct entry', async () => {
     const w = mount(Dock, { props: { identityScope: 'user', roster: [], services: services(), error: true } })
     try {

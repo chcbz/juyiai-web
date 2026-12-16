@@ -243,7 +243,8 @@ describe('C07A task workspace wiring', () => {
     expect(assignTaskSource).not.to.include('selectExplicitActor')
     expect(assignTaskSource).not.to.include('markExplicitActor')
     expect(autoAssignTaskSource).not.to.include('ExplicitActor')
-    expect(conversationSource.indexOf('taskWorkspaceBinding.selectExplicitActor(agent)')).to.be.lessThan(conversationSource.indexOf('enterPrivateConversation(agent)'))
+    expect(conversationSource).to.include('privateDock.value?.openFor(agent.agentId)')
+    expect(conversationSource).not.to.include('taskWorkspaceBinding.')
     expect(conversationSource).not.to.include('markExplicitActor')
     const unmountStart = hallSource.lastIndexOf('onUnmounted(() => {')
     expect(unmountStart).to.be.greaterThan(-1)
@@ -301,6 +302,7 @@ describe('discussion entry drafts', () => {
           canStartAgentConversation: () => true,
           resolvePermittedConversationAgent: () => agent,
           operableRosterAgents: ref([agent]),
+          renderedPanel: ref('agents'), privateDock: ref({ openFor: id => { contexts.push(['dock', id]); return true } }),
           openPanel: panel => { panels.push(panel); return true },
           enterPrivateConversation: (...values) => contexts.push(['private', ...values]),
           enterBountyDiscussion: value => contexts.push(['bounty', value]),
@@ -315,9 +317,15 @@ describe('discussion entry drafts', () => {
         const action = new Function(...Object.keys(mocks), `${source}\nreturn ${name}`)(...Object.values(mocks))
         action(...args)
         expect(draft.value).to.equal(initial)
+        if (name === 'handleStartAgentConversation') {
+          expect(contexts).to.deep.equal([['dock', agent.agentId]])
+          expect(panels).to.deep.equal([])
+          expect(bindings).to.deep.equal([])
+          return
+        }
         expect(panels).to.deep.equal(['chat'])
         expect(contexts).to.have.length(1)
-        expect(contexts[0][0]).to.equal(name === 'handleStartAgentConversation' || args.length === 2 && name === 'briefSelectedTask' ? 'private' : 'bounty')
+        expect(contexts[0][0]).to.equal(args.length === 2 && name === 'briefSelectedTask' ? 'private' : 'bounty')
         if (name !== 'briefSelectedTask') expect(bindings).to.deep.equal([agent])
       })
     }

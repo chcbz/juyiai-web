@@ -6,6 +6,7 @@ import * as pageReturn from '../../src/composables/juyiting/useHallPageReturn.js
 const Probe = defineComponent({ props: ['draft', 'initialPrivateInputs'], setup (props, { emit, expose }) {
   let inputs = props.initialPrivateInputs || []
   expose({ captureView: () => ({}), resumeView () {}, materialDraft: () => ({ inputs }),
+    applyMaterialDraft: value => { inputs = value; return true },
     attach: value => { inputs = value }, get materialOccupied () { return inputs.length > 0 } })
   return () => h('textarea', {
   value: props.draft, onInput: e => emit('update:draft', e.target.value) })

@@ -70,7 +70,7 @@ const loadActualHallForIntegration = (mocks, id, exposePrefill = false) => {
   const relativePath = '../src/components/world/JuyiHall.vue'
   const filename = new URL(relativePath, import.meta.url).pathname
   const source = readFileSync(new URL(relativePath, import.meta.url), 'utf8')
-  const { descriptor } = parse(exposePrefill ? source.replace('</script>', '\ndefineExpose({ openMaterialDeliberation, openPanel })\n</script>') : source, { filename })
+  const { descriptor } = parse(exposePrefill ? source.replace('</script>', '\ndefineExpose({ openMaterialDeliberation, openPanel, handleStartAgentConversation, openArmoryDiscussion })\n</script>') : source, { filename })
   const body = compileScript(descriptor, { id, inlineTemplate: true }).content
     .replace(/^import\s+\{([^}]+)\}\s+from\s+['"]vue['"];?\s*$/gm, vueImportToVar)
     .replace(/^import\s+\{([^}]+)\}\s+from\s+['"][^'"]+['"];?\s*$/gm, (_line, imports) => `var { ${imports} } = mocks`)
@@ -432,13 +432,19 @@ describe('C07 JuyiHall task workspace integration', () => {
     mocks.useHallChatContext = () => context
     const reads = []
     mocks.chatApi.list = async (_, args) => { reads.push(args.search); return { items: [] } }
-    const Hall = loadActualHallForIntegration(mocks, 'private-dock-' + mode)
+    const Hall = loadActualHallForIntegration(mocks, 'private-dock-' + mode, true)
     const wrapper = mount(Hall, { attachTo: document.body, global: { stubs: { 'var-icon': true } } })
     try {
       await wrapper.get('.pm-launch').trigger('click'); await flushPrefill()
       expect(reads[0].conversationScopeKey).to.equal('agent:personal')
       expect(wrapper.get('.pm-sheet').text()).to.include('原页面正在处理')
       await wrapper.get('.pm-sheet textarea').setValue('私聊草稿')
+      await wrapper.get('[aria-label="收起密议"]').trigger('click')
+      expect(wrapper.vm.handleStartAgentConversation({ agentId: 'other' })).to.equal(false)
+      expect(wrapper.vm.handleStartAgentConversation({ agentId: 'personal' })).to.equal(true)
+      await flushPrefill()
+      expect(wrapper.get('.pm-sheet textarea').element.value).to.equal('私聊草稿')
+      expect(reads).to.have.length(1)
       await wrapper.get('[aria-label="收起密议"]').trigger('click')
       expect(context.chatMode.value).to.equal(mode)
       expect(context.conversationAgent.value.agentId).to.equal('original')
