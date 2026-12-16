@@ -51,34 +51,7 @@
           </div>
         </div>
         <p v-if="inChat && pageBusy" role="status">原页面正在处理议事，完成后可发送密议。</p>
-        <section v-if="inChat && linked" class="pm-linked" aria-label="草稿密议">
-          <div><b>{{ chat.draftReference.title }}</b> · 第 {{ chat.draftReference.revision }} 版
-            <button type="button" :disabled="checking" @click="leaveDraft">返回日常密议</button>
-          </div>
-          <small>仅讨论这份草稿。只有点击「请好汉按此修改」才授权修改简介。</small>
-          <div v-for="turn in linkedThread?.turns" :key="turn.request.requestId" class="pm-turn">
-            <p>你：{{ turn.request.content }}</p>
-            <p v-if="turn.answer">{{ name(current) }}：{{ turn.answer }}</p>
-            <small role="status">{{ turn.status }}</small>
-          </div>
-          <button v-if="pendingTurn" type="button" :disabled="checking" @click="readLinked">查询本次结果</button>
-          <button v-if="pendingTurn?.retryable" type="button" :disabled="checking" @click="retryLinked">用原请求重试</button>
-          <button v-if="conflict" type="button" :disabled="checking" @click="reloadIdea">核对新版</button>
-          <template v-if="review">
-            <p v-if="review.previous">上次编辑：{{ review.previous }}</p>
-            <p>原简介：{{ review.before }}</p>
-            <label>修改后简介<textarea v-model="review.description" rows="4" :disabled="checking || !!pendingTurn" /></label>
-            <button :disabled="checking || !!pendingTurn" @click="review = null">取消</button>
-            <button :disabled="!canApply" @click="saveEdit">仅保存，不发消息</button>
-            <button :disabled="!canApply" @click="sendLinked(true)">请好汉按此修改</button>
-          </template>
-          <template v-else>
-            <label>补充或提问<textarea :value="note" rows="3" :disabled="checking || (!!pendingTurn && !pendingTurn.accepted)" @input="updateNote($event.target.value)" /></label>
-            <button v-if="note.trim()" :disabled="linkedBlocked || (command && !command.text)" @click="prepareEdit">{{ command ? '仅补入草稿' : '预览补入' }}</button>
-            <button :disabled="linkedBlocked || !!command" @click="sendLinked(false)">发给{{ name(current) }}讨论</button>
-          </template>
-        </section>
-        <PrivateDiscussionPanel v-if="current" v-show="inChat && !linked" ref="panel" embedded-private
+        <PrivateDiscussionPanel v-if="current" v-show="inChat" ref="panel" embedded-private
           :key="slotKey" :initial-private-inputs="views.get(slotKey)?.inputs"
           :identity-scope="identityScope" :identity-epoch="services.apiStore.authorizationGeneration"
           :selected-agent="current" :target-text="name(current)" :scope-hint="`agent:${current.agentId}`"
@@ -143,7 +116,7 @@
 import { computed, nextTick, onBeforeUnmount, provide, reactive, ref, shallowRef, toRef, watch } from 'vue'
 import { hallPageReturnKey } from '../../composables/juyiting/useHallPageReturn.js'
 import { trapPanelFocus } from '../../composables/juyiting/useHallPanels.js'
-import { isPrivateDockAgent, usePrivateDockSession, draftTurn, submitTurn, readTurn } from '../../composables/juyiting/usePrivateDockSession.js'
+import { isPrivateDockAgent, usePrivateDockSession } from '../../composables/juyiting/usePrivateDockSession.js'
 import { usePrivateInbox } from '../../composables/juyiting/usePrivateInbox.js'
 import PrivateDiscussionPanel from './PrivateDiscussionPanel.vue'
 
@@ -207,117 +180,9 @@ async function removeThread (thread) {
 const results = computed(() => agents.value.filter(a => name(a).toLowerCase().includes(query.value.toLowerCase()))
   .sort((a, b) => Number(pins.has(b.agentId)) - Number(pins.has(a.agentId))))
 const expanded = ref('')
-const { total, count, threads, enabled, draftEnabled, syncing, stale, refresh, togglePin } = usePrivateInbox({
+const { total, count, threads, enabled, syncing, stale, refresh, togglePin } = usePrivateInbox({
   services: props.services, agents, ready, open, listing, identity: toRef(props, 'identityScope'), current, chat, dialog, active: resumable, pins
 })
-const linked = computed(() => Boolean(chat.draftReference?.idea && (draftEnabled.value || chat.draftReference.scoped)))
-const draftThreads = reactive(new Map())
-const linkedKey = computed(() => JSON.stringify([current.value?.agentId, chat.draftReference?.code]))
-const linkedThread = computed(() => draftThreads.get(linkedKey.value))
-const pendingTurn = computed(() => linkedThread.value?.turns.at(-1)?.pending ? linkedThread.value.turns.at(-1) : null)
-const linkedBlocked = computed(() => checking.value || !resumable.value || props.pageBusy || conflict.value || !!pendingTurn.value)
-const canApply = computed(() => !linkedBlocked.value && review.value?.description.trim() && review.value.description.length <= 1200 &&
-  review.value.description.trim() !== review.value.before.trim())
-let pollTimer
-function leaveDraft () {
-  if (checking.value) return
-  if ((note.value || review.value) && !globalThis.confirm?.('返回日常密议会清空本次未提交的编辑，是否继续？')) return
-  chat.setDraft('')
-}
-watch([linkedKey, visible, linked], () => {
-  clearTimeout(pollTimer)
-  if (visible.value && linked.value && pendingTurn.value) pollTimer = setTimeout(readLinked, 1000)
-})
-watch([() => props.identityScope, () => props.services.apiStore.authorizationGeneration], () => draftThreads.clear(), { flush: 'sync' })
-onBeforeUnmount(() => clearTimeout(pollTimer))
-function sendLinked (edit) {
-  if (!linked.value || linkedBlocked.value || (edit ? !canApply.value : command.value || review.value)) return
-  return checked(async (source, card, agent, signal, original) => {
-    await source.resolve(card, agent, signal)
-    if (signal.aborted) return
-    const key = linkedKey.value
-    if (!draftThreads.has(key)) draftThreads.set(key, { turns: [], id: null })
-    const thread = draftThreads.get(key)
-    const request = draftTurn(card, agent.agentId, thread.id, original, edit ? review.value.description.trim() : undefined)
-    thread.turns.push({ request, pending: true, original, status: '正在提交…' })
-    const turn = thread.turns.at(-1)
-    try {
-      turn.accepted = await submitTurn(props.services.chatApi, request, signal)
-      thread.id = turn.accepted.conversationId
-      turn.status = '已受理，等待好汉回复…'
-    } catch (e) {
-      if ([400, 403, 404, 409].includes(e.status)) {
-        turn.pending = false; turn.status = '未受理，请核对草稿及好汉权限。'
-        if (e.status === 409) throw Object.assign(new Error('请先核对新版。'), { code: 'DRAFT_CHANGED' })
-        return () => {}
-      }
-      turn.status = '受理结果未知，请先查询。'
-      return () => {}
-    }
-    return () => { review.value = null; updateNote(''); clearTimeout(pollTimer); pollTimer = setTimeout(readLinked, 1500) }
-  })
-}
-// Only an explicit retry can re-submit, with the original body and idempotency key.
-function retryLinked () {
-  const turn = pendingTurn.value
-  if (!turn?.retryable || turn.accepted || checking.value || !linked.value) return
-  return checked(async (source, card, agent, signal, original) => {
-    const { contextRef, intent } = turn.request
-    if (original !== turn.original || card.draftSha !== contextRef.draftSha || String(card.revision) !== contextRef.version ||
-      (intent.description && review.value?.description.trim() !== intent.description)) throw Error('内容已变化，请先查询原请求。')
-    await source.resolve(card, agent, signal)
-    if (signal.aborted) return
-    const accepted = await submitTurn(props.services.chatApi, turn.request, signal)
-    return () => {
-      turn.accepted = accepted
-      turn.retryable = false
-      linkedThread.value.id = accepted.conversationId
-      turn.status = '已受理，等待好汉回复…'
-      review.value = null; updateNote('')
-      pollTimer = setTimeout(readLinked, 1500)
-    }
-  })
-}
-function readLinked () {
-  const turn = pendingTurn.value, thread = linkedThread.value
-  if (!turn || !linked.value || !visible.value || checking.value) return
-  clearTimeout(pollTimer)
-  return checked(async (source, card, agent, signal) => {
-    let row
-    try { row = await readTurn(props.services.chatApi, turn.request, turn.accepted, signal) } catch (e) {
-      if (e.status !== 404 || turn.accepted) throw e
-      return () => {
-        turn.status = '暂未查到受理记录。可继续查询，或按原内容重试。'
-        turn.retryable = true
-      }
-    }
-    const edit = turn.request.intent.description
-    let fresh
-    if (row.state !== 'RUNNING' && edit) {
-      try { fresh = await source.verifyEdit(card, agent, signal, edit) } catch { /* the response alone is not a write receipt */ }
-    }
-    return () => {
-      if (!turn.accepted && turn.original === note.value && (!edit || review.value?.description.trim() === edit)) {
-        review.value = null; updateNote('')
-      }
-      turn.accepted = { conversationId: row.conversationId, generation: row.generation }
-      turn.retryable = false
-      thread.id = row.conversationId
-      if (row.state === 'RUNNING') {
-        turn.status = '等待好汉回复…'
-        if ((turn.polls = (turn.polls || 0) + 1) < 30) pollTimer = setTimeout(readLinked, 3000)
-        return
-      }
-      turn.pending = false
-      turn.answer = row.state === 'RESULT_COMMITTED' ? row.content : ''
-      turn.status = turn.answer ? '已回复' : '本次密议未完成。'
-      if (edit) {
-        turn.status = fresh ? `已核对第 ${fresh.revision} 版简介` : '未能确认修改，请回兵工坊核对。'
-        if (fresh) chat.setDraft(fresh.text + (note.value ? `\n${note.value}` : ''), { reference: fresh })
-      }
-    }
-  })
-}
 const focusSheet = () => nextTick(() => { if (open.value) dialog.value?.focus({ preventScroll: true }) })
 let entryGeneration = 0
 let returnFocus = null
@@ -392,7 +257,7 @@ async function commitEdit (source, ref, agent, signal, description) {
   return () => { chat.setDraft(reference.text, { reference }); props.services.showToast('已补入草稿，未发送消息。') }
 }
 function sendChecked (input) {
-  if (linked.value || checking.value || review.value || conflict.value || command.value) return false
+  if (checking.value || review.value || conflict.value || command.value) return false
   if (!chat.draftReference || !props.services.draftSource) return session.send(input)
   return checked(async (source, ref, agent, signal) => {
     await source.resolve(ref, agent, signal)
@@ -416,7 +281,7 @@ async function prefillTool (id, instruction, sourceCurrent = () => true, tool = 
   }
   const inputs = panel.value.materialDraft().inputs
   const reference = tool?.title && tool.revision && tool.code
-    ? { title: tool.title, revision: tool.revision, code: tool.code, text: instruction, draftSha: tool.draftSha, idea: tool.idea, scoped: Boolean(tool.idea && draftEnabled.value) } : null
+    ? { title: tool.title, revision: tool.revision, code: tool.code, text: instruction, draftSha: tool.draftSha, idea: tool.idea } : null
   const previous = chat.draftReference
   if (previous && previous.text === instruction && previous.code === reference?.code &&
       previous.revision === reference.revision && previous.title === reference.title) return true
@@ -475,7 +340,6 @@ watch([ready, () => props.roster], ([ok, roster]) => {
     if (allowed.has(id)) continue
     visited.delete(id)
     session.revoke(id)
-    for (const key of draftThreads.keys()) if (JSON.parse(key)[0] === id) draftThreads.delete(key)
     for (const [key, view] of views) if (view.id === id) views.delete(key)
   }
   agents.value = next
@@ -568,9 +432,4 @@ p button, small, [aria-pressed=true], header button:hover { color: #a33724; }
   .pm-launch { right: 12px; bottom: max(23%, 132px); }
 }
 .pm-sheet.full { inset: 0; box-sizing: border-box; height: 100%; width: 100%; border-radius: 0; }
-.pm-linked { flex:1; overflow:auto; padding:16px; color:#513826; line-height:1.6; overflow-wrap:anywhere; }
-.pm-linked textarea { display:block; box-sizing:border-box; width:100%; padding:10px; border:1px solid #d8baa1; border-radius:8px; font:inherit; }
-.pm-linked button { min-height:42px; padding:6px 10px; background:transparent; border:0; color:#9c3322; font:600 14px system-ui; }
-.pm-linked button:disabled { opacity:.5; }
-.pm-turn { white-space:pre-wrap; border-bottom:1px solid #dbc9b6; margin-bottom:12px; }
 </style>

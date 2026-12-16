@@ -60,14 +60,5 @@ export function armoryDraftSource (api, updated) {
     if (!signal.aborted) updated(ref.code, fresh)
     return { ...ref, revision: fresh.revision, draftSha: fresh.draftSha, text: makerInstruction(ref.code, fresh) }
   }
-  async function verifyEdit (ref, agent, signal, description) {
-    const d = await load(ref.code, signal)
-    if (Number(d.revision) !== Number(ref.revision) + 1 || d.draftSha === ref.draftSha || d.document.operation !== 'idea' ||
-      d.document.title !== ref.title || d.document.description !== description) throw changed()
-    await verifyMaker(agent, signal)
-    if (signal.aborted) throw unavailable()
-    updated(ref.code, d)
-    return { ...ref, revision: d.revision, draftSha: d.draftSha, text: makerInstruction(ref.code, d) }
-  }
-  return { resolve, prepare, save, latest, verifyEdit }
+  return { resolve, prepare, save, latest }
 }
