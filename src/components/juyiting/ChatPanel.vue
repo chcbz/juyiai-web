@@ -430,6 +430,7 @@ marked.setOptions({
 
 const props = defineProps({
   embeddedPrivate: Boolean,
+  initialPrivateInputs: Array,
   privateSendBlocked: Boolean,
   agents: { type: Array, default: () => [] },
   connectionStatus: { type: String, default: '' },
@@ -831,7 +832,7 @@ watch(() => `${materialIdentityKey.value}\u0000${taskId.value}\u0000${props.conv
   materialPickerLoading.value = false
   materialRefresh = null
   pendingMaterials.value = []
-  privateSelectedMaterials.value = []
+  privateSelectedMaterials.value = props.embeddedPrivate && props.initialPrivateInputs ? [...props.initialPrivateInputs] : []
   typedSelectedSourceIds.value = new Set()
   typedMaterialScope.value = 'TASK_DEFAULT'
   draftMaterialScope.value = 'TASK_DEFAULT'
@@ -883,9 +884,31 @@ const applyMaterialDraft = inputs => {
   }
   return true
 }
-const materialOccupied = computed(() => Boolean(materialWriteUnresolved.value || materialUploadPending.value ||
-  materialUploadBusy.value || materialSelectionBusy.value || materialActionBusy.value || pendingMaterials.value.length || privateSelectedMaterials.value.length))
-defineExpose({ materialOccupied, materialDraft, prepareMaterialDraft, applyMaterialDraft })
+const materialPending = computed(() => Boolean(materialWriteUnresolved.value || materialUploadPending.value ||
+  materialUploadBusy.value || materialSelectionBusy.value || materialActionBusy.value || pendingMaterials.value.length))
+const materialOccupied = computed(() => materialPending.value || Boolean(privateSelectedMaterials.value.length))
+const captureView = () => {
+  const box = messageBoxRef.value
+  if (!box?.clientHeight) return null
+  const bounds = box.getBoundingClientRect()
+  const row = !followingMessages.value && [...box.querySelectorAll('[data-history-row]')].find(el => {
+    const rect = el.getBoundingClientRect()
+    return rect.bottom > bounds.top && rect.top < bounds.bottom
+  })
+  return { selection: composerRef.value?.readSelection(),
+    anchor: row ? { id: row.dataset.historyRow, offset: row.getBoundingClientRect().top - bounds.top } : null }
+}
+const resumeView = view => {
+  composerRef.value?.restoreSelection(view.selection)
+  const box = messageBoxRef.value
+  if (!box || !view.anchor) return
+  const row = [...box.querySelectorAll('[data-history-row]')].find(el => el.dataset.historyRow === view.anchor.id)
+  if (!row) return
+  followingMessages.value = false
+  hasUnseenMessages.value = false
+  box.scrollTop += row.getBoundingClientRect().top - box.getBoundingClientRect().top - view.anchor.offset
+}
+defineExpose({ captureView, resumeView, materialPending, materialOccupied, materialDraft, prepareMaterialDraft, applyMaterialDraft })
 onBeforeUnmount(() => {
   if (isPrivateDiscussion.value) emit('update:material-refs', [])
   materialSelectionGeneration++

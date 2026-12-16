@@ -1,6 +1,7 @@
 // Shared input contract for the three existing discussion panels; no extra component layer.
 export const discussionPanelProps = {
   embeddedPrivate: Boolean,
+  initialPrivateInputs: Array,
   privateSendBlocked: Boolean,
   agents: { type: Array, default: () => [] },
   matterReadOnly: { type: Boolean, default: false },

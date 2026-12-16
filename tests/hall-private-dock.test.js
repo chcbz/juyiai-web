@@ -44,9 +44,37 @@ describe('Hall private dock', () => {
       await w.get('.pm-launch').trigger('click')
       expect(w.get('textarea').element.value).to.equal('单独的密议')
       expect(reads).to.equal(1)
-      await w.setProps({ error: true, roster: [] }); expect(w.emitted('revoked')).to.equal(undefined)
-      await w.setProps({ error: false, roster: [roster[1]] }); expect(w.emitted('revoked')).to.have.length(1)
+      await w.setProps({ error: true, roster: [] }); expect(w.get('textarea').element.value).to.equal('单独的密议')
+      await w.setProps({ error: false, roster: [roster[1]] }); expect(w.find('textarea').exists()).to.equal(false)
+      await w.setProps({ roster }); await w.findAll('.pm-row')[1].get('button').trigger('click'); await flushPromises()
+      expect(w.get('textarea').element.value).to.equal('')
     } finally { w.unmount() }
+  })
+  it('keeps other agents and their attachment-only drafts when an inactive subject loses access', async () => {
+    const w = mount(Dock, { props: { identityScope: 'user', roster, services: services() } })
+    const choose = async i => { await w.findAll('.pm-row')[i].get('button').trigger('click'); await flushPromises() }
+    const back = () => w.get('[aria-label="返回好汉列表"]').trigger('click')
+    const files = [{ fileId: '44', version: '2' }]
+    try {
+      await w.get('.pm-launch').trigger('click'); await choose(0)
+      w.vm.$refs.panel.attach(files); await back(); await choose(1)
+      expect(w.vm.$refs.panel.materialDraft().inputs).to.deep.equal([])
+      await w.get('textarea').setValue('乙'); await back()
+      expect(w.get('.pm-row').text()).to.include('草稿'); await choose(0)
+      expect(w.vm.$refs.panel.materialDraft().inputs).to.deep.equal(files)
+      await w.setProps({ roster: [roster[0]] }); await w.setProps({ roster }); await back(); await choose(1)
+      expect(w.get('textarea').element.value).to.equal(''); await back(); await choose(0)
+      expect(w.vm.$refs.panel.materialDraft().inputs).to.deep.equal(files)
+    } finally { w.unmount() }
+  })
+  it('ignores a revoked read even after immediate reauthorization of the same agent', async () => {
+    const reads = []
+    const s = session({ list: () => new Promise(resolve => reads.push(resolve)) })
+    try {
+      s.choose('a0'); s.revoke('a0'); s.choose('a0')
+      reads[0]({ items: [] }); await flushPromises(); expect(s.loading.value).to.equal(true)
+      reads[1]({ items: [] }); await flushPromises(); expect(s.loading.value).to.equal(false)
+    } finally { s.dispose() }
   })
   it('distinguishes unavailable, empty and sole-agent direct entry', async () => {
     const w = mount(Dock, { props: { identityScope: 'user', roster: [], services: services(), error: true } })
@@ -70,6 +98,17 @@ describe('Hall private dock', () => {
       await s.select('101'); expect(s.chat.draft.value).to.equal('甲旧')
       await choose('a1'); expect(s.chat.draft.value).to.equal('乙')
       old = '103'; await choose('a0'); expect(s.failed.value).to.include('重选'); expect(s.send()).to.equal(false)
+    } finally { s.dispose() }
+  })
+  it('discards only a successfully deleted thread and preserves its empty slot', async () => {
+    let deny = true
+    const s = session({ list: async (_, { search }) => ({ items: [{ ...search, id: '101' }] }),
+      getById: async (_, id, opts) => opts.onSuccess([]), delete: async () => { if (deny) throw Error('offline') } })
+    try {
+      s.choose('a0'); await flushPromises(); s.chat.setDraft('旧稿'); s.start(); s.chat.setDraft('新稿')
+      await s.select('101'); expect(await s.remove('101')).to.equal(false); expect(s.chat.draft.value).to.equal('旧稿')
+      deny = false; expect(await s.remove('101')).to.equal(true); expect(s.chat.draft.value).to.equal('新稿')
+      await s.select('101'); expect(s.chat.draft.value).to.equal(''); expect(s.hasDraft('a0')).to.equal(true)
     } finally { s.dispose() }
   })
   it('sends only the chosen subject and fences page work, attachments and overlapping sends', async () => {

@@ -992,13 +992,13 @@
     </template><template #preview><OutputPreview v-if="reviewPreviewItem" :item="reviewPreviewItem" :load="reviewOutputs.preview" :context-key="reviewOutputs.cacheKey.value" /></template></HallDeliveryReviewDialog>
 
     <HallPrivateDock v-if="homeActivated && hallIdentityScope" ref="privateDock"
-      :key="JSON.stringify([hallIdentityScope, apiStore.authorizationGeneration, dockEpoch])"
+      :key="JSON.stringify([hallIdentityScope, apiStore.authorizationGeneration])"
       :identity-scope="hallIdentityScope" :services="dockServices" :roster="operableRosterAgents"
       :loading="rosterLoading || catalogLoading" :error="Boolean(rosterError || catalogError)"
       :page-busy="isConversationBusy || manualSendPending || voiceInteractionLocked"
       :suspended="props.onboardingVisible || returnBlocking || workbenchMenuOpen || voiceInteractionLocked ||
         selectedOutputReview.open.value || deliveryReview.dialogOpen.value || (chatMode === 'private' && panelFrames.includes('chat'))"
-      @retry="Promise.all([loadRosterAgents(), loadPersonaCatalog()])" @revoked="dockEpoch++"
+      @retry="Promise.all([loadRosterAgents(), loadPersonaCatalog()])"
       @roster="openPanel('agents')" @workspace="openBabaoBox" />
 
     <transition name="toast">
@@ -3037,7 +3037,6 @@ watch(() => deliveryReview.operation.value.receipt, receipt => {
 
 const accountEntryDisabled = computed(() => (isPanelSessionActive.value && !renderedWorkbenchPage.value) || voiceInteractionLocked.value)
 const privateDock = ref(null)
-const dockEpoch = ref(0)
 const dockServices = { apiStore, chatApi, globalStore, log, showToast, portraitStyle, portraitShortName,
   pageBusy: () => isConversationBusy.value || manualSendPending.value || voiceInteractionLocked.value }
 const hallLeaveHasMeaningfulWork = computed(() => privateDock.value?.hasWork || hasMeaningfulHallLeaveWork({

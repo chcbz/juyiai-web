@@ -29,7 +29,7 @@
           <div v-for="agent in results" :key="agent.agentId" class="pm-row">
             <button type="button" @click="choose(agent)">
               <span class="pm-face" :style="services.portraitStyle(agent)"></span>
-              <b>{{ name(agent) }}</b><small v-if="session.hasDraft(agent.agentId)">草稿</small>
+              <b>{{ name(agent) }}</b><small v-if="session.hasDraft(agent.agentId) || hasInputs(agent.agentId)">草稿</small>
             </button>
             <button type="button" :aria-label="`${pins.has(agent.agentId) ? '取消置顶' : '置顶'}${name(agent)}`"
               :aria-pressed="pins.has(agent.agentId)" title="仅本次停留有效" @click="togglePin(agent.agentId)">
@@ -39,6 +39,7 @@
         </div>
         <p v-if="inChat && pageBusy" role="status">原页面正在处理议事，完成后可发送密议。</p>
         <PrivateDiscussionPanel v-if="current" v-show="inChat" ref="panel" embedded-private
+          :key="slotKey" :initial-private-inputs="views.get(slotKey)?.inputs"
           :identity-scope="identityScope" :identity-epoch="services.apiStore.authorizationGeneration"
           :selected-agent="current" :target-text="name(current)" :scope-hint="`agent:${current.agentId}`"
           :mention-label="name" :sender-text="chat.senderText" :draft="chat.draft" @update:draft="chat.setDraft"
@@ -57,7 +58,7 @@
           @retain-message-windows="chat.retainMessageWindows" @load-message-window="chat.loadMessageWindow"
           @load-older-messages="chat.loadOlderHallMessages" @cancel-deliberation="chat.cancelDeliberation"
           @load-history="chat.loadHallConversationHistory()" @load-more-history="chat.loadMoreHallConversationHistory"
-          @new-conversation="session.start" @select-conversation="session.select" @delete-conversation="session.remove"
+          @new-conversation="session.start" @select-conversation="session.select" @delete-conversation="removeThread"
           @load-messages="session.refresh" @retry-conversation="session.refresh" @send-message="session.send"
           @open-workspace="navigate('workspace')" />
       </section>
@@ -74,20 +75,60 @@ import PrivateDiscussionPanel from './PrivateDiscussionPanel.vue'
 
 const props = defineProps({ roster: Array, services: Object, identityScope: String, suspended: Boolean,
   loading: Boolean, error: Boolean, pageBusy: Boolean })
-const emit = defineEmits(['retry', 'roster', 'workspace', 'revoked'])
+const emit = defineEmits(['retry', 'roster', 'workspace'])
 provide(hallPageReturnKey, null)
 const launcher = ref(null), dialog = ref(null), panel = ref(null)
 const open = ref(false), full = ref(false), listing = ref(true), query = ref('')
 const pins = reactive(new Set()), visited = new Set()
 const agents = shallowRef([])
 const ready = computed(() => !props.loading && !props.error)
-const occupied = computed(() => Boolean(panel.value?.materialOccupied))
+const occupied = computed(() => Boolean(panel.value?.materialPending))
 const name = props.services.portraitShortName
 const session = usePrivateDockSession({ agents, services: props.services, identityScope: toRef(props, 'identityScope'), occupied,
   blocked: computed(() => props.pageBusy || props.suspended || !ready.value || !open.value || listing.value) })
 const { conversationAgent: current, failed, loading: restoring } = session
 const chat = reactive(session.chat)
 const inChat = computed(() => ready.value && !listing.value && Boolean(current.value))
+// Each mounted editor belongs to exactly one subject/thread (including the empty slot).
+// Snapshot the outgoing DOM before Vue hides or replaces it, never from a hidden box.
+const views = reactive(new Map())
+const keyFor = (id, thread) => JSON.stringify([id, thread || ''])
+const slotKey = computed(() => current.value && keyFor(current.value.agentId, chat.conversationId))
+const visible = computed(() => open.value && inChat.value && !props.suspended)
+const hasInputs = id => Boolean(current.value?.agentId === id && panel.value?.materialOccupied) ||
+  [...views].some(([key, view]) => key !== slotKey.value && view.id === id && view.inputs.length)
+watch([slotKey, visible], ([key, shown], [oldKey, wasShown]) => {
+  if (!oldKey) return
+  const [id, thread] = JSON.parse(oldKey)
+  if (!visited.has(id)) return
+  // First send adopts the empty slot. It is not history navigation.
+  if (!thread && id === current.value?.agentId && chat.conversationId && chat.selectedHallConversationId !== chat.conversationId) {
+    views.delete(oldKey)
+    return
+  }
+  // A temporary empty slot can be mounted while history resolves. Its DOM
+  // has not restored selection yet. Keep the last confirmed position instead.
+  const previous = views.get(oldKey)
+  const view = previous || (wasShown && panel.value?.captureView?.())
+  if (view && (!shown || key !== oldKey)) {
+    // An upload may have completed after the list hid this editor.
+    views.set(oldKey, { ...view, id, inputs: panel.value.materialDraft().inputs })
+  }
+})
+const resumable = computed(() => visible.value && !restoring.value && !chat.isConversationBusy && !chat.conversationLoadError)
+watch([slotKey, visible, resumable], async ([key, shown, ready], _, onCleanup) => {
+  if (!shown || !ready || !views.has(key)) return
+  let stale = false
+  onCleanup(() => { stale = true })
+  await nextTick()
+  if (stale || key !== slotKey.value || !resumable.value) return
+  panel.value?.resumeView?.(views.get(key))
+  views.delete(key)
+}, { flush: 'post' })
+async function removeThread (thread) {
+  const id = current.value?.agentId
+  if (await session.remove(thread)) views.delete(keyFor(id, thread))
+}
 const results = computed(() => agents.value.filter(a => name(a).toLowerCase().includes(query.value.toLowerCase()))
   .sort((a, b) => Number(pins.has(b.agentId)) - Number(pins.has(a.agentId))))
 const togglePin = id => pins.has(id) ? pins.delete(id) : pins.add(id)
@@ -124,15 +165,23 @@ function onKey (event) {
 watch(() => props.suspended, value => { if (value) close() })
 watch([ready, () => props.roster], ([ok, roster]) => {
   if (!ok) return
-  agents.value = roster.filter(isPrivateDockAgent)
-  if ([...visited].some(id => !agents.value.some(a => a.agentId === id))) {
-    session.dispose()
-    emit('revoked')
-  } else if (open.value && agents.value.length === 1 && !current.value) choose(agents.value[0])
+  const next = roster.filter(isPrivateDockAgent)
+  const allowed = new Set(next.map(a => a.agentId))
+  const lostCurrent = current.value && !allowed.has(current.value.agentId)
+  for (const id of pins) if (!allowed.has(id)) pins.delete(id)
+  for (const id of visited) {
+    if (allowed.has(id)) continue
+    visited.delete(id)
+    session.revoke(id)
+    for (const [key, view] of views) if (view.id === id) views.delete(key)
+  }
+  agents.value = next
+  if (lostCurrent) showList()
+  else if (open.value && next.length === 1 && !current.value) choose(next[0])
 }, { immediate: true })
 onBeforeUnmount(session.dispose)
 const sending = computed(() => chat.isSubmitting || chat.isAwaitingReply || chat.isStreaming || Boolean(chat.activeRequest && chat.isConversationBusy))
-defineExpose({ back, sending, hasWork: computed(() => sending.value || occupied.value || chat.hasUnsentText) })
+defineExpose({ back, sending, hasWork: computed(() => sending.value || panel.value?.materialOccupied || chat.hasUnsentText || [...views.values()].some(view => view.inputs.length)) })
 
 const position = ref({})
 let drag, dragged = false, startY
@@ -182,6 +231,7 @@ strong { padding-left: 10px; font-size: 17px; }
 .pm-face { flex: 0 0 36px; height: 36px; border-radius: 50%; background: #f2e0c3 no-repeat center; }
 p { margin: 6px 14px; font-size: 14px; }
 p button, small, [aria-pressed=true], header button:hover { color: #a33724; }
+.pm-sheet :deep(.composer-send) { margin-left: auto; }
 .pm-sheet :deep(.composer-more), .pm-sheet :deep(.composer-inline-voice), .pm-sheet :deep(.composer-context),
 .pm-sheet :deep(.context-summary strong), .pm-sheet :deep(.context-summary small) { display: none; }
 .pm-sheet :deep(.context-summary em) { display: block; }

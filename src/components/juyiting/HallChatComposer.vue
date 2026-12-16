@@ -269,7 +269,16 @@ const closeTools = () => {
   closeMore()
   if (props.materialsOpen) emit('close-materials')
 }
-defineExpose({ closeTools })
+defineExpose({
+  closeTools,
+  readSelection () {
+    const el = textareaRef.value
+    return el && [el.selectionStart, el.selectionEnd, el.selectionDirection]
+  },
+  restoreSelection (selection) {
+    if (selection) textareaRef.value?.setSelectionRange(...selection)
+  }
+})
 const activateInput = () => {
   if (hasChildDialog()) return
   emit('open-tools')

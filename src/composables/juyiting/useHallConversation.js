@@ -1264,6 +1264,7 @@ export const useHallConversation = ({
       } else {
         showToast('旧话头已删除')
       }
+      threadDrafts.delete(threadDraftKey(exactId))
       if (!disposed && sameScope(expectedScope) && scopeSignature(scopeSnapshot()) === expectedSignature) {
         await loadHallConversationHistory({ force: true })
       }
@@ -2278,6 +2279,19 @@ export const useHallConversation = ({
   }
 
   return {
+    forgetPrivateDrafts (id) {
+      const scope = `private\u0000agent:${id}`
+      if (!restoreByThread || scopeSignature(scopeSnapshot()) === scope) return
+      scopeDrafts.delete(scope)
+      suppressedRestoreScopes.delete(scope)
+      for (const key of threadDrafts.keys()) if (key.startsWith(`${scope}\u0000`)) threadDrafts.delete(key)
+    },
+    hasPrivateDraft (id) {
+      const prefix = `private\u0000agent:${id}\u0000`
+      const current = threadDraftKey(conversationId.value)
+      return Boolean(current.startsWith(prefix) && draft.value.trim()) || [...threadDrafts].some(([key, saved]) =>
+        key !== current && key.startsWith(prefix) && saved.text.trim())
+    },
     hasUnsentText: computed(() => Boolean(draft.value.trim()) || [...threadDrafts].some(([key, saved]) =>
       key !== threadDraftKey(conversationId.value) && saved.text.trim())),
     adoptBountyBootstrap,
