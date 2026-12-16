@@ -30,7 +30,6 @@
       @voice-apply="$emit('voice-apply', $event)"
     >
       <template #draft-reference><slot name="draft-reference" /></template>
-      <template #after-toolbar><slot name="private-tools" /></template>
     </ChatPanel>
   </section>
 </template>

@@ -935,13 +935,7 @@
             @retry-conversation="retryHallConversation"
             @select-conversation="selectHallConversation"
             @send-message="handleSendHallMessage"
-          >
-            <template #private-tools>
-              <HallSchedules v-if="renderedPanel === 'chat' && hallIdentityScope && scheduleAgentId"
-                :key="JSON.stringify([hallIdentityScope, apiStore.authorizationGeneration, scheduleAgentId])"
-                :agent-id="scheduleAgentId" :disabled="voiceInteractionLocked" />
-            </template>
-          </PrivateDiscussionPanel>
+          />
 
           <LibraryPanel
             v-if="panelFrames.includes('library')"
@@ -999,11 +993,7 @@
       :suspended="props.onboardingVisible || returnBlocking || workbenchMenuOpen || voiceInteractionLocked ||
         selectedOutputReview.open.value || deliveryReview.dialogOpen.value || (chatMode === 'private' && panelFrames.includes('chat'))"
       @retry="Promise.all([loadRosterAgents(), loadPersonaCatalog()])"
-      @roster="openPanel('agents')" @workspace="openBabaoBox">
-      <template #tools="{ agentId }">
-        <HallSchedules :key="agentId" :agent-id="agentId" :disabled="voiceInteractionLocked" />
-      </template>
-    </HallPrivateDock>
+      @roster="openPanel('agents')" @workspace="openBabaoBox" />
 
     <transition name="toast">
       <div v-if="toast" class="toast" role="status" aria-live="polite">{{ toast }}</div>
@@ -3233,12 +3223,6 @@ const resolvePermittedConversationAgent = candidate => {
     !agent.systemAgent
   )) || null
 }
-
-const scheduleAgentId = computed(() => {
-  if (chatMode.value !== 'private') return ''
-  const agent = resolvePermittedConversationAgent({ agentId: chatContext.value.targetAgentId })
-  return agent?.agentId || ''
-})
 
 const openStandalonePrivate = agent => {
   if (!openPanel('chat', { consumeAgentSelection: true })) return false

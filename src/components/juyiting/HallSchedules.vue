@@ -1,17 +1,11 @@
 <template>
-  <div v-if="agentId" v-show="tools.length || error" class="schedule-tools">
-    <button v-for="tool in tools" :key="tool.code" type="button" :disabled="disabled || busy" @click="launch(tool)"><var-icon name="calendar-month-outline" /> {{ tool.title }}</button>
-    <small v-if="error" role="alert">{{ error }}</small>
-    <button v-if="error" type="button" :disabled="busy" @click="load">重新加载定时工具</button>
-    <small v-if="notice" role="status">{{ notice }}</small>
-  </div>
-  <section v-else class="schedules" aria-label="定时任务">
+  <section class="schedules" aria-label="定时任务">
     <header><h2>定时任务</h2><button :disabled="busy" @click="load">刷新</button></header>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-else-if="busy" role="status">正在处理…</p>
     <p v-else-if="notice" role="status">{{ notice }}</p>
     <template v-if="schedules">
-      <p v-if="!schedules.length">还没有定时任务。可以在好汉密议中通过定时工具创建。</p>
+      <p v-if="!schedules.length">还没有定时任务。请在支持定时执行的工具页面创建。</p>
       <article v-for="item in schedules" :key="item.id">
         <header><small>{{ item.title }}</small><strong>{{ states[item.state] }}</strong></header>
         <h3>{{ item.input }}</h3>
@@ -29,9 +23,8 @@
   </section>
   <dialog ref="launcher" class="schedule-editor" :aria-label="published?.title" @close="published=null; selected=null">
     <template v-if="published">
-      <header><h2>{{ agentId ? published.title : '编辑定时任务' }}</h2><button type="button" @click="launcher.close()">关闭</button></header>
-      <ScheduleTool :key="selected.id || published.publicationSha" :code="selected.code" :page="published" :agent-id="agentId"
-        :editing="agentId ? null : selected" @saved="saved" />
+      <header><h2>编辑定时任务</h2><button type="button" @click="launcher.close()">关闭</button></header>
+      <ScheduleTool :key="selected.id || published.publicationSha" :code="selected.code" :page="published" :editing="selected" @saved="saved" />
     </template>
   </dialog>
 </template>
@@ -43,8 +36,7 @@ import ScheduleTool from '../tools/ScheduleTool.vue'
 import { agentApi } from '../../composables/useHttp.js'
 
 defineEmits(['open-task'])
-const tools = ref([]), selected = ref(null)
-const props = defineProps({ agentId: { type: String, default: '' }, disabled: Boolean })
+const selected = ref(null)
 
 const states = { ACTIVE: '执行中', PAUSED: '已暂停', ENDED: '已结束' }
 const outcomes = { SKIPPED: '错过多期，已跳过', CREATED: '事项已创建', PENDING: '事项执行或自动验收中', ACCEPTED: '事项已验收', FAILED: '事项未完成，请查看本期事项', UNAVAILABLE: '无法派单，请检查工具状态', UNBOUND: '好汉已解绑', EXPIRED: '已超过结束日期' }
@@ -73,13 +65,8 @@ async function run (action) {
   } finally { busy.value = false }
 }
 async function refresh () {
-  const catalog = !!props.agentId
-  const data = catalog
-    ? await agentApi.get(`${base}/tools`, { agentId: props.agentId }, options)
-    : await agentApi.get(base, {}, options)
-  if (ctrl.signal.aborted) return
-  if (catalog) tools.value = data.items
-  else schedules.value = data.items
+  const data = await agentApi.get(base, {}, options)
+  if (!ctrl.signal.aborted) schedules.value = data.items
 }
 function load () { return run(refresh) }
 const launcher = ref(null), published = ref(null)
@@ -91,7 +78,7 @@ function launch (tool) {
     const doc = await agentApi.get(`/public-tools/${encodeURIComponent(tool.code)}`, {}, { ...options, needAuth: false })
     if (ctrl.signal.aborted) return
     if (doc.operation !== 'task' || !doc.schedulePersona || !doc.files || doc.publicationSha !== tool.publicationSha ||
-        (!props.agentId && (doc.resultSkill ?? null) !== (tool.resultSkill ?? null))) {
+        (doc.resultSkill ?? null) !== (tool.resultSkill ?? null)) {
       throw Object.assign(new Error(), { code: 'TOOL_UNAVAILABLE' })
     }
     selected.value = tool
@@ -115,9 +102,8 @@ function change (item, action) {
 </script>
 
 <style scoped>
-.schedules,.schedule-editor,.schedule-tools{color:#283630;background:#f5f4f0;font-size:14px;line-height:1.6;box-sizing:border-box}
+.schedules,.schedule-editor{color:#283630;background:#f5f4f0;font-size:14px;line-height:1.6;box-sizing:border-box}
 .schedules{flex:1;min-height:0;overflow:auto;padding:20px 16px 90px}.schedules>*{max-width:680px;margin:0 auto 14px}
-.schedule-tools{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:6px 14px;background:#fffaf0}.schedule-tools button{display:flex;align-items:center;gap:6px}
 article,.schedule-editor{padding:18px;border:1px solid #e1e0d9;border-radius:14px;background:#fffefa;overflow-wrap:anywhere}
 header,footer{display:flex;align-items:center;justify-content:space-between;gap:8px}footer{justify-content:flex-start;margin-top:14px}
 h2,h3,p{margin:0}h2{font:500 22px/1.5 "Noto Serif CJK SC",serif}h3{margin:5px 0}small,p{color:#5b6861}strong,.warning,[role=alert]{color:#923f30}

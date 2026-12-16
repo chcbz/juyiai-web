@@ -25,7 +25,7 @@ import ScheduleConfig from './ScheduleConfig.vue'
 import { initialRule } from './scheduleRule.js'
 import ToolResultFields from './ToolResultFields.vue'
 import { resultParameters } from './resultParameters.js'
-const props = defineProps({ page:Object, code:String, agentId:String, draft:Boolean, editing:Object })
+const props = defineProps({ page:Object, code:String, draft:Boolean, editing:Object })
 const emit = defineEmits(['saved'])
 // The published task contract has one text input and optional result-skill arguments.
 // Keep credentials and timing outside author scripts, including for older publications.
@@ -73,8 +73,7 @@ async function confirm () {
   try {
     const { id } = intent
     const path = '/my-schedules/subscriptions'
-    const target = props.agentId ? {agentId:props.agentId} : {schedulePersona:props.page.schedulePersona}
-    const binding = edit ? {revision:edit.revision} : {id,...target,code:props.code,publicationSha:props.page.publicationSha}
+    const binding = edit ? {revision:edit.revision} : {id,schedulePersona:props.page.schedulePersona,code:props.code,publicationSha:props.page.publicationSha}
     const result = await agentApi.post(edit ? `${path}/${encodeURIComponent(id)}/edit` : path,
       {...binding,fields,autoConsent:true}, {needAuth:true,autoLoading:false,signal:ctrl.signal})
     if (ctrl.signal.aborted) return
@@ -86,7 +85,7 @@ async function confirm () {
       VIDEO_ACCOUNT_UNAVAILABLE: '暂时无法确认 B 站账号，请检查发布端是否在线，稍后重试。',
       VIDEO_SKILL_REQUIRED: '请先启用视频制作和 B 站投稿技能。',
       VIDEO_ACCOUNT_CHANGED: 'B 站账号已变更，请恢复原账号或重新订阅。',
-      VIDEO_UNAVAILABLE:'视频投稿能力尚未启用。',SUBSCRIPTION_CONFLICT:'任务已变更，请关闭并刷新。',INVALID_ACCOUNT:'请检查接收账号。',NO_REMAINING_RUN:'没有下一次执行时间，请调整规则。',TOOL_UNAVAILABLE:'工具已变更，请重新打开。',AGENT_REQUIRED:'请先绑定对应好汉，或从本人密议打开。'})[e.code] || '保存未确认，请到「我的」核对或重试。'
+      VIDEO_UNAVAILABLE:'视频投稿能力尚未启用。',SUBSCRIPTION_CONFLICT:'任务已变更，请关闭并刷新。',INVALID_ACCOUNT:'请检查接收账号。',NO_REMAINING_RUN:'没有下一次执行时间，请调整规则。',TOOL_UNAVAILABLE:'工具已变更，请重新打开。',AGENT_REQUIRED:'无法确定对应好汉，请检查角色绑定后重试。'})[e.code] || '保存未确认，请到「我的」核对或重试。'
   } finally { busy.value = false }
 }
 </script>

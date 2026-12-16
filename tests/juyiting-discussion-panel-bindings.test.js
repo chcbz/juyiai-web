@@ -49,7 +49,7 @@ describe('discussion panel shared bindings', () => {
     it(`${variant}: preserves defaults, reactive inputs and exact single event forwarding`, async () => {
       const refreshes = []
       const wrapper = mount(loadPanel(name, () => refreshes.push(true)), { props: functions, slots: { 'private-tools': '国际消息订阅' } })
-      expect(wrapper.text().includes('国际消息订阅')).to.equal(variant === 'private')
+      expect(wrapper.text()).not.to.include('国际消息订阅')
       try {
         const chat = wrapper.findComponent(ChatProbe)
         expect(chat.props('draft')).to.equal('')

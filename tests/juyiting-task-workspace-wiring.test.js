@@ -279,6 +279,12 @@ describe('C07A task workspace wiring', () => {
 })
 
 describe('private dock availability', () => {
+  it('mounts schedules only in personal management, never in either private conversation surface', () => {
+    expect(hallSource.match(/<HallSchedules\b/g)).to.have.length(1)
+    expect(hallSource).to.include(`<HallSchedules v-if="renderedPanel === 'schedules'`)
+    expect(hallSource).not.to.include('scheduleAgentId')
+  })
+
   it('enables touch devices without a trial URL and preserves the legacy fallback', () => {
     const source = hallSource.slice(hallSource.indexOf('const desktopPrivateDock ='), hallSource.indexOf('const privateDock = ref(null)'))
     const enabled = new Function('globalThis', `${source}\nreturn desktopPrivateDock`)

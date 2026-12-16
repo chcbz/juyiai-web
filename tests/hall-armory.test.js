@@ -108,6 +108,15 @@ describe('兵工坊',()=>{
       expect(w.text()).not.to.match(/模板|国际消息订阅/);expect(writes).to.be.empty
     } finally { w.unmount() }
   })
+  it('directs scheduled publications to the tool page rather than private chat', async () => {
+    const { w, click, writes } = fixture({ title: '读书计划', operation: 'task', schedulePersona: 'reader' })
+    try {
+      await flushPromises()
+      await click('发布')
+      expect(w.get('.detail').text()).to.include('在工具页设置定时任务').and.not.to.include('密议')
+      expect(writes).to.be.empty
+    } finally { w.unmount() }
+  })
   it('previews the current calculation locally, confirms the visibility and withdraws only after confirmation',async()=>{
     const {w,click,writes,navigations}=fixture({title:'分摊',operation:'divide',digits:2,leftLabel:'总额',rightLabel:'人数'});try{
       await flushPromises();await click('预览');expect(navigations).to.deep.equal([{path:`/quick-tools/${code}/draft`,query:{nativeOrientation:'portrait'}}]);expect(w.find('input').exists()).to.equal(false);await click('发布');expect(writes).to.be.empty

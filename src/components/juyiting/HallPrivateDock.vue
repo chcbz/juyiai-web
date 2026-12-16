@@ -114,7 +114,6 @@
               <button type="button" :disabled="checking || conflict || !review.description.trim() || review.description.length > 1200 || review.description.trim() === review.before.trim()" @click="saveEdit">确认补入</button>
             </div>
           </template>
-          <template #private-tools><slot v-if="visible && !restoring" name="tools" :agent-id="current.agentId" /></template>
         </PrivateDiscussionPanel>
       </section>
     </div>

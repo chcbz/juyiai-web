@@ -12,9 +12,9 @@ function host(agentApi){return compile('src/components/tools/ScheduleTool.vue','
 const global = { stubs: { 'var-icon': true } }
 const tool = { code: 't_' + 'x'.repeat(22), title: '国际消息订阅', inputLabel: '人物或事件', publicationSha: 'a'.repeat(64) }
 const fields = { input: '气候大会', period: 'DAILY', endDate: '2099-12-31', parameters: { channel: 'WECHAT', account: 'news_friend' } }
-function fixture (agentId, agentApi) {
+function fixture (agentApi) {
   const component = compile('src/components/juyiting/HallSchedules.vue', 'schedules', { '../tools/scheduleRule.js':rules,'../tools/ScheduleTool.vue':host(agentApi), '../../composables/useHttp.js': { agentApi } })
-  const wrapper = mount(component, { props: { agentId }, global })
+  const wrapper = mount(component, { global })
   const dialog = wrapper.get('dialog').element
   dialog.showModal = () => { dialog.open = true }
   dialog.close = () => { dialog.open = false; dialog.dispatchEvent(new window.Event('close')) }
@@ -37,7 +37,7 @@ describe('个人定时任务', () => {
   it('excludes ordinary reminders from both the tool list and its empty state', async () => {
     const reminders = [{ id: 'birthday', title: '生日提醒', status: 1, period: 1 }]
     const items = [{ ...tool, ...fields, id: 'a', state: 'ACTIVE' }]
-    const wrapper = fixture('', { get: async () => ({ items: [...items], reminders }) })
+    const wrapper = fixture({ get: async () => ({ items: [...items], reminders }) })
     await flushPromises()
     expect(wrapper.findAll('article')).to.have.length(1)
     expect(wrapper.text()).to.include(fields.input)
@@ -46,7 +46,7 @@ describe('个人定时任务', () => {
     await wrapper.get('header button').trigger('click')
     await flushPromises()
     expect(wrapper.findAll('article')).to.be.empty
-    expect(wrapper.text()).to.include('还没有定时任务')
+    expect(wrapper.text()).to.include('支持定时执行的工具页面').and.not.to.include('密议')
     wrapper.unmount()
   })
 
@@ -75,10 +75,10 @@ describe('个人定时任务', () => {
   }
   it('shows a single form on launch, clears the old account and retries the same intent',async()=>{
     const writes=[]
-    const w=fixture('a',{get:async path=>path==='/my-schedules/tools'?{items:[tool]}:doc,
-      post:async(path,body,opts)=>{writes.push({path,body,auth:opts.needAuth});if(writes.length===1)throw Error('network');return {id:body.id}}})
-    await flushPromises();await w.get('.schedule-tools button').trigger('click');await flushPromises()
-    expect(w.find('iframe').exists()).to.equal(false);expect(w.findAll('dialog')).to.have.length(1)
+    const w=mount(host({
+      post:async(path,body,opts)=>{writes.push({path,body,auth:opts.needAuth});if(writes.length===1)throw Error('network');return {id:body.id}}}),{props:{page:doc,code:tool.code}})
+    await flushPromises()
+    expect(w.find('iframe').exists()).to.equal(false);expect(w.findAll('form')).to.have.length(1)
     expect(w.get('.rule select').element.value).to.equal('CALENDAR')
     await w.get('textarea').setValue(fields.input)
     await w.get('input[type=email]').setValue('a@example.org')
@@ -87,7 +87,7 @@ describe('个人定时任务', () => {
     await account.setValue(fields.parameters.account);await w.get('form').trigger('submit');expect(writes).to.be.empty
     await submit(w);expect(w.text()).to.include('未确认');await submit(w)
     expect(writes).to.have.length(2);expect(writes[0]).to.deep.equal(writes[1]);expect(writes[0].auth).to.equal(true)
-    expect(writes[0].body).to.deep.equal({id:writes[0].body.id,agentId:'a',code:tool.code,publicationSha:tool.publicationSha,fields:{input:fields.input,parameters:fields.parameters,rule:rules.initialRule({})},autoConsent:true})
+    expect(writes[0].body).to.deep.equal({id:writes[0].body.id,schedulePersona:doc.schedulePersona,code:tool.code,publicationSha:tool.publicationSha,fields:{input:fields.input,parameters:fields.parameters,rule:rules.initialRule({})},autoConsent:true})
     expect(()=>params.resultParameters('message-send',{channel:'SMS',account:'123'})).to.throw();w.unmount()
   })
   it('requires publication consent but never collects or forwards an account MID',async()=>{
@@ -108,7 +108,7 @@ describe('个人定时任务', () => {
   it('rejects replacement publications, missing identity, malformed rules and draft submissions',async()=>{
     for(const publicationSha of [undefined,'b'.repeat(64)]) {
       const item={...tool,...fields,id:'a',state:'ACTIVE',revision:1,publicationSha,resultSkill:'message-send',parametersJson:JSON.stringify(fields.parameters)}
-      const w=fixture('',{get:async path=>path==='/my-schedules'?{items:[item]}:doc})
+      const w=fixture({get:async path=>path==='/my-schedules'?{items:[item]}:doc})
       await flushPromises();await w.findAll('footer button')[0].trigger('click');await flushPromises()
       expect(w.find('form').exists()).to.equal(false);expect(w.text()).to.include('改版');w.unmount()
     }
@@ -134,7 +134,7 @@ describe('个人定时任务', () => {
   it('restores rich rules, completed counts and a numeric timestamp without using a placeholder date',async()=>{
     const rule={mode:'CALENDAR',unit:'WEEKS',start:'2099-01-01T00:00',times:['09:00','18:30'],days:[1,3],count:10,misfire:'SKIP',zone:'Asia/Shanghai'}
     const item={...tool,id:'a',revision:3,nextAt:'4070908800000',period:'RULE',state:'ACTIVE',input:'阅读',ruleJson:JSON.stringify(rule),completed:'2'}
-    const writes=[];const w=fixture('',{get:async path=>path==='/my-schedules'?{items:[item]}:{...doc,resultSkill:null},post:async(path,body)=>{writes.push(body);return {id:'a'}}})
+    const writes=[];const w=fixture({get:async path=>path==='/my-schedules'?{items:[item]}:{...doc,resultSkill:null},post:async(path,body)=>{writes.push(body);return {id:'a'}}})
     await flushPromises();expect(w.text()).not.to.include('Invalid Date');await w.findAll('footer button')[0].trigger('click');await flushPromises()
     expect(w.get('.rule input[type=number]').attributes('min')).to.equal('3');expect(w.text()).not.to.include('接收账号')
     await submit(w);expect(writes[0].fields.rule).to.deep.equal(rule);w.unmount()
@@ -142,7 +142,7 @@ describe('个人定时任务', () => {
   it('hides private parameters, reports task acceptance and uses current revisions for maintenance', async () => {
     const item = { ...tool, ...fields, id: 'a', taskId: 'task1', lastAt: '2026-12-12T01:00:00Z', resultSkill:'message-send',parametersJson:JSON.stringify(fields.parameters),outcome:'ACCEPTED', state: 'ACTIVE', revision: 1 }
     const writes = []
-    const wrapper = fixture('', {
+    const wrapper = fixture({
       get: async path => path==='/my-schedules' ? { items: [{ ...item }], reminders: [] } : doc,
       post: async (path, body) => {
         writes.push([path, body]); item.revision++; item.state = 'PAUSED'; return { id: item.id }

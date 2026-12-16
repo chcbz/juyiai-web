@@ -60,7 +60,7 @@
             <strong>{{ panel.document.title }}</strong><p>{{ panel.document.description }}</p>
             <template v-if="panel.document.operation==='task'"><p>每次 {{ panel.document.priceWen }} 文 · {{ panel.document.delivery }}</p></template>
           </template>
-          <p v-if="panel.document.schedulePersona && panel.mode==='publish'">密议角色：{{ panel.document.schedulePersona }}。公开展示后，同一租户和客户端下绑定该角色的用户可在密议打开；仅凭码时只在自己的密议展示。</p>
+          <p v-if="panel.document.schedulePersona && panel.mode==='publish'">定时任务角色：{{ panel.document.schedulePersona }}。发布后，已绑定对应好汉的用户可在工具页设置定时任务。</p>
           <label v-if="panel.mode==='publish'">发布范围<select v-model="listed"><option :value="true">公开展示在首页</option><option :value="false">仅凭链接或小程序码访问</option></select></label>
           <p v-if="panel.mode==='delete'">删除「{{ tool.title }}」后无法恢复，已创建的事项不受影响。</p>
           <p v-if="panel.mode==='withdraw'">下架「{{ tool.title }}」后，原链接和小程序码将不能打开工具。草稿仍然保留。</p>
