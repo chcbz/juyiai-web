@@ -260,7 +260,7 @@
       :draft="draft"
       :has-typed-attachments="typedEnabled && discussionVariant === 'bounty' && typedSourceSelectors.length > 0"
       :interaction-locked="conversationBusy || serverTaskCompleted || materialSelectionBusy || materialActionBusy || materialUploadBusy"
-      :send-blocked="materialWriteUnresolved || materialUploadPending || pendingMaterials.length > 0"
+      :send-blocked="privateSendBlocked || materialWriteUnresolved || materialUploadPending || pendingMaterials.length > 0"
       :actions-disabled="serverTaskCompleted"
       :is-awaiting-reply="isAwaitingReply"
       :is-streaming="isStreaming"
@@ -281,7 +281,7 @@
       @open-tools="closeHistory"
       @close-materials="materialPickerOpen = false"
       @open-materials="toggleMaterialPicker"
-      :wechat-available="workspace.wechatSupported === true && Boolean(conversationId)"
+      :wechat-available="!embeddedPrivate && workspace.wechatSupported === true && Boolean(conversationId)"
       @import-wechat="importWechatMaterials"
       @import-images="importMaterialImages"
     >
@@ -346,7 +346,7 @@
           :model-value="pickerMaterials"
           :identity-epoch="identityEpoch"
           :wechat-context="wechatContext"
-          :wechat-disabled="materialWriteUnresolved || materialUploadPending || pendingMaterials.length > 0 || Boolean(voice?.voiceInteractionLocked) || isStreaming || isAwaitingReply"
+          :wechat-disabled="embeddedPrivate || materialWriteUnresolved || materialUploadPending || pendingMaterials.length > 0 || Boolean(voice?.voiceInteractionLocked) || isStreaming || isAwaitingReply"
           :confirm-selection="completeMaterials"
           @restore-wechat-draft="emit('update:draft', $event)"
           @restore-wechat-context="restoreWechatMaterialContext"
@@ -429,6 +429,8 @@ marked.setOptions({
 })
 
 const props = defineProps({
+  embeddedPrivate: Boolean,
+  privateSendBlocked: Boolean,
   agents: { type: Array, default: () => [] },
   connectionStatus: { type: String, default: '' },
   conversationHistory: { type: Array, default: () => [] },
@@ -881,7 +883,9 @@ const applyMaterialDraft = inputs => {
   }
   return true
 }
-defineExpose({ materialDraft, prepareMaterialDraft, applyMaterialDraft })
+const materialOccupied = computed(() => Boolean(materialWriteUnresolved.value || materialUploadPending.value ||
+  materialUploadBusy.value || materialSelectionBusy.value || materialActionBusy.value || pendingMaterials.value.length || privateSelectedMaterials.value.length))
+defineExpose({ materialOccupied, materialDraft, prepareMaterialDraft, applyMaterialDraft })
 onBeforeUnmount(() => {
   if (isPrivateDiscussion.value) emit('update:material-refs', [])
   materialSelectionGeneration++

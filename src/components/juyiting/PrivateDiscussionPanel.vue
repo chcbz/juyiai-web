@@ -44,6 +44,7 @@ const props = defineProps(discussionPanelProps)
 defineEmits(discussionPanelEmits)
 const chatPanel = ref(null)
 defineExpose({
+  materialOccupied: computed(() => Boolean(chatPanel.value?.materialOccupied)),
   materialDraft: () => chatPanel.value?.materialDraft(),
   prepareMaterialDraft: inputs => chatPanel.value?.prepareMaterialDraft(inputs),
   applyMaterialDraft: inputs => chatPanel.value?.applyMaterialDraft(inputs)

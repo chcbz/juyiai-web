@@ -1,0 +1,94 @@
+import { computed, reactive, ref } from 'vue'
+import { useHallChatContext } from './useHallChatContext.js'
+import { useHallConversation } from './useHallConversation.js'
+
+export const isPrivateDockAgent = agent => Boolean(agent?.boundToMe === true && agent.canOperate === true &&
+  !agent.systemAgent && typeof agent.agentId === 'string' && agent.agentId && agent.agentId.trim() === agent.agentId)
+
+// Never borrow the page's task, agent, return checkpoint, voice or outgoing metadata.
+export function usePrivateDockSession ({ agents, identityScope, services, blocked, occupied }) {
+  const selectedAgent = ref(null), selectedTask = ref(null)
+  const { portraitShortName, showToast } = services
+  const context = useHallChatContext({ agents, selectedAgent, selectedTask, portraitShortName })
+  const { chatContext, conversationTask, chatMode, conversationAgent } = context
+  const chat = useHallConversation({ ...services, identityScope, selectedAgent, selectedTask, chatContext,
+    conversationTask, chatMode, outgoingMetadata: ref({}), restoreByThread: true })
+  const remembered = new Map()
+  const drafts = reactive(new Set())
+  const loading = ref(false), failed = ref('')
+  const busy = computed(() => chat.isConversationBusy.value || loading.value || chat.conversationHistoryLoading.value)
+  let disposed = false
+  const canMove = () => {
+    if (busy.value) showToast(`请等待与${portraitShortName(conversationAgent.value)}的密议完成`)
+    else if (occupied.value) showToast('请先处理当前密议的附件，再切换话头')
+    else return true
+    return false
+  }
+  async function restore () {
+    const id = conversationAgent.value?.agentId
+    if (!id || disposed || busy.value) return false
+    loading.value = true
+    failed.value = ''
+    try {
+      const rows = await chat.loadHallConversationHistory()
+      if (disposed || id !== conversationAgent.value?.agentId) return false
+      if (chat.conversationHistoryError.value) {
+        failed.value = chat.conversationHistoryError.value
+        return false
+      }
+      const thread = remembered.has(id) ? remembered.get(id) : rows[0]?.id
+      if (!thread) return true
+      if (!rows.some(row => row.id === thread)) {
+        failed.value = '原话头不在最近记录中，请从议事记录重选或另起话头。'
+        return false
+      }
+      return await chat.selectHallConversation(thread)
+    } finally { loading.value = false }
+  }
+  function choose (id) {
+    const agent = agents.value.find(item => item.agentId === id && isPrivateDockAgent(item))
+    if (disposed || !agent) return false
+    const previous = conversationAgent.value?.agentId
+    if (id === previous) return true
+    if (!canMove()) return false
+    if (previous) {
+      if (!failed.value) remembered.set(previous, chat.conversationId.value)
+      if (chat.draft.value.trim()) drafts.add(previous)
+      else drafts.delete(previous)
+    }
+    if (!context.enterPrivateConversation(agent)) return false
+    void restore()
+    return true
+  }
+  function send (input) {
+    const agent = conversationAgent.value
+    if (disposed || blocked.value || services.pageBusy?.() || busy.value || failed.value || !isPrivateDockAgent(agent) ||
+      chatContext.value.mode !== 'private' || chatContext.value.targetAgentId !== agent.agentId) return false
+    return chat.sendHallMessage({ materialRefs: input?.materialRefs || [] })
+  }
+  function move (action, id) {
+    if (disposed || !canMove()) return
+    if (action !== chat.deleteHallConversation) failed.value = ''
+    return action(id)
+  }
+  function refresh () {
+    if (busy.value) return
+    if (chat.conversationLoadError.value) return chat.retryHallConversation()
+    if (failed.value) {
+      if (occupied.value) return showToast('请先处理当前密议的附件，再重试读取')
+      return restore()
+    }
+    if (chat.conversationId.value) return chat.refreshHallMessagePage()
+    return chat.loadHallConversationHistory()
+  }
+  function dispose () {
+    disposed = true
+    remembered.clear()
+    drafts.clear()
+    chat.disposeHallConversation()
+  }
+  return { chat, conversationAgent, choose, send, failed, loading, dispose, refresh,
+    hasDraft: id => conversationAgent.value?.agentId === id ? Boolean(chat.draft.value.trim()) : drafts.has(id),
+    select: id => move(chat.selectHallConversation, id), remove: id => move(chat.deleteHallConversation, id),
+    start: () => move(chat.newHallConversation, { notify: false }) }
+}

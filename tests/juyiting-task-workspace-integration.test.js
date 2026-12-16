@@ -1,3 +1,4 @@
+import { Dock } from './helpers/private-dock-probe.js'
 import { makerInstruction } from '../src/components/tools/armoryIdeas.js'
 import { isTerminalMatter } from '../src/composables/juyiting/useHallOrdinaryCancellation.js'
 import { projectHallTask } from '../src/composables/juyiting/hallTaskPresentation.js'
@@ -410,6 +411,45 @@ describe('C07 JuyiHall task workspace integration', () => {
   const flushPrefill = async () => {
     for (let n = 0; n < 12; n++) { await Promise.resolve(); await Vue.nextTick() }
   }
+
+  for (const mode of ['public', 'bounty']) it(`keeps ${mode} page work untouched across private dock and identity changes`, async () => {
+    const mocks = createHallIntegrationMocks({ mode: Vue.ref('portrait-command'), counters: { hallLoads: 0 } })
+    const auth = Vue.reactive({ authorizationGeneration: 1, oauthClientId: 'web', token: async () => false })
+    const global = mocks.useGlobalStore()
+    global.user = { id: 'u', tenantId: 't' }
+    mocks.useApiStore = () => auth
+    mocks.useGlobalStore = () => global
+    mocks.HallPrivateDock = Dock
+    mocks.portraitShortName = a => a?.agentId || ''
+    mocks.useHallData().operableRosterAgents.value = [{ agentId: 'personal', boundToMe: true, canOperate: true }]
+    const page = mocks.useHallConversation(), context = mocks.useHallChatContext()
+    context.chatMode.value = mode
+    context.conversationAgent.value = { agentId: 'original' }
+    if (mode === 'bounty') context.conversationTask.value = { id: '321', assignedAgentId: 'original' }
+    page.activeRequest.value = { requestId: 'unchanged' }
+    page.isConversationBusy.value = true
+    mocks.useHallConversation = () => page
+    mocks.useHallChatContext = () => context
+    const reads = []
+    mocks.chatApi.list = async (_, args) => { reads.push(args.search); return { items: [] } }
+    const Hall = loadActualHallForIntegration(mocks, 'private-dock-' + mode)
+    const wrapper = mount(Hall, { attachTo: document.body, global: { stubs: { 'var-icon': true } } })
+    try {
+      await wrapper.get('.pm-launch').trigger('click'); await flushPrefill()
+      expect(reads[0].conversationScopeKey).to.equal('agent:personal')
+      expect(wrapper.get('.pm-sheet').text()).to.include('原页面正在处理')
+      await wrapper.get('.pm-sheet textarea').setValue('私聊草稿')
+      await wrapper.get('[aria-label="收起密议"]').trigger('click')
+      expect(context.chatMode.value).to.equal(mode)
+      expect(context.conversationAgent.value.agentId).to.equal('original')
+      if (mode === 'bounty') expect(context.conversationTask.value.assignedAgentId).to.equal('original')
+      expect(page.activeRequest.value.requestId).to.equal('unchanged')
+      expect(page.draft.value).to.equal('draft-o04')
+      expect(page.conversationId.value).to.equal('conversation-o04')
+      auth.authorizationGeneration++; await flushPrefill()
+      expect(wrapper.find('.pm-sheet textarea').exists()).to.equal(false)
+    } finally { wrapper.unmount() }
+  })
 
   it('prefills the armory idea in private chat without attaching materials or sending', async () => {
     const h = prefillHarness()

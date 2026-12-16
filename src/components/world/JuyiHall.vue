@@ -991,6 +991,16 @@
       </div>
     </template><template #preview><OutputPreview v-if="reviewPreviewItem" :item="reviewPreviewItem" :load="reviewOutputs.preview" :context-key="reviewOutputs.cacheKey.value" /></template></HallDeliveryReviewDialog>
 
+    <HallPrivateDock v-if="homeActivated && hallIdentityScope" ref="privateDock"
+      :key="JSON.stringify([hallIdentityScope, apiStore.authorizationGeneration, dockEpoch])"
+      :identity-scope="hallIdentityScope" :services="dockServices" :roster="operableRosterAgents"
+      :loading="rosterLoading || catalogLoading" :error="Boolean(rosterError || catalogError)"
+      :page-busy="isConversationBusy || manualSendPending || voiceInteractionLocked"
+      :suspended="props.onboardingVisible || returnBlocking || workbenchMenuOpen || voiceInteractionLocked ||
+        selectedOutputReview.open.value || deliveryReview.dialogOpen.value || (chatMode === 'private' && panelFrames.includes('chat'))"
+      @retry="Promise.all([loadRosterAgents(), loadPersonaCatalog()])" @revoked="dockEpoch++"
+      @roster="openPanel('agents')" @workspace="openBabaoBox" />
+
     <transition name="toast">
       <div v-if="toast" class="toast" role="status" aria-live="polite">{{ toast }}</div>
     </transition>
@@ -1074,6 +1084,7 @@ import HallPortraitHome from '@/components/juyiting/HallPortraitHome.vue'
 import HallVoiceHud from '@/components/juyiting/HallVoiceHud.vue'
 import LibraryPanel from '@/components/juyiting/LibraryPanel.vue'
 import PersonaCatalogPanel from '@/components/juyiting/PersonaCatalogPanel.vue'
+import HallPrivateDock from '@/components/juyiting/HallPrivateDock.vue'
 import PrivateDiscussionPanel from '@/components/juyiting/PrivateDiscussionPanel.vue'
 import { freezePrivateMaterialRefs } from '@/composables/juyiting/hallPrivateMaterials.js'
 import PublicDiscussionPanel from '@/components/juyiting/PublicDiscussionPanel.vue'
@@ -2892,7 +2903,7 @@ hallVoice = useHallVoiceConversation({
   },
   getDraft: () => draft.value,
   getDraftRevision: () => draftRevision.value,
-  isReplyBusy: () => Boolean(isSubmitting?.value) || isStreaming.value || isAwaitingReply.value,
+  isReplyBusy: () => Boolean(privateDock.value?.sending) || Boolean(isSubmitting?.value) || isStreaming.value || isAwaitingReply.value,
   onCaptureStateChange: capturing => setSoundSuppressed?.(capturing),
   onReplyTurnTerminal: ({ reason, turnId }) => {
     const closedCurrentTurn = voiceReplyCorrelation.closeIfCurrent(turnId, reason)
@@ -2900,7 +2911,7 @@ hallVoice = useHallVoiceConversation({
   },
   onOpenReview: () => { if (!activePanel.value) openPanel('chat') },
   onSendVoice: async ({ content, contextSnapshot, draftRevision: frozenDraftRevision, turnId }) => {
-    if (Boolean(isSubmitting?.value) || isStreaming.value || isAwaitingReply.value) return false
+    if (privateDock.value?.sending || Boolean(isSubmitting?.value) || isStreaming.value || isAwaitingReply.value) return false
     const correlationTurnId = voiceReplyCorrelation.start({
       turnId,
       baselineSequence: replyEventSequence.value,
@@ -3025,7 +3036,11 @@ watch(() => deliveryReview.operation.value.receipt, receipt => {
 
 
 const accountEntryDisabled = computed(() => (isPanelSessionActive.value && !renderedWorkbenchPage.value) || voiceInteractionLocked.value)
-const hallLeaveHasMeaningfulWork = computed(() => hasMeaningfulHallLeaveWork({
+const privateDock = ref(null)
+const dockEpoch = ref(0)
+const dockServices = { apiStore, chatApi, globalStore, log, showToast, portraitStyle, portraitShortName,
+  pageBusy: () => isConversationBusy.value || manualSendPending.value || voiceInteractionLocked.value }
+const hallLeaveHasMeaningfulWork = computed(() => privateDock.value?.hasWork || hasMeaningfulHallLeaveWork({
   draft: draft.value,
   isAwaitingReply: isAwaitingReply.value || Boolean(isSubmitting?.value),
   isStreaming: isStreaming.value,
@@ -3048,6 +3063,7 @@ const openProfile = async () => {
   }
 }
 onBeforeRouteLeave(() => {
+  if (!approvedHallLeave && privateDock.value?.back()) return false
   const editor = activeDraftEditor()
   if (!editor) return approvedHallLeave || confirmLeavingHall()
   const generation = panelSessionGeneration.value
@@ -3119,6 +3135,7 @@ const handleNewHallConversation = () => {
 
 const manualSendPending = ref(false)
 const handleSendHallMessage = async (typedInput = {}) => {
+  if (privateDock.value?.sending) { showToast('密议正在回复，请稍后再发送'); return false }
   if (manualSendPending.value) return false
   manualSendPending.value = true
   try {

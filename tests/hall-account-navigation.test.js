@@ -89,8 +89,8 @@ describe('V1-8 hall account navigation', () => {
 
   it('opens mine and normal workbench pages while preserving modal and voice locks', async () => {
     const expression = hallSource.match(/const accountEntryDisabled = computed\(\(\) => (.*)\)/)[1]
-    const blocked = (panel, voice = false) => new Function('isPanelSessionActive', 'workbenchPrimaryPanelSet', 'renderedPanel', 'voiceInteractionLocked', `return ${expression}`)(
-      Vue.ref(Boolean(panel)), new Set(['overview', 'tasks', 'treasure', 'mine']), Vue.ref(panel), Vue.ref(voice))
+    const blocked = (panel, voice = false) => new Function('isPanelSessionActive', 'renderedWorkbenchPage', 'voiceInteractionLocked', `return ${expression}`)(
+      Vue.ref(Boolean(panel)), Vue.ref(['overview', 'tasks', 'treasure', 'mine'].includes(panel)), Vue.ref(voice))
     for (const panel of ['', 'mine', 'tasks', 'treasure', 'overview']) expect(blocked(panel), panel).to.equal(false)
     expect(blocked('chat')).to.equal(true)
     expect(blocked('agents')).to.equal(true)

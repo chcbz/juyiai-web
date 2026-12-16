@@ -1,0 +1,198 @@
+<template>
+  <div v-show="!suspended" class="private-dock">
+    <button v-show="!open" ref="launcher" class="pm-launch" type="button" title="密议" aria-label="打开密议"
+      :aria-expanded="open" aria-haspopup="dialog" :style="position" @click="launch" @pointerdown="beginDrag" @pointermove="moveDrag"
+      @pointerup="endDrag" @pointercancel="endDrag">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18 3 21l1-6a9 8 0 1 1 3 3Z"/><path d="M8 9h8m-8 4h5"/></svg>
+    </button>
+    <div v-show="open" class="pm-shade" @click.self="close">
+      <section ref="dialog" class="pm-sheet" :class="{ full }" role="dialog" aria-modal="true" aria-label="密议" tabindex="-1"
+        @keydown="onKey">
+        <div class="pm-handle" aria-hidden="true" @pointerdown="beginSwipe" @pointerup="endSwipe"></div>
+        <header>
+          <button v-if="inChat && agents.length > 1" type="button" aria-label="返回好汉列表" @click="showList">
+            <svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg>
+          </button>
+          <span v-if="inChat" class="pm-face" :style="services.portraitStyle(current)"></span>
+          <strong>{{ inChat ? name(current) : '密议' }}</strong>
+          <button type="button" :aria-label="full ? '还原密议' : '全屏密议'" @click="full = !full">
+            <svg viewBox="0 0 24 24"><path :d="full ? 'M3 9h6V3m12 6h-6V3M3 15h6v6m12-6h-6v6' : 'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6'"/></svg>
+          </button>
+          <button type="button" aria-label="收起密议" @click="close"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+        </header>
+        <p v-if="loading" role="status">正在读取好汉名册…</p>
+        <p v-else-if="error" role="alert">名册暂时无法读取。<button type="button" @click="emit('retry')">重试</button></p>
+        <p v-else-if="!agents.length">还没有可密议的好汉。<button type="button" @click="navigate('roster')">前往名册</button></p>
+        <div v-show="ready && !inChat" class="pm-list">
+          <input v-model.trim="query" type="search" placeholder="搜索我的好汉" aria-label="搜索我的好汉" />
+          <p v-if="!results.length">没有找到好汉。<button type="button" @click="query = ''">清除搜索</button></p>
+          <div v-for="agent in results" :key="agent.agentId" class="pm-row">
+            <button type="button" @click="choose(agent)">
+              <span class="pm-face" :style="services.portraitStyle(agent)"></span>
+              <b>{{ name(agent) }}</b><small v-if="session.hasDraft(agent.agentId)">草稿</small>
+            </button>
+            <button type="button" :aria-label="`${pins.has(agent.agentId) ? '取消置顶' : '置顶'}${name(agent)}`"
+              :aria-pressed="pins.has(agent.agentId)" title="仅本次停留有效" @click="togglePin(agent.agentId)">
+              <svg viewBox="0 0 24 24"><path d="M9 3h6l-1 7 4 5H6l4-5Zm3 12v6"/></svg>
+            </button>
+          </div>
+        </div>
+        <p v-if="inChat && pageBusy" role="status">原页面正在处理议事，完成后可发送密议。</p>
+        <PrivateDiscussionPanel v-if="current" v-show="inChat" ref="panel" embedded-private
+          :identity-scope="identityScope" :identity-epoch="services.apiStore.authorizationGeneration"
+          :selected-agent="current" :target-text="name(current)" :scope-hint="`agent:${current.agentId}`"
+          :mention-label="name" :sender-text="chat.senderText" :draft="chat.draft" @update:draft="chat.setDraft"
+          :conversation-id="chat.conversationId" :conversation-load-error="failed || chat.conversationLoadError"
+          :private-send-blocked="Boolean(pageBusy || failed || chat.conversationLoadError || chat.conversationHistoryLoading)"
+          :conversation-busy="chat.isConversationBusy || restoring || !ready"
+          :conversation-history="chat.conversationHistory" :conversation-history-loading="chat.conversationHistoryLoading"
+          :conversation-history-error="chat.conversationHistoryError" :conversation-history-has-more="chat.conversationHistoryHasMore"
+          :conversation-history-deleting-id="chat.conversationHistoryDeletingId" :connection-status="chat.chatConnectionStatus"
+          :messages="chat.messages" :message-windows="chat.messageWindows" :message-window-loading="chat.messageWindowLoading"
+          :message-window-errors="chat.messageWindowErrors" :message-page-has-more="chat.messagePageHasMore"
+          :message-page-loading="chat.messagePageLoading" :message-page-error="chat.messagePageError"
+          :is-awaiting-reply="chat.isAwaitingReply" :is-streaming="chat.isStreaming" :event-stream-recovering="chat.eventStreamRecovering"
+          :pending-agent-name="chat.pendingAgentName" :deliberation-status="chat.deliberationStatus"
+          :durable-cancel-target="chat.durableCancelTarget" :reply-cancellation-state="chat.replyCancellationState"
+          @retain-message-windows="chat.retainMessageWindows" @load-message-window="chat.loadMessageWindow"
+          @load-older-messages="chat.loadOlderHallMessages" @cancel-deliberation="chat.cancelDeliberation"
+          @load-history="chat.loadHallConversationHistory()" @load-more-history="chat.loadMoreHallConversationHistory"
+          @new-conversation="session.start" @select-conversation="session.select" @delete-conversation="session.remove"
+          @load-messages="session.refresh" @retry-conversation="session.refresh" @send-message="session.send"
+          @open-workspace="navigate('workspace')" />
+      </section>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { computed, nextTick, onBeforeUnmount, provide, reactive, ref, shallowRef, toRef, watch } from 'vue'
+import { hallPageReturnKey } from '../../composables/juyiting/useHallPageReturn.js'
+import { trapPanelFocus } from '../../composables/juyiting/useHallPanels.js'
+import { isPrivateDockAgent, usePrivateDockSession } from '../../composables/juyiting/usePrivateDockSession.js'
+import PrivateDiscussionPanel from './PrivateDiscussionPanel.vue'
+
+const props = defineProps({ roster: Array, services: Object, identityScope: String, suspended: Boolean,
+  loading: Boolean, error: Boolean, pageBusy: Boolean })
+const emit = defineEmits(['retry', 'roster', 'workspace', 'revoked'])
+provide(hallPageReturnKey, null)
+const launcher = ref(null), dialog = ref(null), panel = ref(null)
+const open = ref(false), full = ref(false), listing = ref(true), query = ref('')
+const pins = reactive(new Set()), visited = new Set()
+const agents = shallowRef([])
+const ready = computed(() => !props.loading && !props.error)
+const occupied = computed(() => Boolean(panel.value?.materialOccupied))
+const name = props.services.portraitShortName
+const session = usePrivateDockSession({ agents, services: props.services, identityScope: toRef(props, 'identityScope'), occupied,
+  blocked: computed(() => props.pageBusy || props.suspended || !ready.value || !open.value || listing.value) })
+const { conversationAgent: current, failed, loading: restoring } = session
+const chat = reactive(session.chat)
+const inChat = computed(() => ready.value && !listing.value && Boolean(current.value))
+const results = computed(() => agents.value.filter(a => name(a).toLowerCase().includes(query.value.toLowerCase()))
+  .sort((a, b) => Number(pins.has(b.agentId)) - Number(pins.has(a.agentId))))
+const togglePin = id => pins.has(id) ? pins.delete(id) : pins.add(id)
+const focusSheet = () => nextTick(() => { if (open.value) dialog.value?.focus({ preventScroll: true }) })
+function choose (agent) {
+  if (!ready.value || !session.choose(agent.agentId)) return
+  visited.add(agent.agentId)
+  listing.value = false
+  focusSheet()
+}
+function showList () { listing.value = true; query.value = ''; focusSheet() }
+function launch (event) {
+  if (dragged && event.detail) return
+  open.value = true
+  if (ready.value && agents.value.length === 1) choose(agents.value[0])
+  else focusSheet()
+}
+function close () {
+  if (!open.value) return false
+  open.value = full.value = false
+  nextTick(() => { if (!props.suspended) launcher.value?.focus({ preventScroll: true }) })
+  return true
+}
+function navigate (target) { close(); emit(target) }
+function back () {
+  if (full.value) { full.value = false; return true }
+  return close()
+}
+function onKey (event) {
+  if (event.defaultPrevented) return
+  if (event.key === 'Escape') { event.stopPropagation(); back() }
+  else trapPanelFocus(event, dialog.value)
+}
+watch(() => props.suspended, value => { if (value) close() })
+watch([ready, () => props.roster], ([ok, roster]) => {
+  if (!ok) return
+  agents.value = roster.filter(isPrivateDockAgent)
+  if ([...visited].some(id => !agents.value.some(a => a.agentId === id))) {
+    session.dispose()
+    emit('revoked')
+  } else if (open.value && agents.value.length === 1 && !current.value) choose(agents.value[0])
+}, { immediate: true })
+onBeforeUnmount(session.dispose)
+const sending = computed(() => chat.isSubmitting || chat.isAwaitingReply || chat.isStreaming || Boolean(chat.activeRequest && chat.isConversationBusy))
+defineExpose({ back, sending, hasWork: computed(() => sending.value || occupied.value || chat.hasUnsentText) })
+
+const position = ref({})
+let drag, dragged = false, startY
+function beginDrag (event) {
+  if (event.button !== 0) return
+  dragged = false
+  drag = { x: event.clientX, y: event.clientY, id: event.pointerId }
+  event.currentTarget.setPointerCapture(event.pointerId)
+}
+function moveDrag (event) {
+  if (!drag || drag.id !== event.pointerId) return
+  if (!dragged && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 6) return
+  dragged = true
+  position.value = { top: `clamp(12px, ${event.clientY - 24}px, 100% - 118px)`, bottom: 'auto',
+    left: `clamp(12px, ${event.clientX - 24}px, 100% - 60px)`, right: 'auto' }
+}
+function endDrag (event) {
+  if (drag && dragged) {
+    const height = event.currentTarget.parentElement.clientHeight || window.innerHeight
+    position.value = { ...position.value, left: event.clientX < window.innerWidth / 2 ? '12px' : 'calc(100% - 60px)',
+      top: `clamp(12px, ${(event.clientY - 24) * 100 / height}%, 100% - 118px)` }
+  }
+  drag = null
+}
+function beginSwipe (event) { startY = event.clientY; event.currentTarget.setPointerCapture(event.pointerId) }
+function endSwipe (event) {
+  if (event.clientY < startY - 36) full.value = true
+  if (event.clientY > startY + 36) { if (full.value) full.value = false; else close() }
+}
+</script>
+
+<style scoped>
+.private-dock { position: fixed; z-index: 80; inset: 0 0 auto; height: var(--hall-visual-height, 100dvh); pointer-events: none; color: #482f20; }
+.pm-launch, header button, .pm-row button, p button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.pm-launch { pointer-events: auto; position: absolute; bottom: max(18%, 110px); right: 16px; width: 48px; height: 48px; border-radius: 50%; background: #fffaf0; color: #a33724; border: 1px solid #d9b88d; box-shadow: 0 4px 16px #49251430; touch-action: none; }
+.pm-launch svg { width: 26px; height: 26px; }
+.pm-shade { position: absolute; inset: 0; pointer-events: auto; background: #38201016; }
+.pm-sheet { display: flex; flex-direction: column; position: absolute; bottom: 18px; right: 18px; width: 416px; height: min(720px, 100% - 36px); overflow: hidden; border-radius: 18px; border: 1px solid #d9ba94; background: #fffaf0; box-shadow: 0 12px 46px #391d1133; outline: none; }
+header, .pm-row { display: flex; align-items: center; padding: 4px 8px; border-bottom: 1px solid #79572f21; }
+strong, b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; flex: 1; }
+strong { padding-left: 10px; font-size: 17px; }
+.pm-list { overflow: auto; overscroll-behavior: contain; padding: 12px; }
+.pm-list input { box-sizing: border-box; width: 100%; min-height: 44px; border: 1px solid #d8baa1; border-radius: 12px; background: #fffdf8; padding: 0 14px; font: inherit; color: inherit; }
+.pm-row button:first-child { min-width: 0; flex: 1; gap: 12px; padding: 8px 0; }
+.pm-row button[aria-pressed=true] svg { fill: #f4c9a2; }
+.pm-face { flex: 0 0 36px; height: 36px; border-radius: 50%; background: #f2e0c3 no-repeat center; }
+p { margin: 6px 14px; font-size: 14px; }
+p button, small, [aria-pressed=true], header button:hover { color: #a33724; }
+.pm-sheet :deep(.composer-more), .pm-sheet :deep(.composer-inline-voice), .pm-sheet :deep(.composer-context),
+.pm-sheet :deep(.context-summary strong), .pm-sheet :deep(.context-summary small) { display: none; }
+.pm-sheet :deep(.context-summary em) { display: block; }
+.pm-sheet :deep(.panel-toolbar) { flex-direction: row; }
+@media (max-width: 799px) {
+  .pm-shade { background: #24150950; }
+  .pm-sheet { bottom: 0; right: 0; width: 100%; height: 68%; box-sizing: border-box; padding-bottom: env(safe-area-inset-bottom); border-radius: 18px 18px 0 0; }
+  .pm-handle { flex: 0 0 22px; touch-action: none; }
+  .pm-handle::before { content: ''; display: block; margin: 9px auto; height: 4px; width: 40px; background: #cdb79a; border-radius: 3px; }
+  header { padding-block: 0; }
+  .pm-launch { right: 12px; bottom: max(23%, 132px); }
+}
+.pm-sheet.full { inset: 0; box-sizing: border-box; height: 100%; width: 100%; border-radius: 0; }
+</style>

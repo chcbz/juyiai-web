@@ -65,6 +65,7 @@ export const useHallConversation = ({
   onTypedOutcome = null,
   identityScope = null,
   replyCancellationStorage = null,
+  restoreByThread = false,
   onDraftChange = null
 }) => {
   const messages = ref([])
@@ -81,7 +82,7 @@ export const useHallConversation = ({
   const selectedHallConversationId = ref('')
   const draft = ref('')
   const scopeDrafts = new Map()
-  const threadDrafts = new Map()
+  const threadDrafts = restoreByThread ? reactive(new Map()) : new Map()
   const threadDraftKey = id => `${chatContext?.value?.conversationScopeType || ''}\u0000${chatContext?.value?.conversationScopeKey || ''}\u0000${id || ''}`
   const saveThreadDraft = () => { threadDrafts.set(threadDraftKey(conversationId.value), { text: draft.value, metadata: { ...(outgoingMetadata?.value || {}) } }) }
   const restoreThreadDraft = id => {
@@ -922,7 +923,8 @@ export const useHallConversation = ({
       if (!previousScope || nextScope === previousScope || disposed) return
       threadDrafts.set(`${previousScope}\u0000${conversationId.value || ''}`, { text: draft.value, metadata: { ...(outgoingMetadata?.value || {}) } })
       scopeDrafts.set(previousScope, { text: draft.value, metadata: { ...(outgoingMetadata?.value || {}) } })
-      const restored = scopeDrafts.get(nextScope)
+      // A dock re-enters the empty slot first, then selects its exact saved thread.
+      const restored = restoreByThread ? threadDrafts.get(`${nextScope}\u0000`) : scopeDrafts.get(nextScope)
       setDraft(restored?.text || '', { initializing: true })
       if (outgoingMetadata) outgoingMetadata.value = { ...(restored?.metadata || {}) }
       invalidateConversationLoads()
@@ -2276,6 +2278,8 @@ export const useHallConversation = ({
   }
 
   return {
+    hasUnsentText: computed(() => Boolean(draft.value.trim()) || [...threadDrafts].some(([key, saved]) =>
+      key !== threadDraftKey(conversationId.value) && saved.text.trim())),
     adoptBountyBootstrap,
     refreshExecutionRequest,
     refreshHallProjections,
