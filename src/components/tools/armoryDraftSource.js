@@ -33,10 +33,11 @@ export function armoryDraftSource (api, updated) {
   }
   async function latest (ref, agent, signal, note) {
     const d = await load(ref.code, signal)
-    if (!ref.idea || d.document.operation !== 'idea' || Number(d.revision) <= Number(ref.revision)) throw unavailable()
-    const next = { ...ref, title: d.document.title, revision: d.revision, draftSha: d.draftSha, text: makerInstruction(ref.code, d) }
+    if (Number(d.revision) <= Number(ref.revision)) throw unavailable()
+    const next = { ...ref, idea: d.document.operation === 'idea', title: d.document.title, revision: d.revision, draftSha: d.draftSha, text: makerInstruction(ref.code, d) }
     await verifyMaker(agent, signal)
     const before = d.document.description
+    if (!ref.idea || !next.idea) return { latest: next, preview: null }
     const included = before === note || before.endsWith(`\n${note}`)
     const description = included ? before : [before, note].filter(Boolean).join('\n')
     return { latest: next, preview: note ? { before, description } : null }
@@ -60,5 +61,14 @@ export function armoryDraftSource (api, updated) {
     if (!signal.aborted) updated(ref.code, fresh)
     return { ...ref, revision: fresh.revision, draftSha: fresh.draftSha, text: makerInstruction(ref.code, fresh) }
   }
-  return { resolve, prepare, save, latest }
+  async function read (subject, signal) {
+    const code = subject.id
+    const d = await load(code, signal)
+    if (signal.aborted || (d.code && d.code !== code)) throw unavailable()
+    const { title, operation, files } = d.document
+    return { title, revision: d.revision, draftSha: d.draftSha,
+      preview: operation === 'code' || operation === 'task' ? files : null,
+      apply: () => { if (!signal.aborted) updated(code, d) } }
+  }
+  return { resolve, prepare, save, latest, read }
 }

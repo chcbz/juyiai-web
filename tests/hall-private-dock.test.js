@@ -1,6 +1,7 @@
 import { expect } from 'chai'
 import { ref } from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
+import { contentKey, privateContentThreads } from '../src/composables/juyiting/privateContentThreads.js'
 import { Dock } from './helpers/private-dock-probe.js'
 import * as sessions from '../src/composables/juyiting/usePrivateDockSession.js'
 import { currentChatStreamMock } from './fixtures/current-chat-stream-mock.js'
@@ -14,6 +15,13 @@ const session = (api, blocked = ref(false), occupied = ref(false)) => sessions.u
   identityScope: ref('user'), services: services(api), blocked, occupied })
 describe('Hall private dock', () => {
   const installed = []
+  let descriptor
+  beforeEach(() => {
+    descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+    const map = new Map()
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: k => map.get(k), setItem: (k, v) => map.set(k, v) } })
+  })
+  afterEach(() => { if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor); else delete globalThis.localStorage })
   before(() => {
     for (const key of ['Element', 'HTMLElement', 'SVGElement', 'Node']) if (!globalThis[key]) {
       installed.push(key); Object.defineProperty(globalThis, key, { value: window[key], configurable: true })
@@ -226,10 +234,10 @@ describe('Hall private dock', () => {
       expect(w.get('textarea').element.value).to.equal('')
       await w.get('textarea').setValue('按人数分摊'); expect(await add()).to.equal(true)
       await w.get('.probe-new').trigger('click'); expect(w.find('.pm-tool-card').exists()).to.equal(false)
-      await w.get('.probe-history').trigger('click'); await flushPromises()
+      expect(await add()).to.equal(true)
       expect(w.get('.pm-tool-card details div').text()).to.equal('第 7 版说明')
       w.vm.openFor('a1'); await flushPromises(); expect(w.find('.pm-tool-card').exists()).to.equal(false)
-      w.vm.openFor('a0'); await flushPromises(); await w.get('[aria-label="移除工具草稿"]').trigger('click')
+      await add(); await flushPromises(); await w.get('[aria-label="移除工具草稿"]').trigger('click')
       expect(w.find('.pm-tool-card').exists()).to.equal(false)
       expect(w.get('textarea').element.value).to.equal('按人数分摊')
       await w.get('textarea').setValue(''); await add()
@@ -314,6 +322,94 @@ describe('Hall private dock', () => {
       expect(payloads[0]).to.deep.include({ conversationScopeType: 'private', conversationScopeKey: 'agent:a1', targetAgentIds: ['a1'] })
       expect(payloads[0]).not.to.have.property('taskId')
     } finally { s.dispose() }
+  })
+  it('separates owner, agent and version, rejects lossy ids and tolerates denied storage', () => {
+    const first = privateContentThreads('alice'), other = privateContentThreads('bob')
+    const key = version => contentKey({ kind: 'WORKSPACE_VERSION', id: '77', version })
+    first.remember('a0', key('1'), Number.MAX_SAFE_INTEGER + 1)
+    expect(first.find('a0', key('1'))).to.equal(undefined)
+    first.remember('a0', key('1'), '9007199254740999')
+    expect(other.find('a0', key('1'))).to.equal(undefined)
+    expect(first.find('a1', key('1'))).to.equal(undefined)
+    expect(first.find('a0', key('2'))).to.equal(undefined)
+    expect(privateContentThreads('alice').find('a0', key('1'))).to.equal('9007199254740999')
+    first.revoke('a0'); expect(first.find('a0', key('1'))).to.equal(undefined)
+    const offline = privateContentThreads('alice', () => { throw Error('disabled') })
+    offline.remember('a0', key('1'), '1'); expect(offline.find('a0', key('1'))).to.equal('1')
+    offline.remove('1'); expect(offline.find('a0', key('1'))).to.equal(undefined)
+  })
+  it('never applies a late author snapshot after switching tools', async () => {
+    const f = ideaFixture(), network = services()
+    network.draftSource = f.source
+    let release
+    f.api.get = () => new Promise(resolve => { release = resolve })
+    const w = mount(Dock, { props: { identityScope: 'late', roster, services: network } })
+    try {
+      await w.vm.prefillTool('a0', f.ref.text, undefined, { ...f.ref, idea: false })
+      await w.vm.prefillTool('a0', '工具乙', undefined, { ...f.ref, title: '乙', code: 't_' + 'e'.repeat(22) })
+      release(f.draft); await flushPromises(); expect(f.confirmed).to.be.empty
+      expect(w.get('.pm-tool-card').text()).to.include('乙')
+    } finally { w.unmount() }
+  })
+  it('keeps unsent ordinary, separate tools and immutable file versions in disjoint slots', async () => {
+    const w = mount(Dock, { props: { identityScope: 'separate', roster, services: services() } })
+    const enter = id => w.vm.prefillTool('a0', id, undefined, { title: id, revision: 1, code: 't_' + id.repeat(22) })
+    const file = version => w.vm.prefillContent('a0', { kind: 'WORKSPACE_VERSION', id: '77', version }, '读第' + version + '版', undefined, [{ fileId: '77', version }])
+    try {
+      w.vm.openFor('a0'); await flushPromises(); await w.get('textarea').setValue('日常')
+      for (const id of ['a', 'b']) {
+        expect(await enter(id)).to.equal(true); expect(w.get('textarea').element.value).to.equal('')
+        await w.get('textarea').setValue('留言' + id)
+      }
+      for (const v of ['1', '2', '1']) {
+        expect(await file(v)).to.equal(true)
+        expect(w.vm.$refs.panel.materialDraft().inputs).to.deep.equal([{ fileId: '77', version: v }])
+        expect(w.get('textarea').element.value).to.equal('读第' + v + '版')
+      }
+      await enter('a'); expect(w.get('textarea').element.value).to.equal('留言a')
+      await w.get('.pm-subject button:last-child').trigger('click'); await flushPromises()
+      expect(w.get('textarea').element.value).to.equal('日常')
+      await enter('b'); expect(w.get('textarea').element.value).to.equal('留言b')
+    } finally { w.unmount() }
+  })
+  it('binds only a server id, restores it on remount and keeps ordinary chat off linked history', async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage'), map = new Map(), calls = []
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: k => map.get(k), setItem: (k, v) => map.set(k, v) } })
+    const id = '9007199254740995', obj = { kind: 'TOOL_DRAFT', id: 't_' + 'c'.repeat(22) }
+    let rows = [id, '98']
+    const api = { list: async (_, { search }) => ({ items: rows.map(id => ({ ...search, id })) }),
+      getById: async (_, id, opts) => { calls.push(id); opts.onSuccess([]) },
+      create: async (_, body, opts) => { calls.push(body.conversationId); opts.onStream({ conversationId: id }); opts.onStreamEnd() } }
+    let s = session(api)
+    try {
+      s.choose('a0', null, obj); s.chat.setDraft('不落盘'); expect(map.size).to.equal(0); await s.send()
+      expect(calls).to.deep.equal([null]); expect([...map.values()].join()).not.to.include('不落盘')
+      s.dispose(); s = session(api); s.choose('a0'); await flushPromises(); expect(s.chat.conversationId.value).to.equal('98')
+      s.choose('a0', null, obj); await flushPromises(); expect(s.chat.conversationId.value).to.equal(id)
+      expect(calls).to.deep.equal([null, '98', id]); s.dispose(); rows = ['98']; s = session(api)
+      s.choose('a0', null, obj); await flushPromises(); expect(s.failed.value).not.to.equal(''); expect(s.send()).to.equal(false)
+      expect(calls).to.deep.equal([null, '98', id])
+    } finally { s.dispose(); if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor); else delete globalThis.localStorage }
+  })
+  it('reconciles an exact settled request with the author draft without generating another send or save', async () => {
+    const f = ideaFixture(), sends = []
+    let view
+    const network = services({ get: async path => path.startsWith('/requests/') ? view : getHallCapabilities(path),
+      create: async (_, body, opts) => {
+        sends.push(body)
+        const base = { requestId: body.requestId, requestRevision: '1', conversationId: '501', conversationGeneration: '1', stateVersion: '3' }
+        view = { ...base, state: 'COMPLETED', turns: [{ ...base, targetAgentId: 'a0', turnId: 'turn', state: 'FINAL_PERSISTED', lastDeltaSeq: '0', finalMessageId: '56' }] }
+        f.draft.document.title = '新版出游助手'; f.draft.revision++; f.draft.draftSha = 'd'.repeat(64)
+        opts.onStream({ conversationId: '501' }); opts.onStreamEnd()
+      } })
+    network.draftSource = f.source
+    const w = mount(Dock, { props: { identityScope: 'terminal', roster, services: network } })
+    try {
+      await w.vm.prefillTool('a0', f.ref.text, undefined, f.ref); await w.get('.probe-send').trigger('click')
+      for (let i = 0; i < 15 && !f.confirmed.length; i++) await new Promise(resolve => setTimeout(resolve, 10))
+      expect(f.confirmed).to.have.length(1); expect(w.get('.pm-subject').text()).to.include('新版出游助手 · 第 8 版')
+      expect(sends).to.have.length(1); expect(f.writes).to.be.empty
+    } finally { w.unmount() }
   })
   it('rejects late history after disposal and never sends on history failure', async () => {
     let resolve

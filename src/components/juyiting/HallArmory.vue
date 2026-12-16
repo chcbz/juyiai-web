@@ -94,7 +94,7 @@ const editedDocument=computed(()=>{
   const doc=readForm(p.rows)
   return doc && JSON.stringify(doc)!==JSON.stringify(p.document) ? doc : null
 })
-const props=defineProps({agents:{type:Array,required:true}})
+const props=defineProps({recentMaker:Function,agents:{type:Array,required:true}})
 const emit=defineEmits(['optimize'])
 const own=computed(()=>props.agents.filter(a=>a.boundToMe && a.canOperate && !a.systemAgent))
 const items=ref([]), next=ref(''), note=ref(''), failed=ref(false), busy=ref(false), selected=ref(''), agentId=ref('')
@@ -138,10 +138,17 @@ function saveIdea(){return run(async()=>{
 })}
 defineExpose({ refreshDraft(code, draft) {
   const tool=items.value.find(t=>t.code===code)
-  if(tool && !ctrl.signal.aborted)syncTool(tool,draft)
+  if(!tool || ctrl.signal.aborted || Number(tool.revision)>Number(draft.revision))return
+  syncTool(tool,draft)
+  const editor=idea.value?.code===code?idea.value:panel.value?.code===code?panel.value:null
+  if(editor && Number(editor.revision)<Number(draft.revision)){
+    if(editor===idea.value || editor.mode==='basics')editor.stale=true
+    else panel.value=null
+    note.value='草稿已有新版，请核对后再操作。未保存的编辑不会被覆盖。'
+  }
 } })
 function syncTool(tool,d){
-  Object.assign(tool,{changed:d.changed,published:d.published,listed:d.listed,title:d.document.title,description:d.document.description,operation:d.document.operation})
+  Object.assign(tool,{revision:d.revision,changed:d.changed,published:d.published,listed:d.listed,title:d.document.title,description:d.document.description,operation:d.document.operation})
 }
 function inspect(tool,mode){return run(async()=>{
   panel.value=null;selected.value=''; const d=await agentApi.get(`/my-tools/${encodeURIComponent(tool.code)}/draft`,{},options)
@@ -192,6 +199,11 @@ function choose(tool){return run(async()=>{
   makerIds.value=available
   makerNote.value=unknown?'部分好汉的技能暂时无法确认，请稍后重试。':''
   if(!makers.value.length && !unknown)makerNote.value='请先为自家好汉安装并启用「工具制作」技能，再回来继续。草稿已保留。'
+  const recent=props.recentMaker?.(tool.code)
+  if(recent && available.has(recent) && makers.value.length>1){
+    agentId.value=recent
+    makerNote.value='已选上次协作的好汉，可切换。'
+  }
   if(makers.value.length===1){
     agentId.value=makers.value[0].agentId
     if(!unknown)await handoff(tool)

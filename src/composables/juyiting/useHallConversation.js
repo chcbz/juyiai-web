@@ -87,7 +87,8 @@ export const useHallConversation = ({
     metadata: { ...(outgoingMetadata?.value || {}) } })
   const scopeDrafts = new Map()
   const threadDrafts = restoreByThread ? reactive(new Map()) : new Map()
-  const threadDraftKey = id => `${chatContext?.value?.conversationScopeType || ''}\u0000${chatContext?.value?.conversationScopeKey || ''}\u0000${id || ''}`
+  const emptySlot = ref('')
+  const threadDraftKey = id => `${chatContext?.value?.conversationScopeType || ''}\u0000${chatContext?.value?.conversationScopeKey || ''}\u0000${id || emptySlot.value}`
   const saveThreadDraft = () => { threadDrafts.set(threadDraftKey(conversationId.value), snapshotDraft()) }
   const restoreThreadDraft = id => {
     const saved = threadDrafts.get(threadDraftKey(id))
@@ -927,7 +928,8 @@ export const useHallConversation = ({
     () => `${chatContext?.value?.conversationScopeType || ''}\u0000${chatContext?.value?.conversationScopeKey || ''}`,
     (nextScope, previousScope) => {
       if (!previousScope || nextScope === previousScope || disposed) return
-      threadDrafts.set(`${previousScope}\u0000${conversationId.value || ''}`, snapshotDraft())
+      threadDrafts.set(`${previousScope}\u0000${conversationId.value || emptySlot.value}`, snapshotDraft())
+      emptySlot.value = ''
       scopeDrafts.set(previousScope, snapshotDraft())
       // A dock re-enters the empty slot first, then selects its exact saved thread.
       const restored = restoreByThread ? threadDrafts.get(`${nextScope}\u0000`) : scopeDrafts.get(nextScope)
@@ -1371,10 +1373,11 @@ export const useHallConversation = ({
     schedule(5000)
   }
 
-  const newHallConversation = ({ notify = true } = {}) => {
+  const newHallConversation = ({ notify = true, slot = '' } = {}) => {
     // Task discussion reuses its bound conversation; preserve drafts and active work.
     if (scopeSnapshot()?.type === 'bounty') return false
     saveThreadDraft()
+    emptySlot.value = restoreByThread ? slot : ''
     restoreThreadDraft(null)
     const currentScopeSignature = scopeSignature(scopeSnapshot())
     if (currentScopeSignature) suppressedRestoreScopes.add(currentScopeSignature)
@@ -1570,6 +1573,7 @@ export const useHallConversation = ({
     syncDurablePresentation()
     publishStreamFinals()
     session.resolveCompletion(!session.transportFailed)
+    session.onSettled?.(view.conversationId)
     const missingFinals = () => view.turns.some(turn => ['FINAL_PERSISTED', 'PUBLISHED'].includes(turn.state) &&
       (!turn.finalMessageId || !messages.value.some(message => exactMessageId(message) === turn.finalMessageId &&
         !message.streaming && String(message.content || '').trim())))
@@ -1593,7 +1597,7 @@ export const useHallConversation = ({
     contextSnapshot,
     source = 'text',
     clearDraftRevision,
-    onConversationResolved
+    onConversationResolved, onRequestSettled
   } = {}, sendToken, content) => {
     const isVoiceSend = source === 'voice'
     let sendContext = contextSnapshot || currentChatContext.value
@@ -1653,6 +1657,7 @@ export const useHallConversation = ({
       controller: new AbortController(), streamHandle: null, signalCleanup: null,
       terminalConfirmed: false, transportFailed: false, transportClosed: false, closeReason: null, settlePromise: null
     }
+    session.onSettled = onRequestSettled
     session.commitSentMetadata = () => {
       if (isVoiceSend && draftRevision.value === clearDraftRevision) clearDraft()
       if (outgoingMetadata) outgoingMetadata.value = {}
@@ -2285,6 +2290,7 @@ export const useHallConversation = ({
   }
 
   return {
+    emptySlot,
     forgetPrivateDrafts (id) {
       const scope = `private\u0000agent:${id}`
       if (!restoreByThread || scopeSignature(scopeSnapshot()) === scope) return

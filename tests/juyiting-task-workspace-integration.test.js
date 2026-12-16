@@ -460,7 +460,7 @@ describe('C07 JuyiHall task workspace integration', () => {
     } finally { globalThis.matchMedia = media; wrapper.unmount() }
   })
 
-  it('keeps the existing standalone armory handoff on touch devices', async () => {
+  it('preserves standalone handoff when neither fine pointer nor viewport events are available', async () => {
     const media = globalThis.matchMedia
     globalThis.matchMedia = () => ({ matches: false })
     const h = prefillHarness()

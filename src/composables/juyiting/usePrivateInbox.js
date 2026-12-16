@@ -44,7 +44,7 @@ export function usePrivateInbox ({ services, agents, ready, open, listing, ident
   const count = id => label(data.value?.counts.get(id))
   const threads = id => [...(data.value?.threads.values() || [])].filter(t => t.agentId === id)
   const scope = () => JSON.stringify([identity.value, services.apiStore.authorizationGeneration])
-  let generation = 0, attempt = 0, mounted = false, supported, reading, frame, timer, controller
+  let poll, generation = 0, attempt = 0, mounted = false, supported, reading, frame, timer, controller
   const valid = (epoch, key) => mounted && ready.value && generation === epoch && key === scope()
   const options = () => ({ signal: controller.signal, autoLoading: false })
   async function refresh () {
@@ -120,12 +120,13 @@ export function usePrivateInbox ({ services, agents, ready, open, listing, ident
   })
   onMounted(() => {
     mounted = true; reset()
+    poll = setInterval(() => { if (enabled.value && !reading && !syncing.value) refresh() }, 45000)
     window.addEventListener('focus', refresh)
     document.addEventListener('visibilitychange', refresh)
     dialog.value?.addEventListener('scroll', schedule, true)
   })
   onBeforeUnmount(() => {
-    mounted = false; controller?.abort(); clearTimeout(timer)
+    mounted = false; clearInterval(poll); controller?.abort(); clearTimeout(timer)
     if (frame) window.cancelAnimationFrame(frame)
     window.removeEventListener('focus', refresh)
     document.removeEventListener('visibilitychange', refresh)

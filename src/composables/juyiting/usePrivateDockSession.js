@@ -1,6 +1,7 @@
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useHallChatContext } from './useHallChatContext.js'
 import { useHallConversation } from './useHallConversation.js'
+import { privateContentThreads, contentKey, parseContentKey } from './privateContentThreads.js'
 
 export const isPrivateDockAgent = agent => Boolean(agent?.boundToMe === true && agent.canOperate === true &&
   !agent.systemAgent && typeof agent.agentId === 'string' && agent.agentId && agent.agentId.trim() === agent.agentId)
@@ -13,7 +14,18 @@ export function usePrivateDockSession ({ agents, identityScope, services, blocke
   const { chatContext, conversationTask, chatMode, conversationAgent } = context
   const chat = useHallConversation({ ...services, identityScope, selectedAgent, selectedTask, chatContext,
     conversationTask, chatMode, outgoingMetadata: ref({}), restoreByThread: true })
-  const remembered = new Map()
+  const index = privateContentThreads(identityScope.value)
+  const remembered = new Map(), activeKey = ref(''), settled = ref(0)
+  const subject = computed(() => parseContentKey(activeKey.value))
+  const linked = (id, thread) => parseContentKey(index.key(id, thread))
+  const stop = watch(chat.conversationId, (thread, before) => {
+    if (!thread) { activeKey.value = chat.emptySlot.value; return }
+    const id = conversationAgent.value?.agentId
+    if (!before && chat.selectedHallConversationId.value !== thread && activeKey.value) {
+      index.remember(id, activeKey.value, thread)
+    } else activeKey.value = index.key(id, thread)
+  }, { flush: 'sync' })
+  let retryThread
   let generation = 0
   let restoring = null
   const loading = ref(false), failed = ref('')
@@ -28,6 +40,7 @@ export function usePrivateDockSession ({ agents, identityScope, services, blocke
   async function restore (requested) {
     const id = conversationAgent.value?.agentId
     if (!id || disposed || busy.value) return false
+    retryThread = requested
     const ticket = ++generation
     loading.value = true
     failed.value = ''
@@ -38,7 +51,7 @@ export function usePrivateDockSession ({ agents, identityScope, services, blocke
         failed.value = chat.conversationHistoryError.value
         return false
       }
-      const thread = requested || (remembered.has(id) ? remembered.get(id) : rows[0]?.id)
+      const thread = requested || (remembered.has(id) ? remembered.get(id) : rows.find(row => !index.key(id, row.id))?.id)
       while (requested && !rows.some(row => row.id === requested) && chat.conversationHistoryHasMore.value) {
         const size = rows.length
         rows = await chat.loadMoreHallConversationHistory()
@@ -47,33 +60,37 @@ export function usePrivateDockSession ({ agents, identityScope, services, blocke
       }
       if (!thread) return true
       if (!rows.some(row => row.id === thread)) {
+        if (!chat.conversationHistoryError.value && !chat.conversationHistoryHasMore.value) index.remove(thread)
         failed.value = '原话头不在最近记录中，请从议事记录重选或另起话头。'
         return false
       }
       return await chat.selectHallConversation(thread)
     } finally { if (ticket === generation) loading.value = false }
   }
-  function choose (id, requested) {
+  function choose (id, requested, content) {
     const agent = agents.value.find(item => item.agentId === id && isPrivateDockAgent(item))
-    if (disposed || !agent) return false
+    const key = contentKey(content)
+    if (disposed || !agent || (content && !key)) return false
     const previous = conversationAgent.value?.agentId
-    if (id === previous) {
-      if (!requested || requested === chat.conversationId.value) return true
-      if (!canMove()) return false
-      restoring = restore(requested)
-      return true
-    }
+    if (previous === id && !failed.value && (requested ? requested === chat.conversationId.value : key === activeKey.value)) return true
     if (!canMove()) return false
-    if (previous && !failed.value) remembered.set(previous, chat.conversationId.value)
-    if (!context.enterPrivateConversation(agent)) return false
-    restoring = restore(requested)
+    if (previous && !failed.value && !activeKey.value) remembered.set(previous, chat.conversationId.value)
+    if (previous !== id && !context.enterPrivateConversation(agent)) return false
+    const target = requested || (key && index.find(id, key))
+    activeKey.value = key || index.key(id, target)
+    chat.newHallConversation({ notify: false, slot: activeKey.value })
+    failed.value = ''
+    restoring = key && !target ? Promise.resolve(true) : restore(target)
     return true
   }
   function send (input) {
     const agent = conversationAgent.value
     if (disposed || blocked.value || services.pageBusy?.() || busy.value || failed.value || !isPrivateDockAgent(agent) ||
       chatContext.value.mode !== 'private' || chatContext.value.targetAgentId !== agent.agentId) return false
-    return chat.sendHallMessage({ materialRefs: input?.materialRefs || [] })
+    const key = activeKey.value, epoch = generation
+    return chat.sendHallMessage({ materialRefs: input?.materialRefs || [], onRequestSettled: thread => {
+      if (!disposed && epoch === generation && thread === chat.conversationId.value && key === activeKey.value) settled.value++
+    } })
   }
   function move (action, id) {
     if (disposed || !canMove()) return
@@ -85,29 +102,42 @@ export function usePrivateDockSession ({ agents, identityScope, services, blocke
     if (chat.conversationLoadError.value) return chat.retryHallConversation()
     if (failed.value) {
       if (occupied.value) return showToast('请先处理当前密议的附件，再重试读取')
-      return restore()
+      return restore(retryThread)
     }
     if (chat.conversationId.value) return chat.refreshHallMessagePage()
     return chat.loadHallConversationHistory()
   }
   function revoke (id) {
     if (selectedAgent.value?.agentId === id) {
+      activeKey.value = ''
       generation++
       loading.value = false
       failed.value = ''
       context.resetToPublic({ clearSelection: true })
     }
+    index.revoke(id)
     remembered.delete(id)
     chat.forgetPrivateDrafts(id)
   }
   function dispose () {
+    stop()
     disposed = true
     remembered.clear()
     generation++
     chat.disposeHallConversation()
   }
-  return { chat, conversationAgent, choose, send, failed, loading, dispose, refresh,
+  function start () {
+    if (disposed || !canMove()) return false
+    failed.value = activeKey.value = ''
+    chat.newHallConversation({ notify: false })
+    return true
+  }
+  return { subject, linked, settled, collaborator: content => index.collaborator(contentKey(content)), chat, conversationAgent, choose, send, failed, loading, dispose, refresh,
     whenRestored: () => restoring, revoke, hasDraft: chat.hasPrivateDraft,
-    select: id => move(chat.selectHallConversation, id), remove: id => move(chat.deleteHallConversation, id),
-    start: () => move(chat.newHallConversation, { notify: false }) }
+    select: id => move(chat.selectHallConversation, id), start,
+    async remove (id) {
+      if (!await move(chat.deleteHallConversation, id)) return false
+      index.remove(id)
+      return true
+    } }
 }

@@ -45,12 +45,21 @@
           </div>
           <div v-if="expanded === agent.agentId" class="pm-unread">
             <button v-for="t in threads(agent.agentId)" :key="t.conversationId" type="button" @click="choose(agent, t.conversationId)">
-              <b>{{ t.title || '密议' }}</b><small>{{ t.unreadCount }} 条未读</small>
+              <b>{{ threadTitle(agent.agentId, t) }}</b><small>{{ t.unreadCount }} 条未读</small>
             </button>
           </div>
           </div>
         </div>
         <p v-if="inChat && pageBusy" role="status">原页面正在处理议事，完成后可发送密议。</p>
+        <div v-if="inChat && subject && !restoring" class="pm-subject">
+          <b>{{ contentTitle }}</b>
+          <button v-if="readFailed" type="button" @click="readContent">重新核对</button>
+          <button v-if="snapshot?.preview" type="button" :aria-expanded="preview" @click="preview = !preview">{{ preview ? '收起预览' : '预览' }}</button>
+          <button type="button" @click="choose(current)">回普通密议</button>
+        </div>
+        <div v-if="inChat && snapshot?.preview && preview" class="pm-sandbox">
+          <CodeToolFrame :key="snapshot.draftSha" :title="snapshot.title" :files="snapshot.preview" />
+        </div>
         <PrivateDiscussionPanel v-if="current" v-show="inChat" ref="panel" embedded-private
           :key="slotKey" :initial-private-inputs="views.get(slotKey)?.inputs"
           :identity-scope="identityScope" :identity-epoch="services.apiStore.authorizationGeneration"
@@ -58,7 +67,7 @@
           :mention-label="name" :sender-text="chat.senderText" :draft="note" @update:draft="updateNote"
           :has-private-reference="Boolean(chat.draftReference)"
           :conversation-id="chat.conversationId" :conversation-load-error="failed || chat.conversationLoadError"
-          :private-send-blocked="Boolean(checking || review || conflict || command || pageBusy || failed || chat.conversationLoadError || chat.conversationHistoryLoading)"
+          :private-send-blocked="Boolean(checking || readFailed || reading || review || conflict || command || pageBusy || failed || chat.conversationLoadError || chat.conversationHistoryLoading)"
           :conversation-busy="checking || chat.isConversationBusy || restoring || !ready"
           :conversation-history="chat.conversationHistory" :conversation-history-loading="chat.conversationHistoryLoading"
           :conversation-history-error="chat.conversationHistoryError" :conversation-history-has-more="chat.conversationHistoryHasMore"
@@ -113,13 +122,14 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, provide, reactive, ref, shallowRef, toRef, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, provide, reactive, ref, shallowRef, toRef, watch } from 'vue'
 import { hallPageReturnKey } from '../../composables/juyiting/useHallPageReturn.js'
 import { trapPanelFocus } from '../../composables/juyiting/useHallPanels.js'
 import { isPrivateDockAgent, usePrivateDockSession } from '../../composables/juyiting/usePrivateDockSession.js'
 import { usePrivateInbox } from '../../composables/juyiting/usePrivateInbox.js'
 import PrivateDiscussionPanel from './PrivateDiscussionPanel.vue'
 
+const CodeToolFrame = defineAsyncComponent(() => import('../tools/CodeToolFrame.vue'))
 const props = defineProps({ roster: Array, services: Object, identityScope: String, suspended: Boolean,
   loading: Boolean, error: Boolean, pageBusy: Boolean })
 const emit = defineEmits(['retry', 'roster', 'workspace'])
@@ -140,8 +150,8 @@ const inChat = computed(() => ready.value && !listing.value && Boolean(current.v
 // Each mounted editor belongs to exactly one subject/thread (including the empty slot).
 // Snapshot the outgoing DOM before Vue hides or replaces it, never from a hidden box.
 const views = reactive(new Map())
-const keyFor = (id, thread) => JSON.stringify([id, thread || ''])
-const slotKey = computed(() => current.value && keyFor(current.value.agentId, chat.conversationId))
+const keyFor = (id, thread, slot = '') => JSON.stringify([id, thread || '', thread ? '' : slot])
+const slotKey = computed(() => current.value && keyFor(current.value.agentId, chat.conversationId, chat.emptySlot))
 const visible = computed(() => open.value && inChat.value && !props.suspended)
 const hasInputs = id => Boolean(current.value?.agentId === id && panel.value?.materialOccupied) ||
   [...views].some(([key, view]) => key !== slotKey.value && view.id === id && view.inputs.length)
@@ -180,20 +190,75 @@ async function removeThread (thread) {
 const results = computed(() => agents.value.filter(a => name(a).toLowerCase().includes(query.value.toLowerCase()))
   .sort((a, b) => Number(pins.has(b.agentId)) - Number(pins.has(a.agentId))))
 const expanded = ref('')
+const { subject } = session
+const preview = ref(false), snapshot = shallowRef(null), readFailed = ref(false), reading = ref(false)
+const sourceFor = kind => props.services.contentSources?.[kind] || (kind === 'TOOL_DRAFT' ? props.services.draftSource : null)
+const subjectLabel = value => value?.kind === 'WORKSPACE_VERSION' ? `资料 · 第 ${value.version} 版` : value?.kind === 'TOOL_DRAFT' ? '工具草稿' : '关联内容'
+const contentTitle = computed(() => {
+  if (reading.value) return '正在核对内容…'
+  if (readFailed.value) return '暂未核对内容'
+  if (chat.draftReference && !conflict.value) return '工具密议'
+  const d = snapshot.value || chat.draftReference
+  return d ? `${d.title} · 第 ${d.revision} 版` : subjectLabel(subject.value)
+})
+function threadTitle (id, thread) {
+  const value = session.linked(id, thread.conversationId)
+  return (value ? subjectLabel(value) + ' · ' : '') + (thread.title || '密议')
+}
+let readController
+async function readContent () {
+  const value = subject.value, source = sourceFor(value?.kind)
+  if (!source?.read || !current.value || !ready.value || failed.value || chat.conversationLoadError) return
+  readController?.abort()
+  const ctrl = new AbortController(), epoch = props.services.apiStore.authorizationGeneration
+  readController = ctrl
+  reading.value = true
+  const live = () => !ctrl.signal.aborted && epoch === props.services.apiStore.authorizationGeneration && ready.value
+  try {
+    const result = await source.read(value, ctrl.signal)
+    if (!live()) return
+    const previous = snapshot.value || chat.draftReference
+    if (previous && (Number(result.revision) < Number(previous.revision) ||
+        (String(result.revision) === String(previous.revision) && previous.draftSha !== result.draftSha))) throw Error('stale')
+    result.apply()
+    readFailed.value = false
+    snapshot.value = result
+    if (previous && Number(result.revision) > Number(previous.revision)) {
+      if (chat.draftReference) conflict.value = true
+      props.services.showToast(`已读取第 ${result.revision} 版草稿`)
+    }
+  } catch {
+    if (live()) { readFailed.value = true; snapshot.value = null }
+  } finally { if (live()) reading.value = false }
+}
+watch([slotKey, ready, () => props.identityScope, () => props.services.apiStore.authorizationGeneration], ([key, ok, scope, epoch], [oldKey, wasReady, oldScope, oldEpoch]) => {
+  readController?.abort()
+  reading.value = readFailed.value = false
+  // Keep an open preview through first-send adoption, never through navigation.
+  if (key && oldKey && ok && wasReady && scope === oldScope && epoch === oldEpoch &&
+      chat.conversationId && chat.selectedHallConversationId !== chat.conversationId && chat.isConversationBusy && subject.value &&
+      JSON.parse(oldKey)[0] === current.value.agentId && !JSON.parse(oldKey)[1]) return
+  preview.value = false
+  snapshot.value = null
+}, { flush: 'sync' })
+watch([session.settled, () => chat.selectedHallConversationId, restoring, ready, () => chat.conversationLoadError], () => {
+  if ((chat.conversationId || chat.draftReference?.idea === false) && !restoring.value) readContent()
+}, { flush: 'post' })
+onBeforeUnmount(() => readController?.abort())
 const { total, count, threads, enabled, syncing, stale, refresh, togglePin } = usePrivateInbox({
-  services: props.services, agents, ready, open, listing, identity: toRef(props, 'identityScope'), current, chat, dialog, active: resumable, pins
+  services: props.services, agents, ready, open, listing, identity: toRef(props, 'identityScope'), current, chat, dialog, active: computed(() => resumable.value && !reading.value && !readFailed.value && !failed.value), pins
 })
 const focusSheet = () => nextTick(() => { if (open.value) dialog.value?.focus({ preventScroll: true }) })
 let entryGeneration = 0
 let returnFocus = null
 // A named entry is not a launcher click: never fall back to a different agent.
-function openFor (id) {
+function openFor (id, content) {
   const agent = agents.value.find(a => a.agentId === id)
   if (!agent || props.suspended || !ready.value) {
     props.services.showToast('暂时无法打开这位好汉的密议，请稍后重试。')
     return false
   }
-  if (!choose(agent)) return false
+  if (!choose(agent, undefined, content)) return false
   if (!open.value) returnFocus = document.activeElement
   open.value = true
   return true
@@ -221,7 +286,7 @@ async function checked (action) {
     const apply = await action(source, ref, agent, ctrl.signal, original)
     if (live()) apply()
   } catch (e) {
-    if (live() && ref.idea && e?.code === 'DRAFT_CHANGED') conflict.value = true
+    if (live() && e?.code === 'DRAFT_CHANGED') conflict.value = true
     if (live()) props.services.showToast(e.message || '未能核对草稿，请稍后重试。')
   } finally { if (operation === ctrl) { operation = null; checking.value = false } }
 }
@@ -254,10 +319,10 @@ function saveEdit () {
 }
 async function commitEdit (source, ref, agent, signal, description) {
   const reference = await source.save(ref, agent, signal, description)
-  return () => { chat.setDraft(reference.text, { reference }); props.services.showToast('已补入草稿，未发送消息。') }
+  return () => { snapshot.value = null; chat.setDraft(reference.text, { reference }); props.services.showToast('已补入草稿，未发送消息。') }
 }
 function sendChecked (input) {
-  if (checking.value || review.value || conflict.value || command.value) return false
+  if (checking.value || reading.value || readFailed.value || review.value || conflict.value || command.value) return false
   if (!chat.draftReference || !props.services.draftSource) return session.send(input)
   return checked(async (source, ref, agent, signal) => {
     await source.resolve(ref, agent, signal)
@@ -269,14 +334,17 @@ function updateNote (value) {
   chat.setDraft(reference ? reference.text + (value ? `\n${value}` : '') : value, { reference })
 }
 async function prefillTool (id, instruction, sourceCurrent = () => true, tool = null) {
-  if (typeof instruction !== 'string' || !instruction.trim() || !openFor(id)) return false
+  return prefillContent(id, tool?.code ? { kind: 'TOOL_DRAFT', id: tool.code } : null, instruction, sourceCurrent, [], tool)
+}
+async function prefillContent (id, content, instruction, sourceCurrent = () => true, incoming = [], tool = null) {
+  if (typeof instruction !== 'string' || !instruction.trim() || !sourceCurrent() || !openFor(id, content)) return false
   const ticket = entryGeneration
   await session.whenRestored()
   await nextTick()
   const currentEntry = () => ticket === entryGeneration && sourceCurrent() && visible.value && current.value?.agentId === id &&
     !restoring.value && !failed.value && !chat.conversationLoadError && !chat.isConversationBusy && !occupied.value
   if (!currentEntry() || !panel.value) {
-    if (ticket === entryGeneration && visible.value) props.services.showToast('暂未带入工具说明，请在密议就绪后从兵工坊重试。')
+    if (ticket === entryGeneration && visible.value) props.services.showToast('暂未带入内容，请在密议就绪后从原页面重试。')
     return false
   }
   const inputs = panel.value.materialDraft().inputs
@@ -285,15 +353,16 @@ async function prefillTool (id, instruction, sourceCurrent = () => true, tool = 
   const previous = chat.draftReference
   if (previous && previous.text === instruction && previous.code === reference?.code &&
       previous.revision === reference.revision && previous.title === reference.title) return true
-  if (!previous && chat.draft === instruction && !inputs.length) return true
-  if ((chat.draft || inputs.length) && !globalThis.confirm?.('这段密议已有未发送的文字或资料。替换为工具草稿说明？取消会保留原稿。')) return false
-  if (!currentEntry() || !panel.value.applyMaterialDraft([])) return false
+  if (!previous && chat.draft === instruction && JSON.stringify(inputs) === JSON.stringify(incoming)) return true
+  if ((chat.draft || inputs.length) && !globalThis.confirm?.('这段密议已有未发送的文字或资料。替换为本次内容？取消会保留原稿。')) return false
+  if (!currentEntry() || !panel.value.applyMaterialDraft(incoming)) return false
   chat.setDraft(instruction, { reference })
-  props.services.showToast('已带入工具草稿说明，请确认后发送。')
+  if (reference && !reference.idea && !reading.value) readContent()
+  props.services.showToast('已带入内容，请确认后发送。')
   return true
 }
-function choose (agent, thread) {
-  if (!ready.value || !session.choose(agent.agentId, thread)) return
+function choose (agent, thread, content) {
+  if (!ready.value || !session.choose(agent.agentId, thread, content)) return
   entryGeneration++
   visited.add(agent.agentId)
   listing.value = false
@@ -305,7 +374,7 @@ function launch (event) {
   if (dragged && event.detail) return
   open.value = true
   if (total.value) return showList()
-  if (ready.value && agents.value.length === 1) choose(agents.value[0])
+  if (!inChat.value && ready.value && agents.value.length === 1) choose(agents.value[0])
   else focusSheet()
 }
 function close () {
@@ -348,7 +417,7 @@ watch([ready, () => props.roster], ([ok, roster]) => {
 }, { immediate: true })
 onBeforeUnmount(() => { entryGeneration++; session.dispose() })
 const sending = computed(() => chat.isSubmitting || chat.isAwaitingReply || chat.isStreaming || Boolean(chat.activeRequest && chat.isConversationBusy))
-defineExpose({ openFor, prefillTool, back, sending, hasWork: computed(() => sending.value || panel.value?.materialOccupied || chat.hasUnsentText || [...views.values()].some(view => view.inputs.length)) })
+defineExpose({ collaborator: session.collaborator, openFor, prefillTool, prefillContent, back, sending, hasWork: computed(() => sending.value || panel.value?.materialOccupied || chat.hasUnsentText || [...views.values()].some(view => view.inputs.length)) })
 
 const position = ref({})
 let drag, dragged = false, startY
@@ -402,6 +471,10 @@ strong { padding-left: 10px; font-size: 17px; }
 p { margin: 6px 14px; font-size: 14px; }
 p button, small, [aria-pressed=true], header button:hover { color: #a33724; }
 
+.pm-subject { display:flex; align-items:center; padding:0 10px; gap:6px; background:#f8eedf; font-size:13px; }
+.pm-subject button { min-height:40px; color:#9c3322; background:none; border:0; font:inherit; cursor:pointer; }
+.pm-sandbox { height:32%; min-height:0; overflow:hidden; }
+.pm-sandbox :deep(iframe) { width:100%; height:100%; border:0; background:white; }
 .pm-tool-card { display:flex; align-items:flex-start; margin:0 0 6px; padding:7px 8px 7px 12px; background:#f9f2e8; border-left:3px solid #a33b28; border-radius:8px; color:#482f20; }
 .pm-tool-card details { min-width:0; flex:1; }
 .pm-tool-card summary { cursor:pointer; list-style:none; }
@@ -424,6 +497,10 @@ p button, small, [aria-pressed=true], header button:hover { color: #a33724; }
 .pm-sheet :deep(.context-summary em) { display: block; }
 .pm-sheet :deep(.panel-toolbar) { flex-direction: row; }
 @media (max-width: 799px) {
+  .pm-sheet:focus-within { min-height:min(100%, 510px); }
+  .pm-subject button { min-height:44px; }
+  .pm-sheet :deep(textarea), .pm-sheet input { font-size:16px; }
+  .pm-sheet { overscroll-behavior:contain; }
   .pm-shade { background: #24150950; }
   .pm-sheet { bottom: 0; right: 0; width: 100%; height: 68%; box-sizing: border-box; padding-bottom: env(safe-area-inset-bottom); border-radius: 18px 18px 0 0; }
   .pm-handle { flex: 0 0 22px; touch-action: none; }
@@ -431,5 +508,11 @@ p button, small, [aria-pressed=true], header button:hover { color: #a33724; }
   header { padding-block: 0; }
   .pm-launch { right: 12px; bottom: max(23%, 132px); }
 }
-.pm-sheet.full { inset: 0; box-sizing: border-box; height: 100%; width: 100%; border-radius: 0; }
+@media (max-height: 520px) {
+  .pm-sheet { height:100%; inset-block:0; overflow-y:auto; }
+  .pm-handle { display:none; }
+  .pm-sandbox { flex:none; min-height:135px; }
+  .pm-sheet :deep(.private-discussion-panel) { flex-shrink:0; min-height:225px; }
+}
+.pm-sheet.full { padding-top:env(safe-area-inset-top); inset: 0; box-sizing: border-box; height: 100%; width: 100%; border-radius: 0; }
 </style>
