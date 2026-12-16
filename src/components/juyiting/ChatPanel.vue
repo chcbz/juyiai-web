@@ -265,7 +265,8 @@
       :is-awaiting-reply="isAwaitingReply"
       :is-streaming="isStreaming"
       :mention-label="mentionLabel"
-      :placeholder="placeholder"
+      :has-private-reference="hasPrivateReference"
+      :placeholder="hasPrivateReference ? '补充你的要求（选填）' : placeholder"
       :selected-agent="selectedAgent"
       :target-text="targetText"
       :typed-pending-question="typedPendingQuestion"
@@ -286,6 +287,7 @@
       @import-images="importMaterialImages"
     >
       <template #attachments>
+        <slot v-if="hasPrivateReference" name="draft-reference" />
         <div
           v-if="composerMaterials.length"
           class="composer-attachment-strip"
@@ -432,6 +434,7 @@ const props = defineProps({
   embeddedPrivate: Boolean,
   initialPrivateInputs: Array,
   privateSendBlocked: Boolean,
+  hasPrivateReference: Boolean,
   agents: { type: Array, default: () => [] },
   connectionStatus: { type: String, default: '' },
   conversationHistory: { type: Array, default: () => [] },

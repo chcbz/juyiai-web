@@ -81,13 +81,17 @@ export const useHallConversation = ({
   const isConversationLoading = ref(false)
   const selectedHallConversationId = ref('')
   const draft = ref('')
+  // Local presentation only. The full draft remains the only send payload.
+  const draftReference = ref(null)
+  const snapshotDraft = () => ({ text: draft.value, reference: draftReference.value,
+    metadata: { ...(outgoingMetadata?.value || {}) } })
   const scopeDrafts = new Map()
   const threadDrafts = restoreByThread ? reactive(new Map()) : new Map()
   const threadDraftKey = id => `${chatContext?.value?.conversationScopeType || ''}\u0000${chatContext?.value?.conversationScopeKey || ''}\u0000${id || ''}`
-  const saveThreadDraft = () => { threadDrafts.set(threadDraftKey(conversationId.value), { text: draft.value, metadata: { ...(outgoingMetadata?.value || {}) } }) }
+  const saveThreadDraft = () => { threadDrafts.set(threadDraftKey(conversationId.value), snapshotDraft()) }
   const restoreThreadDraft = id => {
     const saved = threadDrafts.get(threadDraftKey(id))
-    setDraft(saved?.text || '', { initializing: true })
+    setDraft(saved?.text || '', { initializing: true, reference: saved?.reference })
     if (outgoingMetadata) outgoingMetadata.value = { ...(saved?.metadata || {}) }
   }
   const stopDraftAdoptionWatch = watch(conversationId, (nextId, previousId) => {
@@ -357,8 +361,10 @@ export const useHallConversation = ({
     return reason
   }
 
-  const setDraft = (value = '', { initializing = false } = {}) => {
+  const setDraft = (value = '', { initializing = false, reference = null } = {}) => {
     draft.value = String(value || '')
+    draftReference.value = restoreByThread && reference?.text &&
+      (draft.value === reference.text || draft.value.startsWith(`${reference.text}\n`)) ? reference : null
     draftRevision.value += 1
     if (!initializing) onDraftChange?.(draft.value, { ...chatContext?.value, conversationId: conversationId.value })
   }
@@ -921,11 +927,11 @@ export const useHallConversation = ({
     () => `${chatContext?.value?.conversationScopeType || ''}\u0000${chatContext?.value?.conversationScopeKey || ''}`,
     (nextScope, previousScope) => {
       if (!previousScope || nextScope === previousScope || disposed) return
-      threadDrafts.set(`${previousScope}\u0000${conversationId.value || ''}`, { text: draft.value, metadata: { ...(outgoingMetadata?.value || {}) } })
-      scopeDrafts.set(previousScope, { text: draft.value, metadata: { ...(outgoingMetadata?.value || {}) } })
+      threadDrafts.set(`${previousScope}\u0000${conversationId.value || ''}`, snapshotDraft())
+      scopeDrafts.set(previousScope, snapshotDraft())
       // A dock re-enters the empty slot first, then selects its exact saved thread.
       const restored = restoreByThread ? threadDrafts.get(`${nextScope}\u0000`) : scopeDrafts.get(nextScope)
-      setDraft(restored?.text || '', { initializing: true })
+      setDraft(restored?.text || '', { initializing: true, reference: restored?.reference })
       if (outgoingMetadata) outgoingMetadata.value = { ...(restored?.metadata || {}) }
       invalidateConversationLoads()
       invalidateConversationHistoryLoads()
@@ -2318,6 +2324,7 @@ export const useHallConversation = ({
     clearDraft,
     disposeHallConversation,
     draft,
+    draftReference,
     draftRevision,
     deleteHallConversation,
     eventStreamRecovering,

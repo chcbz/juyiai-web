@@ -200,7 +200,8 @@ async function handoff(tool){
   const d=await agentApi.get(`/my-tools/${encodeURIComponent(tool.code)}/draft`,{},options)
   if(ctrl.signal.aborted || selected.value!==tool.code || !makers.value.some(a=>a.agentId===id))return
   syncTool(tool,d)
-  emit('optimize',{mode:'PRIVATE',taskId:null,targetAgentId:id,instruction:makerInstruction(tool.code,d)})
+  emit('optimize',{mode:'PRIVATE',taskId:null,targetAgentId:id,instruction:makerInstruction(tool.code,d),
+    reference:{title:d.document.title,revision:d.revision,code:tool.code}})
 }
 async function loadWxacode(code, transparent = false) {
   const image = await agentApi.get(`/my-tools/${encodeURIComponent(code)}/wxacode`, transparent ? { transparent: true } : {}, options)

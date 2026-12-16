@@ -42,7 +42,8 @@
           :key="slotKey" :initial-private-inputs="views.get(slotKey)?.inputs"
           :identity-scope="identityScope" :identity-epoch="services.apiStore.authorizationGeneration"
           :selected-agent="current" :target-text="name(current)" :scope-hint="`agent:${current.agentId}`"
-          :mention-label="name" :sender-text="chat.senderText" :draft="chat.draft" @update:draft="chat.setDraft"
+          :mention-label="name" :sender-text="chat.senderText" :draft="note" @update:draft="updateNote"
+          :has-private-reference="Boolean(chat.draftReference)"
           :conversation-id="chat.conversationId" :conversation-load-error="failed || chat.conversationLoadError"
           :private-send-blocked="Boolean(pageBusy || failed || chat.conversationLoadError || chat.conversationHistoryLoading)"
           :conversation-busy="chat.isConversationBusy || restoring || !ready"
@@ -61,6 +62,21 @@
           @new-conversation="session.start" @select-conversation="session.select" @delete-conversation="removeThread"
           @load-messages="session.refresh" @retry-conversation="session.refresh" @send-message="session.send"
           @open-workspace="navigate('workspace')">
+          <template #draft-reference>
+            <div v-if="chat.draftReference" :key="chat.draftReference.text" class="pm-tool-card">
+              <details>
+                <summary>
+                  <b>{{ chat.draftReference.title }}</b>
+                  <small>工具草稿 · 第 {{ chat.draftReference.revision }} 版 · 查看发送说明</small>
+                </summary>
+                <div tabindex="0">{{ chat.draftReference.text }}</div>
+              </details>
+              <button type="button" aria-label="移除工具草稿" title="移除工具草稿，保留补充文字"
+                :disabled="restoring || chat.isConversationBusy || occupied" @click="chat.setDraft(note)">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+              </button>
+            </div>
+          </template>
           <template #private-tools><slot v-if="visible && !restoring" name="tools" :agent-id="current.agentId" /></template>
         </PrivateDiscussionPanel>
       </section>
@@ -149,7 +165,12 @@ function openFor (id) {
   open.value = true
   return true
 }
-async function prefillTool (id, instruction, sourceCurrent = () => true) {
+const note = computed(() => chat.draftReference ? chat.draft.slice(chat.draftReference.text.length + 1) : chat.draft)
+function updateNote (value) {
+  const reference = chat.draftReference
+  chat.setDraft(reference ? reference.text + (value ? `\n${value}` : '') : value, { reference })
+}
+async function prefillTool (id, instruction, sourceCurrent = () => true, tool = null) {
   if (typeof instruction !== 'string' || !instruction.trim() || !openFor(id)) return false
   const ticket = entryGeneration
   await session.whenRestored()
@@ -161,10 +182,15 @@ async function prefillTool (id, instruction, sourceCurrent = () => true) {
     return false
   }
   const inputs = panel.value.materialDraft().inputs
-  if (chat.draft === instruction && !inputs.length) return true
+  const reference = tool?.title && tool.revision && tool.code
+    ? { title: tool.title, revision: tool.revision, code: tool.code, text: instruction } : null
+  const previous = chat.draftReference
+  if (previous && previous.text === instruction && previous.code === reference?.code &&
+      previous.revision === reference.revision && previous.title === reference.title) return true
+  if (!previous && chat.draft === instruction && !inputs.length) return true
   if ((chat.draft || inputs.length) && !globalThis.confirm?.('这段密议已有未发送的文字或资料。替换为工具草稿说明？取消会保留原稿。')) return false
   if (!currentEntry() || !panel.value.applyMaterialDraft([])) return false
-  chat.setDraft(instruction)
+  chat.setDraft(instruction, { reference })
   props.services.showToast('已带入工具草稿说明，请确认后发送。')
   return true
 }
@@ -273,6 +299,15 @@ strong { padding-left: 10px; font-size: 17px; }
 .pm-face { flex: 0 0 36px; height: 36px; border-radius: 50%; background: #f2e0c3 no-repeat center; }
 p { margin: 6px 14px; font-size: 14px; }
 p button, small, [aria-pressed=true], header button:hover { color: #a33724; }
+
+.pm-tool-card { display:flex; align-items:flex-start; margin:0 0 6px; padding:7px 8px 7px 12px; background:#f9f2e8; border-left:3px solid #a33b28; border-radius:8px; color:#482f20; }
+.pm-tool-card details { min-width:0; flex:1; }
+.pm-tool-card summary { cursor:pointer; list-style:none; }
+.pm-tool-card b,.pm-tool-card small { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.pm-tool-card b { font-size:14px; line-height:22px; }
+.pm-tool-card small { font-size:12px; color:#87533b; }
+.pm-tool-card details div { overflow:auto; max-height:14vh; white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px; line-height:1.6; margin-top:6px; }
+.pm-tool-card button { background:none; color:inherit; border:none; font-size:20px; width:44px; height:44px; cursor:pointer; }
 .pm-sheet :deep(.composer-send) { margin-left: auto; }
 .pm-sheet :deep(.composer-more), .pm-sheet :deep(.composer-inline-voice), .pm-sheet :deep(.composer-context),
 .pm-sheet :deep(.context-summary strong), .pm-sheet :deep(.context-summary small) { display: none; }

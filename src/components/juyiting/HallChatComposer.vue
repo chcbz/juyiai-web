@@ -186,6 +186,7 @@ const props = defineProps({
   replyCancellationState: { type: Object, default: null },
   discussionVariant: { type: String, default: 'public' },
   draft: { type: String, default: '' },
+  hasPrivateReference: Boolean,
   hasTypedAttachments: { type: Boolean, default: false },
   interactionLocked: { type: Boolean, default: false },
   isAwaitingReply: { type: Boolean, default: false },
@@ -330,7 +331,7 @@ const stopLabel = computed(() => props.replyCancellationState?.inFlight
   : props.replyCancellationState?.unknown ? '核对停止结果' : '停止本轮回复')
 const draftText = computed(() => String(props.draft || ''))
 const draftLength = computed(() => draftText.value.length)
-const hasDraft = computed(() => Boolean(draftText.value.trim()))
+const hasDraft = computed(() => Boolean(draftText.value.trim()) || (props.discussionVariant === 'private' && props.hasPrivateReference))
 const inputLocked = computed(() => props.interactionLocked || props.isStreaming || props.isAwaitingReply || Boolean(props.voice?.voiceInteractionLocked))
 const canSend = computed(() => (hasDraft.value || (props.discussionVariant === 'bounty' && props.hasTypedAttachments)) && !inputLocked.value && !props.sendBlocked && !stopTarget.value)
 const composerClass = computed(() => ({

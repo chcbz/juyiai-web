@@ -100,6 +100,44 @@ describe('Hall private dock', () => {
       expect(reads).to.equal(1); expect(sends).to.equal(0)
     } finally { globalThis.confirm = confirm; w.unmount() }
   })
+  it('isolates a draft card by agent and history slot, keeps notes on removal and clears it on revocation', async () => {
+    const w = mount(Dock, { props: { identityScope: 'user', roster, services: services({
+      list: async (_, { search }) => ({ items: [{ ...search, id: '101' }] }),
+      getById: async (_, id, opts) => opts.onSuccess([]) }) } })
+    const tool = { title: '聚餐分账', code: 't_' + 'a'.repeat(22), revision: 7 }
+    const add = () => w.vm.prefillTool('a0', '第 7 版说明', undefined, tool)
+    try {
+      expect(await add()).to.equal(true)
+      expect(w.get('.pm-tool-card summary').text()).to.include(tool.title)
+      expect(w.get('textarea').element.value).to.equal('')
+      await w.get('textarea').setValue('按人数分摊'); expect(await add()).to.equal(true)
+      await w.get('.probe-new').trigger('click'); expect(w.find('.pm-tool-card').exists()).to.equal(false)
+      await w.get('.probe-history').trigger('click'); await flushPromises()
+      expect(w.get('.pm-tool-card details div').text()).to.equal('第 7 版说明')
+      w.vm.openFor('a1'); await flushPromises(); expect(w.find('.pm-tool-card').exists()).to.equal(false)
+      w.vm.openFor('a0'); await flushPromises(); await w.get('[aria-label="移除工具草稿"]').trigger('click')
+      expect(w.find('.pm-tool-card').exists()).to.equal(false)
+      expect(w.get('textarea').element.value).to.equal('按人数分摊')
+      await w.get('textarea').setValue(''); await add()
+      await w.setProps({ roster: [roster[1]] }); await w.setProps({ roster }); w.vm.openFor('a0'); await flushPromises()
+      expect(w.find('.pm-tool-card').exists()).to.equal(false); expect(w.get('textarea').element.value).to.equal('')
+    } finally { w.unmount() }
+  })
+  it('sends one ordinary message with the exact instruction and optional note, without UI metadata', async () => {
+    const payloads = []
+    const w = mount(Dock, { props: { identityScope: 'user', roster, services: services({
+      create: async (_, body, opts) => { payloads.push(body); opts.onStream({ conversationId: '102' }); opts.onStreamEnd() } }) } })
+    try {
+      const instruction = '原说明\n含换行'
+      await w.vm.prefillTool('a1', instruction, undefined, { title: '测试', code: 't_' + 'a'.repeat(22), revision: 7 })
+      await w.get('textarea').setValue('补充'); expect(payloads).to.have.length(0)
+      await w.get('.probe-send').trigger('click'); await flushPromises()
+      expect(payloads).to.have.length(1)
+      expect(payloads[0]).to.deep.include({ targetAgentId: 'a1', content: instruction + '\n补充' })
+      expect(payloads[0].metadata).not.to.have.property('reference')
+      expect(w.find('.pm-tool-card').exists()).to.equal(false)
+    } finally { w.unmount() }
+  })
   it('rejects closed, stale and superseded tool prefills while loading the named conversation', async () => {
     let finish
     const w = mount(Dock, { props: { identityScope: 'user', roster, services: services({

@@ -3,6 +3,7 @@ export const discussionPanelProps = {
   embeddedPrivate: Boolean,
   initialPrivateInputs: Array,
   privateSendBlocked: Boolean,
+  hasPrivateReference: Boolean,
   agents: { type: Array, default: () => [] },
   matterReadOnly: { type: Boolean, default: false },
   connectionStatus: { type: String, default: '' },

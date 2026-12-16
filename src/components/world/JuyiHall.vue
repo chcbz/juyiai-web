@@ -3253,7 +3253,7 @@ const openArmoryDiscussion = intent => {
   }
   const origin = materialPrefillGeneration
   return privateDock.value?.prefillTool(intent.targetAgentId, intent.instruction,
-    () => origin === materialPrefillGeneration && renderedPanel.value === 'armory') ?? false
+    () => origin === materialPrefillGeneration && renderedPanel.value === 'armory', intent.reference) ?? false
 }
 
 // A local handoff is not execution admission. Normal send remains the only writer.

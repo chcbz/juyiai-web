@@ -86,6 +86,7 @@ describe('兵工坊',()=>{
       }
       await click('密议完善');expect(paths).not.to.include('/other/profile-capabilities');expect(paths.at(-1)).to.equal(`/my-tools/${code}/draft`)
       const intent=w.emitted('optimize')[0][0];expect(intent).to.include({mode:'PRIVATE',targetAgentId:'maker',taskId:null})
+      expect(intent.reference).to.deep.equal({code,revision:7,title:idea.title})
       for(const part of [code,'第 7 版','按人数分摊','不新建、不发布'])expect(intent.instruction).to.contain(part)
       expect(writes).to.be.empty
     }finally{w.unmount()}
