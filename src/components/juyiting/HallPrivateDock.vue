@@ -58,7 +58,7 @@
           :mention-label="name" :sender-text="chat.senderText" :draft="note" @update:draft="updateNote"
           :has-private-reference="Boolean(chat.draftReference)"
           :conversation-id="chat.conversationId" :conversation-load-error="failed || chat.conversationLoadError"
-          :private-send-blocked="Boolean(checking || review || pageBusy || failed || chat.conversationLoadError || chat.conversationHistoryLoading)"
+          :private-send-blocked="Boolean(checking || review || conflict || command || pageBusy || failed || chat.conversationLoadError || chat.conversationHistoryLoading)"
           :conversation-busy="checking || chat.isConversationBusy || restoring || !ready"
           :conversation-history="chat.conversationHistory" :conversation-history-loading="chat.conversationHistoryLoading"
           :conversation-history-error="chat.conversationHistoryError" :conversation-history-has-more="chat.conversationHistoryHasMore"
@@ -84,19 +84,25 @@
                 </summary>
                 <div tabindex="0">{{ chat.draftReference.text }}</div>
               </details>
-              <button v-if="chat.draftReference.idea && note.trim() && !review" type="button" class="pm-append"
-                :disabled="checking || !resumable || occupied" @click="prepareEdit">补入草稿</button>
+              <button v-if="chat.draftReference.idea && note.trim() && !review && !conflict" type="button" class="pm-append"
+                :disabled="checking || !resumable || occupied || pageBusy || (command && !command.text)"
+                @click="prepareEdit">{{ command ? '仅补入草稿' : '补入草稿' }}</button>
               <button type="button" aria-label="移除工具草稿" title="移除工具草稿，保留补充文字"
                 :disabled="checking || restoring || chat.isConversationBusy || occupied" @click="chat.setDraft(note)">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
               </button>
             </div>
+            <div v-if="conflict" class="pm-conflict" role="status">
+              <span>草稿已更新，未覆盖新版。{{ review ? '核对新版时可对照上次编辑。' : '补充文字已保留。' }}</span>
+              <button type="button" :disabled="checking || pageBusy || !resumable" @click="reloadIdea">核对新版</button>
+            </div>
             <div v-if="review" class="pm-review">
+              <small v-if="review.previous">上次编辑（未提交）：{{ review.previous }}</small>
               <small>原简介：{{ review.before || '未填写' }}</small>
               <label>修改后 · 仅保存简介，不发消息<textarea v-model="review.description" :disabled="checking" rows="3"></textarea></label>
               <small>{{ review.description.length }}/1200</small>
               <button type="button" :disabled="checking" @click="review = null">取消</button>
-              <button type="button" :disabled="checking || !review.description.trim() || review.description.length > 1200 || review.description.trim() === review.before.trim()" @click="saveEdit">确认补入</button>
+              <button type="button" :disabled="checking || conflict || !review.description.trim() || review.description.length > 1200 || review.description.trim() === review.before.trim()" @click="saveEdit">确认补入</button>
             </div>
           </template>
           <template #private-tools><slot v-if="visible && !restoring" name="tools" :agent-id="current.agentId" /></template>
@@ -123,7 +129,7 @@ const open = ref(false), full = ref(false), listing = ref(true), query = ref('')
 const pins = reactive(new Set()), visited = new Set()
 const agents = shallowRef([])
 const ready = computed(() => !props.loading && !props.error)
-const checking = ref(false), review = ref(null)
+const checking = ref(false), review = ref(null), conflict = ref(false)
 const occupied = computed(() => checking.value || Boolean(panel.value?.materialPending))
 const name = props.services.portraitShortName
 const session = usePrivateDockSession({ agents, services: props.services, identityScope: toRef(props, 'identityScope'), occupied,
@@ -193,8 +199,14 @@ function openFor (id) {
   return true
 }
 const note = computed(() => chat.draftReference ? chat.draft.slice(chat.draftReference.text.length + 1) : chat.draft)
+// An explicit author command is never forwarded as an ordinary chat message.
+const command = computed(() => {
+  if (!chat.draftReference?.idea) return null
+  const match = /^补入草稿[：:]([\s\S]*)$/u.exec(note.value.trim())
+  return match ? { text: match[1].trim() } : null
+})
 let operation
-function invalidateEdit () { operation?.abort(); operation = null; checking.value = false; review.value = null }
+function invalidateEdit () { operation?.abort(); operation = null; checking.value = false; review.value = null; conflict.value = false }
 watch([slotKey, visible, () => chat.draftReference, note, () => props.services.apiStore.authorizationGeneration], invalidateEdit, { flush: 'sync' })
 onBeforeUnmount(invalidateEdit)
 async function checked (action) {
@@ -207,24 +219,43 @@ async function checked (action) {
     const apply = await action(source, ref, agent, ctrl.signal, original)
     if (live()) apply()
   } catch (e) {
+    if (live() && ref.idea && e?.code === 'DRAFT_CHANGED') conflict.value = true
     if (live()) props.services.showToast(e.message || '未能核对草稿，请稍后重试。')
   } finally { if (operation === ctrl) { operation = null; checking.value = false } }
 }
-function prepareEdit () {
+function reloadIdea () {
   return checked(async (source, ref, agent, signal, original) => {
-    const preview = await source.prepare(ref, agent, signal, original)
+    const text = command.value?.text ?? original.trim()
+    const { latest, preview } = await source.latest(ref, agent, signal, text)
+    const previous = review.value?.description
+    return () => {
+      chat.setDraft(latest.text + (original ? `\n${original}` : ''), { reference: latest })
+      if (preview) review.value = { ...preview, previous }
+      props.services.showToast('已读取新版，请核对后再操作。')
+    }
+  })
+}
+function prepareEdit () {
+  if (conflict.value) return
+  return checked(async (source, ref, agent, signal, original) => {
+    const explicit = command.value
+    const preview = await source.prepare(ref, agent, signal, explicit?.text ?? original)
+    if (explicit && explicit.text && !panel.value?.materialOccupied && preview.description.length <= 1200) {
+      return commitEdit(source, ref, agent, signal, preview.description)
+    }
     return () => { review.value = preview }
   })
 }
 function saveEdit () {
-  if (!review.value) return
-  return checked(async (source, ref, agent, signal) => {
-    const reference = await source.save(ref, agent, signal, review.value.description)
-    return () => { chat.setDraft(reference.text, { reference }); props.services.showToast('已补入草稿，未发送消息。') }
-  })
+  if (!review.value || conflict.value) return
+  return checked((source, ref, agent, signal) => commitEdit(source, ref, agent, signal, review.value.description))
+}
+async function commitEdit (source, ref, agent, signal, description) {
+  const reference = await source.save(ref, agent, signal, description)
+  return () => { chat.setDraft(reference.text, { reference }); props.services.showToast('已补入草稿，未发送消息。') }
 }
 function sendChecked (input) {
-  if (checking.value || review.value) return false
+  if (checking.value || review.value || conflict.value || command.value) return false
   if (!chat.draftReference || !props.services.draftSource) return session.send(input)
   return checked(async (source, ref, agent, signal) => {
     await source.resolve(ref, agent, signal)
@@ -378,6 +409,8 @@ p button, small, [aria-pressed=true], header button:hover { color: #a33724; }
 .pm-tool-card details div { overflow:auto; max-height:14vh; white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px; line-height:1.6; margin-top:6px; }
 .pm-tool-card button { background:none; color:inherit; border:none; font-size:20px; width:44px; height:44px; cursor:pointer; }
 .pm-tool-card .pm-append { width:auto; flex-shrink:0; font:600 13px system-ui; color:#9c3322; }
+.pm-conflict { display:flex; align-items:center; gap:8px; padding:6px 8px; font-size:13px; color:#75452e; }
+.pm-conflict button { flex:none; min-height:40px; border:none; color:#9c3322; background:none; font:600 13px system-ui; cursor:pointer; }
 .pm-review { max-height:28vh; overflow:auto; padding:8px; font-size:13px; overflow-wrap:anywhere; }
 .pm-review small,.pm-review label { display:block; margin-bottom:4px; }
 .pm-review textarea { display:block; width:100%; box-sizing:border-box; padding:6px; border:1px solid #d8baa1; border-radius:8px; font:inherit; }

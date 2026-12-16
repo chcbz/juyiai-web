@@ -59,6 +59,43 @@ describe('Hall private dock', () => {
       expect(w.find('.pm-review').exists()).to.equal(false)
     } finally { w.unmount() }
   })
+  it('explicit append uses author-only save without leaking the command into chat', async () => {
+    const f = ideaFixture(), sends = []
+    const network = { ...services({ create: (...args) => sends.push(args) }), draftSource: f.source }
+    const w = mount(Dock, { props: { identityScope: 'user', roster, services: network } })
+    try {
+      await w.vm.prefillTool('a0', f.ref.text, undefined, f.ref)
+      await w.get('textarea').setValue('补入草稿：')
+      expect(w.get('.pm-append').attributes('disabled')).to.exist
+      await w.get('textarea').setValue('补入草稿：周末出发')
+      expect(w.get('.pm-append').text()).to.equal('仅补入草稿')
+      await w.get('.probe-send').trigger('click'); await flushPromises()
+      expect(sends).to.be.empty; expect(f.writes).to.be.empty
+      await w.get('.pm-append').trigger('click'); await flushPromises()
+      expect(f.writes[0][1].description).to.equal('两天一夜\n周末出发')
+      expect(f.writes).to.have.length(1); expect(sends).to.be.empty
+      expect(w.get('.pm-tool-card').text()).to.include('第 8 版')
+    } finally { w.unmount() }
+  })
+  it('a stale review requires an explicit reread and new confirmation, never reapplies the old edit', async () => {
+    const f = ideaFixture(), network = { ...services(), draftSource: f.source }
+    const w = mount(Dock, { props: { identityScope: 'user', roster, services: network } })
+    try {
+      await w.vm.prefillTool('a0', f.ref.text, undefined, f.ref)
+      await w.get('textarea').setValue('周末出发'); await w.get('.pm-append').trigger('click'); await flushPromises()
+      await w.get('.pm-review textarea').setValue('之前的手工编辑')
+      f.draft.revision = 8; f.draft.document.description = '新版简介'; f.draft.draftSha = 'c'.repeat(64)
+      await w.get('.pm-review button:last-child').trigger('click'); await flushPromises()
+      expect(w.get('.pm-conflict').text()).to.include('核对新版')
+      await w.get('.pm-conflict button').trigger('click'); await flushPromises()
+      expect(f.writes).to.be.empty; expect(w.find('.pm-conflict').exists()).to.equal(false)
+      expect(w.get('.pm-review').text()).to.include('之前的手工编辑')
+      expect(w.get('.pm-review textarea').element.value).to.equal('新版简介\n周末出发')
+      await w.get('.pm-review button:last-child').trigger('click'); await flushPromises()
+      expect(f.writes[0][1].revision).to.equal(8)
+      expect(w.get('.pm-tool-card').text()).to.include('第 9 版')
+    } finally { w.unmount() }
+  })
   it('keeps note and blocks sending when the server draft changed', async () => {
     const f = ideaFixture(), notes = [], requests = []
     const network = { ...services({ create: (...args) => requests.push(args) }), draftSource: f.source, showToast: m => notes.push(m) }
@@ -290,7 +327,7 @@ function ideaFixture () {
     get: async path => path === `/my-tools/${code}/draft` ? structuredClone(draft) : { agentId: 'a0', skills: { status: 'AVAILABLE', items: [{ skillKey: 'tool-maker', installationVerified: true, runtimeState: 'RUNTIME_READY' }] } },
     post: async (path, body) => {
       writes.push([path, body]); draft.document.description = body.description; draft.revision++; draft.draftSha = 'b'.repeat(64)
-      return { revision: 8 }
+      return { revision: draft.revision }
     }
   }
   return { draft, ref, api, writes, confirmed, source: armoryDraftSource(api, (...args) => confirmed.push(args)) }
