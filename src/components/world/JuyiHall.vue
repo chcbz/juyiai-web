@@ -991,7 +991,7 @@
       </div>
     </template><template #preview><OutputPreview v-if="reviewPreviewItem" :item="reviewPreviewItem" :load="reviewOutputs.preview" :context-key="reviewOutputs.cacheKey.value" /></template></HallDeliveryReviewDialog>
 
-    <HallPrivateDock v-if="homeActivated && hallIdentityScope" ref="privateDock"
+    <HallPrivateDock v-if="desktopPrivateDock && homeActivated && hallIdentityScope" ref="privateDock"
       :key="JSON.stringify([hallIdentityScope, apiStore.authorizationGeneration])"
       :identity-scope="hallIdentityScope" :services="dockServices" :roster="operableRosterAgents"
       :loading="rosterLoading || catalogLoading" :error="Boolean(rosterError || catalogError)"
@@ -3040,6 +3040,8 @@ watch(() => deliveryReview.operation.value.receipt, receipt => {
 
 
 const accountEntryDisabled = computed(() => (isPanelSessionActive.value && !renderedWorkbenchPage.value) || voiceInteractionLocked.value)
+// Choose once: a resize must not unmount a live conversation or drop its draft.
+const desktopPrivateDock = globalThis.matchMedia?.('(min-width: 800px) and (hover: hover) and (pointer: fine)')?.matches === true
 const privateDock = ref(null)
 const dockServices = { apiStore, chatApi, globalStore, log, showToast, portraitStyle, portraitShortName,
   pageBusy: () => isConversationBusy.value || manualSendPending.value || voiceInteractionLocked.value }
@@ -3234,18 +3236,30 @@ const scheduleAgentId = computed(() => {
   return agent?.agentId || ''
 })
 
+const openStandalonePrivate = agent => {
+  if (!openPanel('chat', { consumeAgentSelection: true })) return false
+  taskWorkspaceBinding.selectExplicitActor(agent)
+  playAgentSelect()
+  enterPrivateConversation(agent)
+  markAgentSpeaking(agent, '入席密议', 'system')
+  showToast(`正与 ${portraitShortName(agent)} 密议`)
+  return true
+}
+
 const handleStartAgentConversation = (candidate) => {
   const agent = resolvePermittedConversationAgent(candidate)
   if (!agent) {
     showToast('只可与自家好汉密议')
     return false
   }
+  if (!desktopPrivateDock) return openStandalonePrivate(agent)
   if (!privateDock.value?.openFor(agent.agentId)) return false
   playAgentSelect()
   return true
 }
 
 const openArmoryDiscussion = intent => {
+  if (!desktopPrivateDock) return openMaterialDeliberation(intent)
   if (renderedPanel.value !== 'armory' || intent?.mode !== 'PRIVATE' || intent.taskId !== null || intent.inputs?.length ||
       !resolvePermittedConversationAgent({ agentId: intent.targetAgentId })) {
     showToast('制作好汉已不可用，请重新选择。')

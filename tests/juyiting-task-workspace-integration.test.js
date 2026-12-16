@@ -433,6 +433,8 @@ describe('C07 JuyiHall task workspace integration', () => {
     const reads = []
     mocks.chatApi.list = async (_, args) => { reads.push(args.search); return { items: [] } }
     const Hall = loadActualHallForIntegration(mocks, 'private-dock-' + mode, true)
+    const media = globalThis.matchMedia
+    globalThis.matchMedia = query => ({ matches: query.includes('pointer: fine') })
     const wrapper = mount(Hall, { attachTo: document.body, global: { stubs: { 'var-icon': true } } })
     try {
       await wrapper.get('.pm-launch').trigger('click'); await flushPrefill()
@@ -454,7 +456,19 @@ describe('C07 JuyiHall task workspace integration', () => {
       expect(page.conversationId.value).to.equal('conversation-o04')
       auth.authorizationGeneration++; await flushPrefill()
       expect(wrapper.find('.pm-sheet textarea').exists()).to.equal(false)
-    } finally { wrapper.unmount() }
+    } finally { globalThis.matchMedia = media; wrapper.unmount() }
+  })
+
+  it('keeps the existing standalone armory handoff on touch devices', async () => {
+    const media = globalThis.matchMedia
+    globalThis.matchMedia = () => ({ matches: false })
+    const h = prefillHarness()
+    try {
+      expect(h.wrapper.find('.pm-launch').exists()).to.equal(false)
+      expect(await h.wrapper.vm.openArmoryDiscussion({ ...h.intent, inputs: [] })).to.equal(true)
+      expect(h.conversation.draft.value).to.equal(h.intent.instruction)
+      expect(h.counters.sends).to.equal(0)
+    } finally { globalThis.matchMedia = media; h.wrapper.unmount() }
   })
 
   it('prefills the armory idea in private chat without attaching materials or sending', async () => {

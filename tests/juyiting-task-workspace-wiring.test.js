@@ -302,7 +302,7 @@ describe('discussion entry drafts', () => {
           canStartAgentConversation: () => true,
           resolvePermittedConversationAgent: () => agent,
           operableRosterAgents: ref([agent]),
-          renderedPanel: ref('agents'), privateDock: ref({ openFor: id => { contexts.push(['dock', id]); return true } }),
+          renderedPanel: ref('agents'), desktopPrivateDock: true, privateDock: ref({ openFor: id => { contexts.push(['dock', id]); return true } }),
           openPanel: panel => { panels.push(panel); return true },
           enterPrivateConversation: (...values) => contexts.push(['private', ...values]),
           enterBountyDiscussion: value => contexts.push(['bounty', value]),
