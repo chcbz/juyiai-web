@@ -110,6 +110,7 @@ export function usePrivateInbox ({ services, agents, ready, open, listing, ident
   function reset () {
     generation++; controller?.abort(); controller = new AbortController()
     if (enabled.value) pins.clear()
+    draftEnabled.value = false
     supported = undefined; enabled.value = syncing.value = stale.value = false; data.value = reading = null
     refresh()
   }

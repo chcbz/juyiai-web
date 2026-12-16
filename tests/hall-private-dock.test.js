@@ -70,6 +70,29 @@ describe('Hall private dock', () => {
       expect(f.writes).to.be.empty; expect(f.confirmed).to.have.length(1)
     } finally { w.unmount(); if (previous) Object.defineProperty(document, 'hidden', previous); else delete document.hidden }
   })
+  it('only retries a missing admission on explicit action with the same request and key', async () => {
+    const f = ideaFixture(), posts = []
+    const previous = Object.getOwnPropertyDescriptor(document, 'hidden')
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false })
+    const network = services({ get: async path => {
+      if (path === '/capabilities') return { privateDraft: true }
+      throw Object.assign(Error('missing'), { status: 404 })
+    }, post: async (path, body, options) => {
+      posts.push([path, JSON.stringify(body), options.headers['Idempotency-Key']])
+      if (posts.length === 1) throw Error('timeout')
+      return { requestId: body.requestId, conversationId: '42', generation: '1' }
+    } })
+    network.draftSource = f.source
+    const w = mount(Dock, { props: { identityScope: 'user', roster, services: network } })
+    const click = async text => { await w.findAll('.pm-linked button').find(b => b.text().includes(text)).trigger('click'); await flushPromises() }
+    try {
+      await flushPromises(); await w.vm.prefillTool('a0', f.ref.text, undefined, f.ref); await flushPromises()
+      await w.get('.pm-linked textarea').setValue('周末出发'); await click('预览补入'); await click('请好汉按此修改')
+      await click('查询本次结果'); expect(posts).to.have.length(1)
+      await click('用原请求重试'); expect(posts).to.have.length(2); expect(posts[1]).to.deep.equal(posts[0])
+      expect(w.get('.pm-linked').text()).not.to.include('用原请求重试'); expect(f.writes).to.be.empty
+    } finally { w.unmount(); if (previous) Object.defineProperty(document, 'hidden', previous); else delete document.hidden }
+  })
   it('discards a scoped reply from another agent, request, generation, thread or object', async () => {
     const request = sessions.draftTurn(ideaFixture().ref, 'a0', '42', '讨论')
     for (const wrong of [{ agentId: 'a1' }, { objectId: 'other' }, { requestId: 'other' }, { generation: '2' }, { conversationId: '99' }]) {
@@ -89,6 +112,9 @@ describe('Hall private dock', () => {
       expect(w.get('.pm-review textarea').element.value).to.equal('两天一夜\n周末出发')
       expect(f.writes).to.be.empty
       await w.get('.pm-review textarea').setValue('周六早上出发')
+      await w.get('[aria-label="收起密议"]').trigger('click')
+      await w.get('.pm-launch').trigger('click'); await flushPromises()
+      expect(w.get('.pm-review textarea').element.value).to.equal('周六早上出发')
       await w.get('.pm-review button:last-child').trigger('click'); await flushPromises()
       expect(f.writes).to.deep.equal([[`/my-tools/${f.ref.code}/basics`, { revision: 7, title: '出游助手', description: '周六早上出发' }]])
       expect(w.get('.pm-tool-card').text()).to.include('第 8 版')

@@ -62,17 +62,18 @@
             <small role="status">{{ turn.status }}</small>
           </div>
           <button v-if="pendingTurn" type="button" :disabled="checking" @click="readLinked">查询本次结果</button>
+          <button v-if="pendingTurn?.retryable" type="button" :disabled="checking" @click="retryLinked">用原请求重试</button>
           <button v-if="conflict" type="button" :disabled="checking" @click="reloadIdea">核对新版</button>
           <template v-if="review">
             <p v-if="review.previous">上次编辑：{{ review.previous }}</p>
             <p>原简介：{{ review.before }}</p>
-            <label>修改后简介<textarea v-model="review.description" rows="4" :disabled="checking" /></label>
-            <button :disabled="checking" @click="review = null">取消</button>
+            <label>修改后简介<textarea v-model="review.description" rows="4" :disabled="checking || !!pendingTurn" /></label>
+            <button :disabled="checking || !!pendingTurn" @click="review = null">取消</button>
             <button :disabled="!canApply" @click="saveEdit">仅保存，不发消息</button>
             <button :disabled="!canApply" @click="sendLinked(true)">请好汉按此修改</button>
           </template>
           <template v-else>
-            <label>补充或提问<textarea :value="note" rows="3" :disabled="checking" @input="updateNote($event.target.value)" /></label>
+            <label>补充或提问<textarea :value="note" rows="3" :disabled="checking || (!!pendingTurn && !pendingTurn.accepted)" @input="updateNote($event.target.value)" /></label>
             <button v-if="note.trim()" :disabled="linkedBlocked || (command && !command.text)" @click="prepareEdit">{{ command ? '仅补入草稿' : '预览补入' }}</button>
             <button :disabled="linkedBlocked || !!command" @click="sendLinked(false)">发给{{ name(current) }}讨论</button>
           </template>
@@ -219,7 +220,9 @@ const canApply = computed(() => !linkedBlocked.value && review.value?.descriptio
   review.value.description.trim() !== review.value.before.trim())
 let pollTimer
 function leaveDraft () {
-  if (!checking.value) chat.setDraft('')
+  if (checking.value) return
+  if ((note.value || review.value) && !globalThis.confirm?.('返回日常密议会清空本次未提交的编辑，是否继续？')) return
+  chat.setDraft('')
 }
 watch([linkedKey, visible, linked], () => {
   clearTimeout(pollTimer)
@@ -236,7 +239,7 @@ function sendLinked (edit) {
     if (!draftThreads.has(key)) draftThreads.set(key, { turns: [], id: null })
     const thread = draftThreads.get(key)
     const request = draftTurn(card, agent.agentId, thread.id, original, edit ? review.value.description.trim() : undefined)
-    thread.turns.push({ request, pending: true, status: '正在提交…' })
+    thread.turns.push({ request, pending: true, original, status: '正在提交…' })
     const turn = thread.turns.at(-1)
     try {
       turn.accepted = await submitTurn(props.services.chatApi, request, signal)
@@ -248,10 +251,31 @@ function sendLinked (edit) {
         if (e.status === 409) throw Object.assign(new Error('请先核对新版。'), { code: 'DRAFT_CHANGED' })
         return () => {}
       }
-      turn.status = '受理结果未知，请查询，不要重复提交。'
+      turn.status = '受理结果未知，请先查询。'
       return () => {}
     }
     return () => { review.value = null; updateNote(''); clearTimeout(pollTimer); pollTimer = setTimeout(readLinked, 1500) }
+  })
+}
+// Only an explicit retry can re-submit, with the original body and idempotency key.
+function retryLinked () {
+  const turn = pendingTurn.value
+  if (!turn?.retryable || turn.accepted || checking.value || !linked.value) return
+  return checked(async (source, card, agent, signal, original) => {
+    const { contextRef, intent } = turn.request
+    if (original !== turn.original || card.draftSha !== contextRef.draftSha || String(card.revision) !== contextRef.version ||
+      (intent.description && review.value?.description.trim() !== intent.description)) throw Error('内容已变化，请先查询原请求。')
+    await source.resolve(card, agent, signal)
+    if (signal.aborted) return
+    const accepted = await submitTurn(props.services.chatApi, turn.request, signal)
+    return () => {
+      turn.accepted = accepted
+      turn.retryable = false
+      linkedThread.value.id = accepted.conversationId
+      turn.status = '已受理，等待好汉回复…'
+      review.value = null; updateNote('')
+      pollTimer = setTimeout(readLinked, 1500)
+    }
   })
 }
 function readLinked () {
@@ -259,13 +283,25 @@ function readLinked () {
   if (!turn || !linked.value || !visible.value || checking.value) return
   clearTimeout(pollTimer)
   return checked(async (source, card, agent, signal) => {
-    const row = await readTurn(props.services.chatApi, turn.request, turn.accepted, signal)
+    let row
+    try { row = await readTurn(props.services.chatApi, turn.request, turn.accepted, signal) } catch (e) {
+      if (e.status !== 404 || turn.accepted) throw e
+      return () => {
+        turn.status = '暂未查到受理记录。可继续查询，或按原内容重试。'
+        turn.retryable = true
+      }
+    }
     const edit = turn.request.intent.description
     let fresh
     if (row.state !== 'RUNNING' && edit) {
       try { fresh = await source.verifyEdit(card, agent, signal, edit) } catch { /* the response alone is not a write receipt */ }
     }
     return () => {
+      if (!turn.accepted && turn.original === note.value && (!edit || review.value?.description.trim() === edit)) {
+        review.value = null; updateNote('')
+      }
+      turn.accepted = { conversationId: row.conversationId, generation: row.generation }
+      turn.retryable = false
       thread.id = row.conversationId
       if (row.state === 'RUNNING') {
         turn.status = '等待好汉回复…'
@@ -305,8 +341,10 @@ const command = computed(() => {
   return match ? { text: match[1].trim() } : null
 })
 let operation
-function invalidateEdit () { operation?.abort(); operation = null; checking.value = false; review.value = null; conflict.value = false }
-watch([slotKey, visible, () => chat.draftReference, note, () => props.services.apiStore.authorizationGeneration], invalidateEdit, { flush: 'sync' })
+function stopCheck () { operation?.abort(); operation = null; checking.value = false }
+function invalidateEdit () { stopCheck(); review.value = null; conflict.value = false }
+watch(visible, stopCheck, { flush: 'sync' })
+watch([slotKey, () => props.identityScope, () => chat.draftReference, note, () => props.services.apiStore.authorizationGeneration], invalidateEdit, { flush: 'sync' })
 onBeforeUnmount(invalidateEdit)
 async function checked (action) {
   const ref = chat.draftReference, source = props.services.draftSource
@@ -441,7 +479,7 @@ watch([ready, () => props.roster], ([ok, roster]) => {
     for (const [key, view] of views) if (view.id === id) views.delete(key)
   }
   agents.value = next
-  if (lostCurrent) showList()
+  if (lostCurrent) { invalidateEdit(); showList() }
   else if (open.value && next.length === 1 && !current.value) choose(next[0])
 }, { immediate: true })
 onBeforeUnmount(() => { entryGeneration++; session.dispose() })
