@@ -41,6 +41,43 @@ describe('Hall private dock', () => {
       expect(w.find('.pm-count').exists()).to.equal(false)
     } finally { w.unmount(); if (hidden) Object.defineProperty(document, 'hidden', hidden); else delete document.hidden }
   })
+  it('keeps author-approved execution in a separate conversation and checks the persisted revision', async () => {
+    const f = ideaFixture(), calls = []
+    const previous = Object.getOwnPropertyDescriptor(document, 'hidden')
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false })
+    const network = services({ get: async (path, query) => {
+      if (path === '/capabilities') return { privateDraft: true, privateInbox: false }
+      if (path === '/private/context') return { ...query, conversationId: '42', generation: '1', messageId: '76', content: '建议', state: 'RESULT_COMMITTED' }
+    }, post: async (path, body, options) => {
+      calls.push({ path, body, key: options.headers['Idempotency-Key'] })
+      return { requestId: body.requestId, conversationId: '42', generation: '1' }
+    } })
+    network.draftSource = f.source
+    const w = mount(Dock, { props: { identityScope: 'user', roster, services: network } })
+    const click = async text => { await w.findAll('.pm-linked button').find(b => b.text().includes(text)).trigger('click'); await flushPromises() }
+    try {
+      await flushPromises(); await w.vm.prefillTool('a0', f.ref.text, undefined, f.ref); await flushPromises()
+      await w.get('.pm-linked textarea').setValue('请直接修改')
+      await click('发给林冲'); await click('查询本次结果')
+      expect(w.get('.pm-linked').text()).to.include('建议')
+      expect(calls[0].body.intent).to.deep.equal({ kind: 'DISCUSS' })
+      expect(calls[0].key).to.equal(calls[0].body.requestId); expect(calls[0].body.conversationId).to.equal(null)
+      await w.get('.pm-linked textarea').setValue('周末出发'); await click('预览补入'); await click('请好汉按此修改')
+      expect(calls[1].body.intent).to.deep.equal({ kind: 'EDIT_DESCRIPTION', description: '两天一夜\n周末出发' })
+      expect(calls[1].body.conversationId).to.equal('42'); expect(calls.map(c => c.path)).to.deep.equal(['/private/context', '/private/context'])
+      f.draft.revision++; f.draft.draftSha = 'b'.repeat(64); f.draft.document.description = calls[1].body.intent.description
+      await click('查询本次结果'); expect(w.get('.pm-linked').text()).to.include('已核对第 8 版简介')
+      expect(f.writes).to.be.empty; expect(f.confirmed).to.have.length(1)
+    } finally { w.unmount(); if (previous) Object.defineProperty(document, 'hidden', previous); else delete document.hidden }
+  })
+  it('discards a scoped reply from another agent, request, generation, thread or object', async () => {
+    const request = sessions.draftTurn(ideaFixture().ref, 'a0', '42', '讨论')
+    for (const wrong of [{ agentId: 'a1' }, { objectId: 'other' }, { requestId: 'other' }, { generation: '2' }, { conversationId: '99' }]) {
+      let error
+      try { await sessions.readTurn({ get: async (_, q) => ({ ...q, state: 'RUNNING', conversationId: '42', generation: '1', ...wrong }) }, request, { conversationId: '42', generation: '1' }) } catch (e) { error = e }
+      expect(error).to.exist
+    }
+  })
   it('previews manual changes, commits the exact idea once, and never sends the supplement', async () => {
     const f = ideaFixture(), network = services()
     network.draftSource = f.source

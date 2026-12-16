@@ -39,6 +39,7 @@ export function privateTailVisible (root, messageId) {
 
 export function usePrivateInbox ({ services, agents, ready, open, listing, identity, current, chat, dialog, active, pins }) {
   const api = services.chatApi
+  const draftEnabled = ref(false)
   const data = shallowRef(null), enabled = ref(false), syncing = ref(false), stale = ref(false)
   const total = computed(() => data.value?.total || '')
   const count = id => label(data.value?.counts.get(id))
@@ -55,6 +56,7 @@ export function usePrivateInbox ({ services, agents, ready, open, listing, ident
       if (supported === undefined) {
         const result = await api.get('/capabilities', {}, options())
         if (!live()) return
+        draftEnabled.value = result?.privateDraft === true
         supported = result?.privateInbox === true
         enabled.value = supported
       }
@@ -131,5 +133,5 @@ export function usePrivateInbox ({ services, agents, ready, open, listing, ident
     document.removeEventListener('visibilitychange', refresh)
     dialog.value?.removeEventListener('scroll', schedule, true)
   })
-  return { total, count, threads, enabled, syncing, stale, refresh, togglePin }
+  return { total, count, threads, enabled, draftEnabled, syncing, stale, refresh, togglePin }
 }
