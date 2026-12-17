@@ -15,7 +15,8 @@
             <svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg>
           </button>
           <span v-if="inChat" class="pm-face" :style="services.portraitStyle(current)"></span>
-          <strong>{{ inChat ? name(current) : '密议' }}</strong>
+          <strong>{{ picking ? '选择密议好汉' : inChat ? name(current) : '密议' }}</strong>
+          <button v-if="canSwitch" type="button" aria-label="切换制作好汉" @click="switchMaker">切换</button>
           <button type="button" :aria-label="full ? '还原密议' : '全屏密议'" @click="full = !full">
             <svg viewBox="0 0 24 24"><path :d="full ? 'M3 9h6V3m12 6h-6V3M3 15h6v6m12-6h-6v6' : 'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6'"/></svg>
           </button>
@@ -25,7 +26,17 @@
         <p v-else-if="error" role="alert">名册暂时无法读取。<button type="button" @click="emit('retry')">重试</button></p>
         <p v-else-if="!agents.length">还没有可密议的好汉。<button type="button" @click="navigate('roster')">前往名册</button></p>
         <p v-if="ready && stale" role="status">密议状态未同步。<button type="button" @click="refresh">重试</button></p>
-        <div v-show="ready && !inChat" class="pm-list">
+        <div v-if="ready && picking" class="pm-list pm-makers">
+          <p>{{ entry.reference.title }} · 只带入草稿，不会自动发送。</p>
+          <p v-if="entry.unknown">部分好汉的技能待核对，仅列出已确认的好汉。</p>
+          <p v-if="!candidates.length" role="status">制作好汉已不可用，请返回兵工坊重试。</p>
+          <div v-for="a in candidates" :key="a.agentId" class="pm-row">
+            <button type="button" @click="selectMaker(a.agentId)">
+              <span class="pm-face" :style="services.portraitStyle(a)"></span><b>{{ name(a) }}</b>
+            </button>
+          </div>
+        </div>
+        <div v-show="ready && !inChat && !picking" class="pm-list">
           <input v-model.trim="query" type="search" placeholder="搜索我的好汉" aria-label="搜索我的好汉" />
           <p v-if="!results.length">没有找到好汉。<button type="button" @click="query = ''">清除搜索</button></p>
           <div v-for="agent in results" :key="agent.agentId">
@@ -332,6 +343,40 @@ function updateNote (value) {
   const reference = chat.draftReference
   chat.setDraft(reference ? reference.text + (value ? `\n${value}` : '') : value, { reference })
 }
+const entry = shallowRef(null), picking = ref(false)
+const candidates = computed(() => {
+  const e = entry.value
+  return e?.live() ? agents.value.filter(a => e.makerIds.includes(a.agentId) && e.permitted(a.agentId)) : []
+})
+const canSwitch = computed(() => inChat.value && chat.draftReference && !restoring.value && !occupied.value &&
+  entry.value?.reference.code === chat.draftReference.code && candidates.value.length > 1)
+function openMaker (intent, live, permitted) {
+  if (!live() || props.suspended || !ready.value) {
+    props.services.showToast('暂时无法打开密议，请稍后重试。')
+    return false
+  }
+  entry.value = { ...intent, live, permitted }
+  if (intent.targetAgentId) return selectMaker(intent.targetAgentId)
+  if (!open.value) returnFocus = document.activeElement
+  open.value = true
+  showList()
+  picking.value = true
+  return true
+}
+function switchMaker () {
+  const reference = chat.draftReference
+  entry.value = { ...entry.value, reference, instruction: reference.text }
+  showList()
+  picking.value = true
+}
+function selectMaker (id) {
+  const e = entry.value
+  if (!e?.live() || !candidates.value.some(a => a.agentId === id)) {
+    props.services.showToast('制作好汉已不可用，请返回兵工坊重试。')
+    return false
+  }
+  return prefillTool(id, e.instruction, () => entry.value === e && e.live() && candidates.value.some(a => a.agentId === id), e.reference)
+}
 async function prefillTool (id, instruction, sourceCurrent = () => true, tool = null) {
   return prefillContent(id, tool?.code ? { kind: 'TOOL_DRAFT', id: tool.code } : null, instruction, sourceCurrent, [], tool)
 }
@@ -363,12 +408,13 @@ async function prefillContent (id, content, instruction, sourceCurrent = () => t
 function choose (agent, thread, content) {
   if (!ready.value || !session.choose(agent.agentId, thread, content)) return
   entryGeneration++
+  picking.value = false
   visited.add(agent.agentId)
   listing.value = false
   focusSheet()
   return true
 }
-function showList () { entryGeneration++; listing.value = true; query.value = ''; focusSheet() }
+function showList () { picking.value = false; entryGeneration++; listing.value = true; query.value = ''; focusSheet() }
 function launch (event) {
   if (dragged && event.detail) return
   open.value = true
@@ -379,6 +425,7 @@ function launch (event) {
 function close () {
   if (!open.value) return false
   entryGeneration++
+  picking.value = false
   open.value = full.value = false
   const target = returnFocus
   returnFocus = null
@@ -411,12 +458,12 @@ watch([ready, () => props.roster], ([ok, roster]) => {
     for (const [key, view] of views) if (view.id === id) views.delete(key)
   }
   agents.value = next
-  if (lostCurrent) { invalidateEdit(); showList() }
-  else if (open.value && next.length === 1 && !current.value) choose(next[0])
+  if (lostCurrent) { invalidateEdit(); if (!picking.value) showList() }
+  else if (open.value && !picking.value && next.length === 1 && !current.value) choose(next[0])
 }, { immediate: true })
 onBeforeUnmount(() => { entryGeneration++; session.dispose() })
 const sending = computed(() => chat.isSubmitting || chat.isAwaitingReply || chat.isStreaming || Boolean(chat.activeRequest && chat.isConversationBusy))
-defineExpose({ collaborator: session.collaborator, openFor, prefillTool, prefillContent, back, sending, hasWork: computed(() => sending.value || panel.value?.materialOccupied || chat.hasUnsentText || [...views.values()].some(view => view.inputs.length)) })
+defineExpose({ openMaker, collaborator: session.collaborator, openFor, prefillTool, prefillContent, back, sending, hasWork: computed(() => sending.value || panel.value?.materialOccupied || chat.hasUnsentText || [...views.values()].some(view => view.inputs.length)) })
 
 const position = ref({})
 let drag, dragged = false, startY

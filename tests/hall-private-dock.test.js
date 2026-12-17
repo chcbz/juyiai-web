@@ -222,6 +222,29 @@ describe('Hall private dock', () => {
       expect(reads).to.equal(1); expect(sends).to.equal(0)
     } finally { globalThis.confirm = confirm; w.unmount() }
   })
+  it('picks a verified maker inside the dock and switches only the tool, not personal notes', async () => {
+    const w = mount(Dock, { props: { identityScope: 'user', roster, services: services({}) } })
+    const intent = { makerIds: ['a0','a1'], instruction: '制作说明', reference: { title: '分账', code: 't_' + 'a'.repeat(22), revision: 2 } }
+    try {
+      await w.vm.openMaker(intent, () => true, id => id === 'a0'); await flushPromises()
+      expect(w.findAll('.pm-makers button')).to.have.length(1)
+      await w.setProps({ roster: [roster[1]] })
+      expect(w.get('.pm-makers').text()).to.include('制作好汉已不可用')
+      expect(w.find('textarea').exists()).to.equal(false)
+      await w.setProps({ roster })
+      await w.vm.openMaker(intent, () => true, () => true); await flushPromises()
+      await w.get('.pm-makers button').trigger('click'); await flushPromises()
+      expect(w.get('.pm-tool-card summary').text()).to.include('分账')
+      await w.get('textarea').setValue('仅给林冲')
+      await w.get('[aria-label="切换制作好汉"]').trigger('click')
+      await w.findAll('.pm-makers button')[1].trigger('click'); await flushPromises()
+      expect(w.get('header').text()).to.include('吴用')
+      expect(w.get('.pm-tool-card summary').text()).to.include('分账')
+      expect(w.get('textarea').element.value).to.equal('')
+      await w.vm.openMaker({ ...intent, targetAgentId: 'a0' }, () => true, () => true); await flushPromises()
+      expect(w.get('textarea').element.value).to.equal('仅给林冲')
+    } finally { w.unmount() }
+  })
   it('isolates a draft card by agent and history slot, keeps notes on removal and clears it on revocation', async () => {
     const w = mount(Dock, { props: { identityScope: 'user', roster, services: services({
       list: async (_, { search }) => ({ items: [{ ...search, id: '101' }] }),

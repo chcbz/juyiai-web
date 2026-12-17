@@ -16,7 +16,7 @@
         <footer>
           <button :disabled="busy" @click="launch(item)">编辑</button>
           <button v-if="item.state !== 'ENDED'" :disabled="busy" @click="change(item, item.state === 'ACTIVE' ? 'pause' : 'resume')">{{ item.state === 'ACTIVE' ? '暂停' : '恢复' }}</button>
-          <button :disabled="busy" @click="change(item, 'delete')">删除</button>
+          <button :disabled="busy" @click="askDelete(item)">删除</button>
         </footer>
       </article>
     </template>
@@ -26,6 +26,14 @@
       <header><h2>编辑定时任务</h2><button type="button" @click="launcher.close()">关闭</button></header>
       <ScheduleTool :key="selected.id || published.publicationSha" :code="selected.code" :page="published" :editing="selected" @saved="saved" />
     </template>
+  </dialog>
+  <dialog ref="removal" class="schedule-editor removal" aria-labelledby="schedule-delete-title" aria-describedby="schedule-delete-detail" @cancel="pendingDelete=null">
+    <h2 id="schedule-delete-title">删除定时任务？</h2>
+    <div id="schedule-delete-detail"><h3>{{ pendingDelete?.input }}</h3><p>已创建的事项不受影响。</p></div>
+    <footer>
+      <button type="button" autofocus @click="finishDelete(false)">取消</button>
+      <button type="button" class="danger" @click="finishDelete(true)">删除</button>
+    </footer>
   </dialog>
 </template>
 
@@ -92,8 +100,19 @@ async function saved () {
   await load()
   if (!error.value) notice.value = '修改已保存。'
 }
+const removal = ref(null), pendingDelete = ref(null)
+function askDelete (item) {
+  if (busy.value || removal.value.open) return
+  pendingDelete.value = item
+  removal.value.showModal()
+}
+function finishDelete (confirmed) {
+  const item = pendingDelete.value
+  pendingDelete.value = null
+  removal.value.close()
+  if (confirmed && item) return change(item, 'delete')
+}
 function change (item, action) {
-  if (action === 'delete' && !window.confirm('删除这项定时任务？已创建的事项不受影响。')) return
   return run(async () => {
     await agentApi.post(`${base}/subscriptions/${item.id}/${action}`, { revision: item.revision }, options)
     await refresh()
@@ -110,4 +129,5 @@ h2,h3,p{margin:0}h2{font:500 22px/1.5 "Noto Serif CJK SC",serif}h3{margin:5px 0}
 button{box-sizing:border-box;border:1px solid #d9dbd2;border-radius:9px;background:#fff;color:inherit;font:inherit;padding:8px 12px;min-width:0}
 button{cursor:pointer;color:#923f30}button:disabled{opacity:.55;cursor:default}
 .schedule-editor{width:min(440px,calc(100vw - 28px));max-height:88dvh;margin:auto;overflow:auto}.schedule-editor::backdrop{background:#17232166}
+.removal{width:min(360px,calc(100vw - 32px))}.removal footer{justify-content:flex-end;margin-top:22px}.removal button{min-width:80px;min-height:44px}.danger{background:#923f30;color:white;border-color:#923f30}
 </style>

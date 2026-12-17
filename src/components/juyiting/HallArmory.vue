@@ -80,13 +80,14 @@
           <button :disabled="busy" @click="panel=null">取消</button>
         </section>
         <p v-if="selected === tool.code && makerNote" role="status">{{ makerNote }}</p>
-        <form v-if="selected === tool.code && makers.length" @submit.prevent="discuss(tool)">
-          <label>选择好汉 <select v-model="agentId" :disabled="busy"><option value="">请选择</option><option v-for="a in makers" :key="a.agentId" :value="a.agentId">{{ a.name || a.personaName || a.agentId }}</option></select></label>
-          <button :disabled="busy || !agentId">进入密议</button><small>只带入草稿，消息由你确认后发送。</small>
-        </form>
       </article>
       <button v-if="next || failed" :disabled="busy" @click="load">{{ failed ? '重试读取' : '查看更多' }}</button>
     </template>
+    <dialog v-if="standalone" ref="picker" aria-label="选择密议好汉">
+      <h3>选择密议好汉</h3>
+      <button v-for="a in makers" :key="a.agentId" @click="pickStandalone(a.agentId)">{{ a.name || a.personaName || a.agentId }}</button>
+      <button @click="picker.close()">取消</button>
+    </dialog>
   </section>
 </template>
 <script setup>
@@ -117,12 +118,12 @@ const editedDocument=computed(()=>{
   }
   return doc && JSON.stringify(doc)!==JSON.stringify(p.document) ? doc : null
 })
-const props=defineProps({recentMaker:Function,agents:{type:Array,required:true}})
+const props=defineProps({standalone:Boolean,recentMaker:Function,agents:{type:Array,required:true}})
 const emit=defineEmits(['optimize'])
 const own=computed(()=>props.agents.filter(a=>a.boundToMe && a.canOperate && !a.systemAgent))
 const roles = computed(() => new Map(own.value.filter(a => a.personaCode).map(a =>
   [a.personaCode, a.personaName || a.name || a.personaCode])))
-const items=ref([]), next=ref(''), note=ref(''), failed=ref(false), busy=ref(false), selected=ref(''), agentId=ref('')
+const items=ref([]), next=ref(''), note=ref(''), failed=ref(false), busy=ref(false), selected=ref(''), picker=ref(null)
 const ctrl=new AbortController(), options={needAuth:true,autoLoading:false,signal:ctrl.signal}
 onBeforeUnmount(()=>ctrl.abort())
 async function run(action){if(busy.value)return;busy.value=true;note.value='';try{await action()}catch(e){if(!ctrl.signal.aborted)note.value=e.message || '操作失败，请重试。'}finally{busy.value=false}}
@@ -222,7 +223,6 @@ const makers=computed(()=>own.value.filter(a=>makerIds.value.has(a.agentId)))
 function choose(tool){return run(async()=>{
   panel.value=null
   selected.value=tool.code
-  agentId.value=''
   makerIds.value=new Set()
   makerNote.value='正在查找能制作工具的好汉…'
   const {available,unknown}=await findToolMakers(own.value,agentApi,options)
@@ -230,24 +230,24 @@ function choose(tool){return run(async()=>{
   makerIds.value=available
   makerNote.value=unknown?'部分好汉的技能暂时无法确认，请稍后重试。':''
   if(!makers.value.length && !unknown)makerNote.value='请先为自家好汉安装并启用「工具制作」技能，再回来继续。草稿已保留。'
+  if(!makers.value.length)return
   const recent=props.recentMaker?.(tool.code)
-  if(recent && available.has(recent) && makers.value.length>1){
-    agentId.value=recent
-    makerNote.value='已选上次协作的好汉，可切换。'
-  }
-  if(makers.value.length===1){
-    agentId.value=makers.value[0].agentId
-    if(!unknown)await handoff(tool)
-  }
+  const id=unknown ? null : makers.value.length===1 ? makers.value[0].agentId : available.has(recent) ? recent : null
+  makerNote.value=''
+  if(!id && props.standalone)return picker.value.showModal()
+  await handoff(tool,id,unknown)
 })}
-function discuss(tool){return run(()=>handoff(tool))}
-async function handoff(tool){
-  const id=agentId.value
-  if(!makers.value.some(a=>a.agentId===id))return
+function pickStandalone(id){
+  picker.value.close()
+  const tool=items.value.find(t=>t.code===selected.value)
+  if(tool)return run(()=>handoff(tool,id,false))
+}
+async function handoff(tool,id,unknown){
   const d=await agentApi.get(`/my-tools/${encodeURIComponent(tool.code)}/draft`,{},options)
-  if(ctrl.signal.aborted || selected.value!==tool.code || !makers.value.some(a=>a.agentId===id))return
+  const makerIds=makers.value.map(a=>a.agentId)
+  if(ctrl.signal.aborted || selected.value!==tool.code || !makerIds.length || (id && !makerIds.includes(id)))return
   syncTool(tool,d)
-  emit('optimize',{mode:'PRIVATE',taskId:null,targetAgentId:id,instruction:makerInstruction(tool.code,d),
+  emit('optimize',{mode:'PRIVATE',taskId:null,targetAgentId:id,makerIds,unknown,instruction:makerInstruction(tool.code,d),
     reference:{title:d.document.title,revision:d.revision,code:tool.code,
       ...(d.draftSha ? {draftSha:d.draftSha,idea:d.document.operation==='idea'} : {})}})
 }

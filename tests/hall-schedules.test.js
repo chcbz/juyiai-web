@@ -22,6 +22,21 @@ function fixture (agentApi) {
 }
 
 describe('个人定时任务', () => {
+  it('cancels deletion locally and only submits the selected revision on explicit delete', async () => {
+    const calls = [], items = [{ ...tool, ...fields, id: 'a', revision: 7, state: 'ENDED' }]
+    const w = fixture({ get: async () => ({ items }), post: async (url, body) => { calls.push([url, body]) } })
+    try {
+      await flushPromises()
+      const d = w.get('dialog.removal'), open = () => w.get('article footer button:last-child').trigger('click')
+      d.element.showModal = () => { d.element.open = true }; d.element.close = () => { d.element.open = false }
+      await open(); expect(d.text()).to.include(fields.input)
+      expect(d.findAll('button').map(b => b.text())).to.deep.equal(['取消', '删除'])
+      await d.get('button').trigger('click'); expect(d.element.open).to.equal(false)
+      await open(); await d.trigger('cancel'); d.element.close(); expect(calls).to.be.empty
+      await open(); await d.get('.danger').trigger('click'); await flushPromises()
+      expect(calls).to.deep.equal([['/my-schedules/subscriptions/a/delete', { revision: 7 }]])
+    } finally { w.unmount() }
+  })
   it('places the authenticated entry between library and reminders', async () => {
     const wrapper = mount(compile('src/components/juyiting/HallMinePage.vue', 'mine', {}), { global })
     const buttons = wrapper.findAll('button')

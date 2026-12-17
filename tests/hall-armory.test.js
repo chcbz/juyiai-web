@@ -96,9 +96,13 @@ describe('兵工坊',()=>{
     try{
       await flushPromises();await w.setProps({agents:[agent('a'),agent('b')]})
       agentApi.get=async path=>path.endsWith('/draft')?draft:ready(path.split('/')[1])
-      await click('密议完善');expect(w.emitted('optimize')).to.be.undefined
-      await w.get('article select').setValue('b');await w.get('article form').trigger('submit');await flushPromises()
-      expect(w.emitted('optimize')[0][0].targetAgentId).to.equal('b')
+      await click('密议完善');expect(w.find('article select').exists()).to.equal(false)
+      const intent=w.emitted('optimize')[0][0]
+      expect(intent.makerIds).to.deep.equal(['a','b']);expect(intent.targetAgentId).to.equal(null)
+      await w.setProps({recentMaker:()=> 'b'});await click('密议完善')
+      expect(w.emitted('optimize')[1][0].targetAgentId).to.equal('b')
+      agentApi.get=async path=>{if(path.startsWith('/a/'))throw Error();return path.endsWith('/draft')?draft:ready('b')}
+      await click('密议完善');expect(w.emitted('optimize')[2][0]).to.include({unknown:true,targetAgentId:null})
     }finally{w.unmount()}
   })
   it('does not offer to overwrite an unrelated task with a subscription',async()=>{

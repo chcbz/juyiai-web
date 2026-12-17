@@ -602,7 +602,7 @@
             @replay="emit('open-onboarding', $event)"
           />
 
-          <HallArmory ref="armoryPanel" :recent-maker="code => privateDock?.collaborator({ kind: 'TOOL_DRAFT', id: code })" v-if="renderedPanel === 'armory' && hallIdentityScope"
+          <HallArmory ref="armoryPanel" :standalone="!desktopPrivateDock" :recent-maker="code => privateDock?.collaborator({ kind: 'TOOL_DRAFT', id: code })" v-if="renderedPanel === 'armory' && hallIdentityScope"
             :key="hallIdentityScope + ':' + apiStore.authorizationGeneration" :agents="operableRosterAgents"
             @optimize="openArmoryDiscussion" />
           <p v-else-if="renderedPanel === 'armory'">请登录后查看自己的工具。</p>
@@ -3249,13 +3249,14 @@ const handleStartAgentConversation = (candidate) => {
 const openArmoryDiscussion = intent => {
   if (!desktopPrivateDock) return openMaterialDeliberation(intent)
   if (renderedPanel.value !== 'armory' || intent?.mode !== 'PRIVATE' || intent.taskId !== null || intent.inputs?.length ||
-      !resolvePermittedConversationAgent({ agentId: intent.targetAgentId })) {
+      !intent.makerIds?.length || (intent.targetAgentId && !intent.makerIds.includes(intent.targetAgentId))) {
     showToast('制作好汉已不可用，请重新选择。')
     return false
   }
   const origin = materialPrefillGeneration
-  return privateDock.value?.prefillTool(intent.targetAgentId, intent.instruction,
-    () => origin === materialPrefillGeneration && renderedPanel.value === 'armory', intent.reference) ?? false
+  return privateDock.value?.openMaker(intent,
+    () => origin === materialPrefillGeneration && renderedPanel.value === 'armory',
+    agentId => Boolean(resolvePermittedConversationAgent({ agentId }))) ?? false
 }
 
 // A local handoff is not execution admission. Normal send remains the only writer.
