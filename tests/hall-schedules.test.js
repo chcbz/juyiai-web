@@ -253,6 +253,19 @@ describe('定时委托确认', () => {
       expect(w.emitted('saved')).to.have.length(1)
     } finally { w.unmount() }
   })
+  it('keeps both future actions behind one clock and never opens a draft just by expanding it', async () => {
+    const calls = [], agentApi = { post: async (...args) => calls.push(args) }
+    const proposal = compile('src/components/juyiting/ConversationProposal.vue', 'proposal', { './CommissionEditor.vue': editor(agentApi), '../../composables/useHttp.js': { agentApi } })
+    const w = mount(proposal, { props: { path: '/private', agents, messageId: '42', context: { generation: '2', reschedule: true, items: [] } } })
+    try {
+      expect(w.findAll('button')).to.have.length(1)
+      const trigger = w.get('[aria-label="定时安排"]')
+      await trigger.trigger('click')
+      expect(w.text()).to.include('修改以后'); expect(w.text()).to.include('另建计划')
+      await trigger.trigger('click')
+      expect(w.findAll('button')).to.have.length(1); expect(calls).to.be.empty
+    } finally { w.unmount() }
+  })
   it('uses only the private proposal path, consumes its new version and never issues a second create', async () => {
     const kind = 'COMMISSION_CREATE', card = { id: 'proposal', version: '1', messageId: '42', kind, state: 'DRAFT' }
     const path = '/my-schedules/plans/conversations/71/proposals', calls = []
@@ -266,7 +279,7 @@ describe('定时委托确认', () => {
     const w = mount(proposal, { props: { path, agents, messageId: '42', context: { generation: '2', items: [] } } })
     try {
       expect(calls).to.be.empty
-      await w.get('button').trigger('click'); await flushPromises(); await fill(w)
+      await w.get('[aria-label="设为定时"]').trigger('click'); await flushPromises(); await fill(w)
       await w.get('input[type=checkbox]').setValue(true); await w.get('footer .primary').trigger('click'); await flushPromises()
       expect(calls.map(c => c[0])).to.deep.equal(['open','revise','confirm'].map(a => `${path}/${a}?features=spend.v1`))
       expect(calls[2][1].version).to.equal('2'); expect(w.text()).to.include('已确认'); expect(w.find('button').exists()).to.equal(false)

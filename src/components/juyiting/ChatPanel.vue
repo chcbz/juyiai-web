@@ -1260,6 +1260,8 @@ button:disabled {
   box-shadow: 0 1px 0 rgba(71, 44, 23, 0.08);
 }
 
+.hall-message.USER:has(.proposal-trigger) { position: relative; }
+.hall-message.USER:has(.proposal-trigger) .message-head { padding-right: 30px; }
 .hall-message.USER {
   margin-left: auto;
   background: #e8f2ed;

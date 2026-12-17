@@ -42,7 +42,9 @@ const plan = props.detail?.plan, initial = plan?.template || props.seed, rule = 
 const status = ({ ACTIVE: '有效', REVOKED: '已撤销', EXPIRED: '已到期' })[props.detail?.status]
 const agentId = ref(initial?.agentId || ''), title = ref(initial?.title || ''), instruction = ref(initial?.instruction || '')
 const agentName = computed(() => props.agents.find(a => a.agentId === agentId.value)?.name || agentId.value)
-const date = ref(rule?.start.slice(0, 10) || new Date(Date.now() + 28800000).toISOString().slice(0, 10))
+const beijing = new Date(Date.now() + 8 * 3600000)
+if (beijing.getUTCHours() >= 9) beijing.setUTCDate(beijing.getUTCDate() + 1)
+const date = ref(rule?.start.slice(0, 10) || beijing.toISOString().slice(0, 10))
 const time = ref(rule?.times?.[0] || rule?.start.slice(11) || '09:00'), unit = ref(rule?.unit || 'ONCE')
 const weekday = ref(unit.value === 'WEEKS' ? rule.days[0] : 1), monthDay = ref(unit.value === 'MONTHS' ? rule.days[0] : 1)
 const perRun = ref(terms?.perRunWen || ''), monthly = ref(terms?.monthlyWen || ''), through = ref(terms?.throughDate || '')
