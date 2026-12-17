@@ -1,11 +1,27 @@
 <template>
   <section class="schedules" aria-label="定时任务">
-    <header><h2>定时任务</h2><button :disabled="busy" @click="load">刷新</button></header>
+    <header><h2>定时任务</h2><div><button :disabled="busy" @click="load">刷新</button>
+      <button v-if="enabled" type="button" aria-label="新建定时任务" title="新建定时任务" :disabled="busy" @click="editPlan(null)">＋</button></div></header>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-else-if="busy" role="status">正在处理…</p>
     <p v-else-if="notice" role="status">{{ notice }}</p>
     <template v-if="schedules">
-      <p v-if="!schedules.length">还没有定时任务。请在支持定时执行的工具页面创建。</p>
+      <p v-if="enabled && !plans.length && !schedules.length">还没有定时任务。点右上角「＋」，让好汉按时为你办事。</p>
+      <p v-if="!enabled && !schedules.length">还没有定时任务。请在支持定时执行的工具页面创建。</p>
+      <article v-for="p in plans" :key="p.planId">
+        <header><small>{{ agentName(p) }} · 人工验收</small><strong>{{ states[p.state] }}</strong></header>
+        <h3>{{ p.template.title }}</h3>
+        <p>{{ describeSchedule({ ruleJson: JSON.stringify(p.rule), completed: p.completed }) }}</p>
+        <p v-if="p.nextAt">下次执行：{{ time(p.nextAt) }}（北京时间）</p>
+        <p v-if="p.pauseReason">{{ outcomes[p.pauseReason] || '请核对授权与执行条件' }}</p>
+        <footer>
+          <button :disabled="busy" @click="showHistory({ planId: p.planId, title: p.template.title })">执行记录</button>
+          <button :disabled="busy" @click="inspect(p)">费用授权</button>
+          <button v-if="p.state !== 'ENDED'" :disabled="busy" @click="editPlan(p)">修改以后</button>
+          <button v-if="p.state !== 'ENDED' && p.pauseReason !== 'SPEND_REVOKED'" :disabled="busy" @click="inspect(p, p.state === 'ACTIVE' ? 'pause' : 'resume')">{{ p.state === 'ACTIVE' ? '暂停' : '恢复' }}</button>
+          <button :disabled="busy" @click="inspect(p, 'delete')">删除</button>
+        </footer>
+      </article>
       <article v-for="item in schedules" :key="item.id">
         <header><small>{{ item.title }}</small><strong>{{ states[item.state] }}</strong></header>
         <h3>{{ item.input }}</h3>
@@ -41,31 +57,58 @@
     <p>{{ origin?.title }}{{ origin?.deleted ? ' · 已删除' : '' }}</p>
     <ol v-if="runs.length">
       <li v-for="run in runs" :key="run.id" :aria-current="origin?.runId === run.id ? 'true' : undefined">
-        <small>{{ time(run.scheduledAt) }} · {{ origin?.runId === run.id ? '当前事项' : '北京时间' }}</small>
+        <small>{{ run.triggerKind === 'MANUAL' ? '手动加跑 · ' : run.triggerKind === 'REDO' ? '重新办理 · ' : '' }}{{ time(run.scheduledAt || run.decidedAt) }} · {{ origin?.runId === run.id ? '当前事项' : '北京时间' }}</small>
         <h3>{{ run.input }}</h3>
         <p>{{ outcomes[run.acceptanceStatus] || outcomes[run.reason] || outcomes[run.decision] || '结果待核对' }}</p>
+        <button v-if="run.canRedo && enabled" type="button" :disabled="busy" @click="redo(run)">重新办理</button>
         <button v-if="run.taskId && origin?.runId !== run.id" type="button" @click="openRun(run)">查看事项</button>
       </li>
     </ol>
     <p v-if="historyBusy" role="status">正在读取执行记录…</p>
     <div v-else-if="historyError" role="alert">暂时无法读取执行记录。<button @click="readRuns">重试</button></div>
     <button v-else-if="cursor" @click="readRuns">查看更早记录</button>
-    <p v-else-if="!runs.length">暂无逐次记录。启用记录前的执行情况只保留最近一次摘要。</p>
+    <p v-else-if="!runs.length">暂无逐次记录。<template v-if="origin?.planId?.startsWith('t_')">启用记录前的执行情况只保留最近一次摘要。</template></p>
+  </dialog>
+  <dialog ref="editor" class="schedule-editor" aria-label="定时委托" @keydown.stop @cancel="cancelEditor" @close="editing=false; detail=null">
+    <CommissionEditor v-if="editing" ref="form" :agents="agents" :detail="detail" @close="editor.close()" @saved="commissionSaved" />
+    <template v-else-if="detail">
+      <h2>{{ actions[operation] || '费用授权' }}</h2><h3>{{ detail.plan.template.title }}</h3>
+      <p>{{ agentName(detail.plan) }} · {{ describeSchedule({ruleJson: JSON.stringify(detail.plan.rule)}) }}</p>
+      <p>{{ detail.plan.template.instruction }}</p>
+      <p>授权{{ {ACTIVE: '有效', EXPIRED:'已过期', REVOKED:'已撤销'}[detail.status] }} · 至 {{ detail.spendingAuthorization.throughDate }}（含）</p>
+      <p>每次最多 {{ detail.spendingAuthorization.perRunWen }} 文，每月最多 {{ detail.spendingAuthorization.monthlyWen }} 文。</p>
+      <p>本月已用（含预留）{{ detail.usedWen }} 文，额度剩余 {{ detail.remainingWen }} 文。</p>
+      <template v-if="operation === 'run-now'">
+        <p>{{ parentRunId ? '仅重新办理这次未派单的委托，使用当前要求。' : '立即新建一个独立事项。' }}不改变周期、暂停状态或已完成次数。</p>
+        <label><input v-model="onceConfirmed" type="checkbox" :disabled="busy || unknown">同意另行预留 1 文，由我验收。不使用周期授权，不占上述月度额度。</label>
+      </template>
+      <p v-else-if="operation === 'resume'">从下个可用时间起按原授权预留费用，不补办错过的期次。</p>
+      <p v-else>暂停、撤销或删除只影响以后各期，已创建事项和已预留费用不变。</p>
+      <p v-if="controlError" role="alert">{{ controlError }}</p>
+      <footer><button type="button" autofocus :disabled="busy" @click="editor.close()">{{ operation ? '取消' : '关闭' }}</button>
+        <button v-if="operation" class="danger" :disabled="busy || (operation === 'run-now' && !onceConfirmed)" @click="confirmControl">{{ unknown ? '重试原请求' : '确认' + actions[operation] }}</button>
+        <template v-else>
+          <button v-if="detail.plan.state !== 'ENDED'" @click="operation='run-now'">手动加跑</button>
+          <button v-if="detail.status === 'ACTIVE'" @click="operation='revoke'">撤销授权</button>
+        </template>
+      </footer>
+    </template>
   </dialog>
 </template>
 
 <script setup>
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { describeSchedule } from '../tools/scheduleRule.js'
+import CommissionEditor from './CommissionEditor.vue'
 import ScheduleTool from '../tools/ScheduleTool.vue'
 import { agentApi } from '../../composables/useHttp.js'
 
-const props = defineProps({ initialSource: { type: Object, default: null } })
+const props = defineProps({ agents: { type: Array, default: () => [] }, initialSource: { type: Object, default: null } })
 const emit = defineEmits(['open-task', 'source-opened'])
 const selected = ref(null)
 
 const states = { ACTIVE: '执行中', PAUSED: '已暂停', ENDED: '已结束' }
-const outcomes = { SKIPPED: '错过多期，已跳过', CREATED: '事项已创建', PENDING: '事项执行或自动验收中', ACCEPTED: '事项已验收', FAILED: '事项未完成，请查看本期事项', UNAVAILABLE: '无法派单，请检查工具状态', UNBOUND: '好汉已解绑', EXPIRED: '已超过结束日期' }
+const outcomes = { PRIOR_OPEN: '上一期尚未结束，已跳过', SPEND_REVOKED: '费用授权已撤销', SPEND_EXPIRED: '费用授权已过期', PRICE_CHANGED: '报价发生变化', PRICE_UNKNOWN: '暂时无法确认报价', MONTH_LIMIT: '本月额度不足', PER_RUN_LIMIT: '超过单次上限', INSUFFICIENT_BALANCE: '余额不足', CAPABILITY_CHANGED: '好汉暂时无法接单', ACCESS_REVOKED: '无权指派', REVIEWING: '待验收', ASSIGNED: '已指派', RUNNING: '执行中', COMPLETED: '已完成', CANCELLED: '已取消', REJECTED: '未派单', SKIPPED: '错过多期，已跳过', CREATED: '事项已创建', PENDING: '事项执行或自动验收中', ACCEPTED: '事项已验收', FAILED: '事项未完成，请查看本期事项', UNAVAILABLE: '无法派单，请检查工具状态', UNBOUND: '好汉已解绑', EXPIRED: '已超过结束日期' }
 const schedules = ref(null)
 const error = ref(''), notice = ref(''), busy = ref(false)
 const time = ms => new Date(/^\d+$/.test(ms) ? Number(ms) : ms).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'short' })
@@ -134,7 +177,67 @@ async function run (action) {
 }
 async function refresh () {
   const data = await agentApi.get(base, {}, options)
-  if (!ctrl.signal.aborted) schedules.value = data.items
+  if (ctrl.signal.aborted) return
+  schedules.value = data.items
+  enabled.value = data.commissionFeature === 'spend.v1'
+  if (!enabled.value) { plans.value = []; return }
+  const page = await readPlans('')
+  if (!ctrl.signal.aborted) plans.value = page.items
+}
+const plans = ref([]), enabled = ref(false), detail = ref(null), editor = ref(null), editing = ref(false), form = ref(null)
+const operation = ref(''), controlError = ref('')
+const parentRunId = ref(null), onceConfirmed = ref(false), unknown = ref(false)
+const actions = { 'run-now': '单次办理', revoke: '撤销授权', delete: '删除定时任务', pause: '暂停', resume: '恢复' }
+const agentName = p => props.agents.find(a => a.agentId === p.template.agentId)?.name || '原好汉'
+const readPlans = path => agentApi.get(base + '/plans' + path, { features: 'spend.v1' }, options)
+let commandKey
+function cancelEditor (event) { if (busy.value || form.value?.busy) event.preventDefault() }
+function inspect (p, action = '', edit = false, parent = null) {
+  return run(async () => {
+    const value = p ? await readPlans('/' + p.planId) : null
+    if (ctrl.signal.aborted) return
+    if (p && (p.planId !== value.plan.planId || p.revision !== value.plan.revision)) throw Error()
+    commandKey = crypto.randomUUID()
+    parentRunId.value = parent; onceConfirmed.value = unknown.value = false
+    detail.value = value; operation.value = action; controlError.value = ''; editing.value = edit
+    await nextTick(); editor.value?.showModal()
+  })
+}
+function redo (row) {
+  const p = plans.value.find(p => p.planId === origin.value?.planId)
+  if (!p) return
+  historyDialog.value.close(); return inspect(p, 'run-now', false, row.id)
+}
+function editPlan (p) { return inspect(p, '', true) }
+async function commissionSaved () {
+  editor.value.close(); await load()
+  if (!error.value) notice.value = '定时任务已保存。'
+}
+function confirmControl () {
+  return run(async () => {
+    const p = detail.value.plan, revoke = operation.value === 'revoke'
+    if (operation.value === 'run-now') {
+      if (!onceConfirmed.value) return
+      const body = { revision: p.revision, parentRunId: parentRunId.value, priceWen: '1', confirmed: true, autoAcceptance: false }
+      try {
+        const ack = await agentApi.post(`${base}/plans/${p.planId}/run-now?features=spend.v1`, body, { ...options, headers: { 'Idempotency-Key': commandKey } })
+        if (ctrl.signal.aborted) return
+        if (!ack.taskId || ack.planId !== p.planId) throw Error()
+        editor.value.close(); emit('open-task', { id: ack.taskId })
+      } catch (e) {
+        controlError.value = ({ PRIOR_OPEN: '还有事项正在办理中，请先查看执行记录。', RUN_NOT_REDOABLE: '这次委托已处理，请刷新执行记录。', REVISION_CONFLICT: '计划已变化，请刷新后核对。', INSUFFICIENT_BALANCE: '余额不足，未派单。' })[e.code]
+        if (!controlError.value) { unknown.value = true; controlError.value = '未收到确认，请重试原请求或核对执行记录，不要重复加跑。' }
+      }
+      return
+    }
+    const body = revoke ? { id: p.spendId, version: p.spendVersion } : { revision: p.revision }
+    try {
+      const ack = await agentApi.post(`${base}/plans/${p.planId}/${revoke ? 'spending/revoke' : operation.value}?features=spend.v1`, body, { ...options, headers: { 'Idempotency-Key': commandKey } })
+      if (ctrl.signal.aborted) return
+      if (ack.planId !== p.planId) throw Error()
+    } catch { controlError.value = '操作未确认，请关闭后刷新，核对计划和授权状态。'; return }
+    editor.value.close(); await refresh()
+  })
 }
 function load () { return run(refresh) }
 const launcher = ref(null), published = ref(null)
@@ -184,7 +287,7 @@ function change (item, action) {
 .schedules,.schedule-editor{color:#283630;background:#f5f4f0;font-size:14px;line-height:1.6;box-sizing:border-box}
 .schedules{flex:1;min-height:0;overflow:auto;padding:20px 16px 90px}.schedules>*{max-width:680px;margin:0 auto 14px}
 article,.schedule-editor{padding:18px;border:1px solid #e1e0d9;border-radius:14px;background:#fffefa;overflow-wrap:anywhere}
-header,footer{display:flex;align-items:center;justify-content:space-between;gap:8px}footer{justify-content:flex-start;margin-top:14px}
+header,footer{display:flex;align-items:center;justify-content:space-between;gap:8px}footer{flex-wrap:wrap;justify-content:flex-start;margin-top:14px}
 h2,h3,p{margin:0}h2{font:500 22px/1.5 "Noto Serif CJK SC",serif}h3{margin:5px 0}small,p{color:#5b6861}strong,.warning,[role=alert]{color:#923f30}
 button{box-sizing:border-box;border:1px solid #d9dbd2;border-radius:9px;background:#fff;color:inherit;font:inherit;padding:8px 12px;min-width:0}
 button{cursor:pointer;color:#923f30}button:disabled{opacity:.55;cursor:default}

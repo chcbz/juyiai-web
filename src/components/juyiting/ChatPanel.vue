@@ -211,6 +211,9 @@
               :read-only="serverTaskCompleted"
               @reply="!serverTaskCompleted && $emit('typed-reply', $event)"
             />
+            <ConversationProposal v-if="proposalContext && ownText(message) && proposalAgents.length"
+              :key="proposalPath + ':' + proposalContext.generation + ':' + message.localId"
+              :context="proposalContext" :message-id="message.localId" :agents="proposalAgents" :path="proposalPath" />
             <slot name="turn-actions" :request-ids="message.turnRequestIds || []"></slot>
             <small v-if="message.statusText && !message.turnProjections?.length && !message.turnControlRequest && !message.turnActionRequest && !message.turnAwaitingType" class="message-status">{{ message.statusText }}</small>
           </div>
@@ -407,6 +410,8 @@ import { useHallReturnReceiver } from '../../composables/juyiting/useHallPageRet
 import { returnSnapshot } from '../../utils/pageReturnState.js'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import HallMessageParts from './HallMessageParts.vue'
+import ConversationProposal from './ConversationProposal.vue'
+import { agentApi } from '../../composables/useHttp.js'
 import HallMessageWindow from './HallMessageWindow.vue'
 import { projectHallTask } from '../../composables/juyiting/hallTaskPresentation.js'
 import BountyTextSelectionArchive from './BountyTextSelectionArchive.vue'
@@ -539,6 +544,25 @@ watch(privateMaterialRefs, refs => emit('update:material-refs', refs), { flush: 
 const displayedMessages = computed(() => !isTaskDiscussion.value ? props.messages : discussionTurns({
   messages: props.messages, projections: props.typedOutcomes, conversationId: props.conversationId, taskId: taskId.value
 }))
+const proposalContext = ref(null)
+const ownText = message => message?.sender === 'USER' && message.isSelf && /^[1-9][0-9]{0,18}$/.test(message.localId) &&
+  !!message.content?.trim() && !message.typedSourceSelectors?.length && !message.parts?.length
+const proposalPath = computed(() => `/my-schedules/plans/conversations/${props.conversationId}/proposals`)
+const proposalAgents = computed(() => {
+  const pool = [...props.agents, props.selectedAgent].filter(Boolean)
+  return (proposalContext.value?.agents || []).map(id => pool.find(a => a.agentId === id)).filter(Boolean)
+})
+watch(() => [materialIdentityKey.value, props.discussionVariant, props.conversationId,
+  !!props.identityScope && (isPrivateDiscussion.value || isTaskDiscussion.value) && !serverTaskCompleted.value &&
+  /^[1-9][0-9]{0,18}$/.test(props.conversationId) && props.messages.some(ownText)].join(':'), (key, _, cleanup) => {
+  proposalContext.value = null
+  if (!key.endsWith(':true')) return
+  const ctrl = new AbortController()
+  cleanup(() => ctrl.abort())
+  agentApi.get(proposalPath.value, { features: 'spend.v1' }, { needAuth: true, autoLoading: false, signal: ctrl.signal })
+    .then(value => { if (!ctrl.signal.aborted && value?.generation && Array.isArray(value.items)) proposalContext.value = value })
+    .catch(() => {}) // A missing capability never blocks reading or sending messages.
+}, { immediate: true, flush: 'sync' })
 const canReviewMessageOutputs = computed(() => isTaskDiscussion.value && props.outputReviewEnabled && !serverTaskCompleted.value)
 const isAgentMessage = message => ['AGENT', 'ASSISTANT'].includes(message?.sender)
 const outputForPart = (message, part) => {

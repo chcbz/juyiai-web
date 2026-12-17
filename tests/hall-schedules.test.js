@@ -12,8 +12,9 @@ function host(agentApi){return compile('src/components/tools/ScheduleTool.vue','
 const global = { stubs: { 'var-icon': true } }
 const tool = { code: 't_' + 'x'.repeat(22), title: '国际消息订阅', inputLabel: '人物或事件', publicationSha: 'a'.repeat(64) }
 const fields = { input: '气候大会', period: 'DAILY', endDate: '2099-12-31', parameters: { channel: 'WECHAT', account: 'news_friend' } }
+function editor (agentApi) { return compile('src/components/juyiting/CommissionEditor.vue', 'commission', { '../tools/scheduleRule.js': rules, '../../composables/useHttp.js': { agentApi } }) }
 function fixture (agentApi) {
-  const component = compile('src/components/juyiting/HallSchedules.vue', 'schedules', { '../tools/scheduleRule.js':rules,'../tools/ScheduleTool.vue':host(agentApi), '../../composables/useHttp.js': { agentApi } })
+  const component = compile('src/components/juyiting/HallSchedules.vue', 'schedules', { '../tools/scheduleRule.js':rules,'./CommissionEditor.vue':editor(agentApi),'../tools/ScheduleTool.vue':host(agentApi), '../../composables/useHttp.js': { agentApi } })
   const wrapper = mount(component, { global })
   const dialog = wrapper.get('dialog').element
   dialog.showModal = () => { dialog.open = true }
@@ -214,5 +215,82 @@ describe('个人定时任务', () => {
     expect(writes).to.deep.equal([['/my-schedules/subscriptions/a/pause',{revision:1}],
       ['/my-schedules/subscriptions/a/edit',{revision:2,autoConsent:true,fields:{input:'联合国',parameters:fields.parameters,rule:rules.initialRule(fields)}}]])
     wrapper.unmount()
+  })
+})
+
+describe('定时委托确认', () => {
+  const agents = [{ agentId: 'a', name: '吴用' }]
+  const preview = { eligible: true, acceptance: 'MANUAL', pricing: { basisRef: 'FIXED_FALLBACK_V1', amountWen: '1' }, points: [Date.parse('2099-01-01T01:00:00Z')], previewSha256: 'a'.repeat(64) }
+  const fill = async w => {
+    const dates = w.findAll('input[type=date]')
+    await dates[0].setValue('2099-01-01'); await dates[1].setValue('2099-01-31')
+    const amounts = w.findAll('input[inputmode=numeric]')
+    expect(amounts.map(el => el.element.value)).to.deep.equal(['', ''])
+    await amounts[0].setValue('1'); await amounts[1].setValue('10')
+    await w.get('form').trigger('submit'); await flushPromises()
+  }
+  it('does not commit on preview or reuse consent after edits; uncertain retries keep the command identity', async () => {
+    const calls = []
+    const w = mount(editor({ post: async (url, body, opts) => {
+      calls.push({url, body, opts})
+      if (url.includes('/preview?')) return preview
+      if (calls.length === 3) throw Error('lost acknowledgement')
+      return { planId: 'c_new' }
+    } }), { props: { agents, seed: { agentId: 'a', title: '简报', instruction: '整理摘要' } } })
+    try {
+      await fill(w)
+      expect(calls).to.have.length(1); expect(calls[0].body).not.to.have.property('consent')
+      expect(calls[0].body.rule.endDate).to.equal('2099-01-01')
+      expect(w.get('footer .primary').element.disabled).to.equal(true)
+      await w.get('input[type=checkbox]').setValue(true); await w.get('footer button').trigger('click')
+      await w.get('form').trigger('submit'); await flushPromises()
+      expect(w.get('input[type=checkbox]').element.checked).to.equal(false)
+      await w.get('input[type=checkbox]').setValue(true); await w.get('footer .primary').trigger('click'); await flushPromises()
+      expect(w.text()).to.include('重试原请求')
+      await w.get('footer .primary').trigger('click'); await flushPromises()
+      expect(calls[2].opts.headers['Idempotency-Key']).to.equal(calls[3].opts.headers['Idempotency-Key'])
+      expect(calls[2].body.consent).to.deep.equal({ confirmed: true, autoAcceptance: false })
+      expect(w.emitted('saved')).to.have.length(1)
+    } finally { w.unmount() }
+  })
+  it('uses only the private proposal path, consumes its new version and never issues a second create', async () => {
+    const kind = 'COMMISSION_CREATE', card = { id: 'proposal', version: '1', messageId: '42', kind, state: 'DRAFT' }
+    const path = '/my-schedules/plans/conversations/71/proposals', calls = []
+    const agentApi = { post: async (url, body) => {
+      calls.push([url, body]); const action = url.split('?')[0].split('/').pop()
+      if (action === 'open') return { card, instruction: '提交摘要' }
+      if (action === 'revise') return { card: { ...card, version: '2', state: 'READY' }, preview }
+      return { planId: 'c_new' }
+    } }
+    const proposal = compile('src/components/juyiting/ConversationProposal.vue', 'proposal', { './CommissionEditor.vue': editor(agentApi), '../../composables/useHttp.js': { agentApi } })
+    const w = mount(proposal, { props: { path, agents, messageId: '42', context: { generation: '2', items: [] } } })
+    try {
+      expect(calls).to.be.empty
+      await w.get('button').trigger('click'); await flushPromises(); await fill(w)
+      await w.get('input[type=checkbox]').setValue(true); await w.get('footer .primary').trigger('click'); await flushPromises()
+      expect(calls.map(c => c[0])).to.deep.equal(['open','revise','confirm'].map(a => `${path}/${a}?features=spend.v1`))
+      expect(calls[2][1].version).to.equal('2'); expect(w.text()).to.include('已确认'); expect(w.find('button').exists()).to.equal(false)
+    } finally { w.unmount() }
+  })
+})
+
+describe('独立办理与周期授权隔离', () => {
+  it('requires a separate one-shot confirmation for a paused plan and does not resume it', async () => {
+    const plan = { planId: 'c_x', state: 'PAUSED', revision: '3', template: { title: '简报', instruction: '整理', agentId: 'a' }, rule: { mode: 'ONCE', start: '2099-01-01T09:00' } }
+    const seen = []
+    const w = fixture({ get: async url => url === '/my-schedules' ? { items: [], commissionFeature: 'spend.v1' } : url.endsWith('/plans') ? { items: [plan] } : { plan, status: 'REVOKED', spendingAuthorization: { perRunWen: '2', monthlyWen: '6', throughDate: '2099-01-31' } },
+      post: async (path, data) => { seen.push([path,data]); return { taskId: 'm_1', planId: plan.planId } } })
+    try {
+      await flushPromises()
+      const modal = w.get('dialog[aria-label="定时委托"]')
+      modal.element.showModal = () => { modal.element.open = true }
+      modal.element.close = () => { modal.element.open = false }
+      await w.findAll('article button').find(b => b.text() === '费用授权').trigger('click'); await flushPromises()
+      await modal.findAll('button').find(b => b.text() === '手动加跑').trigger('click')
+      expect(seen).to.be.empty; expect(modal.get('.danger').element.disabled).to.equal(true)
+      await modal.get('input[type=checkbox]').setValue(true); await modal.get('.danger').trigger('click'); await flushPromises()
+      expect(seen).to.deep.equal([['/my-schedules/plans/c_x/run-now?features=spend.v1', { revision: '3', parentRunId: null, priceWen: '1', confirmed: true, autoAcceptance: false }]])
+      expect(w.emitted('open-task')).to.deep.equal([[{id:'m_1'}]])
+    } finally { w.unmount() }
   })
 })

@@ -608,7 +608,7 @@
             :key="hallIdentityScope + ':' + apiStore.authorizationGeneration" :agents="operableRosterAgents"
             @optimize="openArmoryDiscussion" />
           <p v-else-if="renderedPanel === 'armory'">请登录后查看自己的工具。</p>
-          <HallSchedules v-if="renderedPanel === 'schedules' && hallIdentityScope" :initial-source="scheduleOrigin" @source-opened="scheduleOrigin = null" @open-task="openPendingTaskDetail"
+          <HallSchedules v-if="renderedPanel === 'schedules' && hallIdentityScope" :agents="operableRosterAgents" :initial-source="scheduleOrigin" @source-opened="scheduleOrigin = null" @open-task="openPendingTaskDetail"
             :key="hallIdentityScope + ':' + apiStore.authorizationGeneration" />
           <p v-else-if="renderedPanel === 'schedules'">请登录后查看自己的定时任务。</p>
           <HallMinePage
@@ -1650,6 +1650,7 @@ const ensureEconomyPreviewCapability = async () => {
 }
 
 const loadPanelData = async (panel) => {
+  if (panel === 'schedules' && hallIdentityScope.value) return Promise.all([loadRosterAgents(), loadPersonaCatalog()])
   if (panel === 'agents') return Promise.all([loadRosterAgents(), loadPersonaCatalog(), loadMapAgents()])
   if (panel === 'catalog') return loadPersonaCatalog()
   if (panel === 'tasks') return loadTasks()
