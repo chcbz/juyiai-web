@@ -42,6 +42,18 @@
           <label v-for="row in panel.rows.filter(isBasic)" :key="row.key">{{ labels.get(row.key) }}
             <textarea v-model="row.value" :name="row.key" rows="2" :disabled="busy" />
           </label>
+          <template v-if="panel.canSchedule">
+            <label>执行方式
+              <select v-model="panel.role" :disabled="busy" name="executionMode">
+                <option value="">仅立即执行</option>
+                <option v-if="panel.role && !roles.has(panel.role)" :value="panel.role">立即或定时执行（{{ panel.role }}）</option>
+                <option v-for="[role, name] in roles" :key="role" :value="role">立即或定时执行（{{ name }}）</option>
+              </select>
+            </label>
+            <small v-if="!roles.size && !panel.role">绑定好汉后可选择定时任务角色。</small>
+            <small v-else-if="panel.role">用户需绑定该角色。每期只提供一条文字和时间范围，不会携带附件或页面操作。</small>
+            <label v-if="needsConfirmation"><input type="checkbox" v-model="panel.confirmText" :disabled="busy">确认无需附件或人工操作即可定时办理</label>
+          </template>
           <details v-if="panel.rows.some(row=>!isBasic(row))"><summary>高级设置</summary>
           <label v-for="row in panel.rows.filter(row=>!isBasic(row))" :key="row.key">{{ labels.get(row.key) || row.key }}
             <input v-if="row.type==='number'" v-model="row.value" :name="row.key" type="number" step="any" :disabled="busy">
@@ -60,7 +72,7 @@
             <strong>{{ panel.document.title }}</strong><p>{{ panel.document.description }}</p>
             <template v-if="panel.document.operation==='task'"><p>每次 {{ panel.document.priceWen }} 文 · {{ panel.document.delivery }}</p></template>
           </template>
-          <p v-if="panel.document.schedulePersona && panel.mode==='publish'">定时任务角色：{{ panel.document.schedulePersona }}。发布后，已绑定对应好汉的用户可在工具页设置定时任务。</p>
+          <p v-if="panel.document.schedulePersona && panel.mode==='publish'">{{ dualTask(panel.document) ? '立即或定时执行' : '仅定时执行' }} · 定时任务角色：{{ panel.document.schedulePersona }}。发布后，已绑定对应好汉的用户可在工具页设置定时任务。</p>
           <label v-if="panel.mode==='publish'">发布范围<select v-model="listed"><option :value="true">公开展示在首页</option><option :value="false">仅凭链接或小程序码访问</option></select></label>
           <p v-if="panel.mode==='delete'">删除「{{ tool.title }}」后无法恢复，已创建的事项不受影响。</p>
           <p v-if="panel.mode==='withdraw'">下架「{{ tool.title }}」后，原链接和小程序码将不能打开工具。草稿仍然保留。</p>
@@ -79,7 +91,7 @@
 </template>
 <script setup>
 import { findToolMakers, makerInstruction } from '../tools/armoryIdeas.js'
-import { validCode } from '../tools/madeTool.js'
+import { validCode, allowsScheduleChoice, dualTask } from '../tools/madeTool.js'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { labels, draftRows, readForm } from '../tools/draftFields.js'
 import { agentApi } from '../../composables/useHttp.js'
@@ -89,14 +101,27 @@ import { publicEntryTarget } from '../../utils/publicEntryNavigation.js'
 const actionLabel={publish:'确认发布',withdraw:'确认下架',delete:'确认删除'}
 const panel=ref(null),listed=ref(true),idea=ref(null),titleInput=ref(null)
 const isBasic = row => ['title','description'].includes(row.key)
+const needsConfirmation = computed(() => {
+  const p = panel.value
+  return p?.canSchedule && p.role && p.role !== p.document.schedulePersona
+})
 const editedDocument=computed(()=>{
   const p=panel.value;if(p?.mode!=='basics')return null
   const doc=readForm(p.rows)
+  if (p.canSchedule && p.role === (p.document.schedulePersona || '') &&
+      JSON.stringify(p.rows) === JSON.stringify(scheduleRows(p.document, true))) return null
+  if (p.canSchedule && p.role) {
+    if (!allowsScheduleChoice(doc) || (needsConfirmation.value && (!p.confirmText || !roles.value.has(p.role)))) return null
+    doc.schedulePersona = p.role
+    doc.executionModes = ['immediate', 'scheduled']
+  }
   return doc && JSON.stringify(doc)!==JSON.stringify(p.document) ? doc : null
 })
 const props=defineProps({recentMaker:Function,agents:{type:Array,required:true}})
 const emit=defineEmits(['optimize'])
 const own=computed(()=>props.agents.filter(a=>a.boundToMe && a.canOperate && !a.systemAgent))
+const roles = computed(() => new Map(own.value.filter(a => a.personaCode).map(a =>
+  [a.personaCode, a.personaName || a.name || a.personaCode])))
 const items=ref([]), next=ref(''), note=ref(''), failed=ref(false), busy=ref(false), selected=ref(''), agentId=ref('')
 const ctrl=new AbortController(), options={needAuth:true,autoLoading:false,signal:ctrl.signal}
 onBeforeUnmount(()=>ctrl.abort())
@@ -150,6 +175,9 @@ defineExpose({ refreshDraft(code, draft) {
 function syncTool(tool,d){
   Object.assign(tool,{revision:d.revision,changed:d.changed,published:d.published,listed:d.listed,title:d.document.title,description:d.document.description,operation:d.document.operation})
 }
+function scheduleRows (document, canSchedule) {
+  return draftRows(document).filter(row => !canSchedule || !['executionModes', 'schedulePersona'].includes(row.key))
+}
 function inspect(tool,mode){return run(async()=>{
   panel.value=null;selected.value=''; const d=await agentApi.get(`/my-tools/${encodeURIComponent(tool.code)}/draft`,{},options)
   if(ctrl.signal.aborted)return
@@ -158,7 +186,10 @@ function inspect(tool,mode){return run(async()=>{
   if(mode==='idea' || (tool.operation==='idea' && mode!=='delete')){note.value='草稿已更新，请核对后再操作。';return}
   if(mode==='delete' && d.published){note.value='工具已发布，请先下架再删除。';return}
   if(mode==='withdraw' && !d.published){note.value='该工具已经下架。';return}
-  listed.value=d.published?d.listed:true;panel.value={...d,code:tool.code,mode,rows:draftRows(d.document)}
+  const canSchedule = allowsScheduleChoice(d.document)
+  const rows = scheduleRows(d.document, canSchedule)
+  listed.value=d.published?d.listed:true
+  panel.value={...d,code:tool.code,mode,rows,canSchedule,role:canSchedule ? d.document.schedulePersona || '' : '',confirmText:false}
 })}
 function saveBasics(tool){return run(async()=>{
   const d=panel.value;if(d?.mode!=='basics' || d.code!==tool.code || d.stale)return

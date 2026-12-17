@@ -8,7 +8,7 @@ import { expect } from 'chai'
 import { mount, flushPromises } from '@vue/test-utils'
 import { compile } from './helpers/compile-vue-component.js'
 import { publicEntryTarget } from '../src/utils/publicEntryNavigation.js'
-import { validCode } from '../src/components/tools/madeTool.js'
+import * as madeTool from '../src/components/tools/madeTool.js'
 
 import * as armoryIdeas from '../src/components/tools/armoryIdeas.js'
 import * as draftFields from '../src/components/tools/draftFields.js'
@@ -28,7 +28,7 @@ function fixture(document, initial={}, shareFixture={}) {
       writes.push([path,data]); if(path.endsWith('/delete'))return {deleted:true}; if(path.endsWith('/draft'))return {revision:data.revision+1,changed:true}; draft.published=path.endsWith('/publish'); draft.listed=data.listed===true; draft.revision++; return {...draft}
     }
   }
-  const component=compile('src/components/juyiting/HallArmory.vue','armory',{'../tools/armoryIdeas.js':armoryIdeas,'../tools/madeTool.js':{validCode},'../tools/draftFields.js':draftFields,'../../composables/useHttp.js':{agentApi},'../../utils/outputDownload.js':{saveOutputBlob:input=>saved.push(input)},'../../utils/toolShareImage.js':{renderToolShareImage:input=>{renders.push(input);return new Blob(['poster'],{type:'image/png'})}},'../../utils/publicEntryNavigation.js':{publicEntryTarget}})
+  const component=compile('src/components/juyiting/HallArmory.vue','armory',{'../tools/armoryIdeas.js':armoryIdeas,'../tools/madeTool.js':madeTool,'../tools/draftFields.js':draftFields,'../../composables/useHttp.js':{agentApi},'../../utils/outputDownload.js':{saveOutputBlob:input=>saved.push(input)},'../../utils/toolShareImage.js':{renderToolShareImage:input=>{renders.push(input);return new Blob(['poster'],{type:'image/png'})}},'../../utils/publicEntryNavigation.js':{publicEntryTarget}})
   const navigations=[]; const w=mount(component,{props:{agents:[]},global:{mocks:{$router:{push:t=>navigations.push(t)},$route:{query:{nativeOrientation:'portrait'}}}}})
   const click=async text=>{await w.findAll('button').find(b=>b.text()===text).trigger('click'); await flushPromises()}
   return { w,click,writes,navigations,reads,saved,renders,agentApi,draft }
@@ -108,6 +108,59 @@ describe('兵工坊',()=>{
       expect(w.text()).not.to.match(/模板|国际消息订阅/);expect(writes).to.be.empty
     } finally { w.unmount() }
   })
+  const eligible = { title:'读书计划', description:'说明', operation:'task', output:'file', outputMimeType:'text/plain',
+    priceWen:0, acceptanceMode:'auto', files:{'index.html':'<p>test</p>', 'style.css':'', 'main.js':''},
+    skillKey:'s', agentId:'a', delivery:'结果', inputLabel:'输入' }
+  const both = { ...eligible, schedulePersona:'reader', executionModes:['immediate','scheduled'] }
+  it('preserves the immediate bundle and requires explicit role and text confirmation before opt-in', async () => {
+    const { w, click, writes } = fixture(eligible)
+    try {
+      await w.setProps({agents:[{boundToMe:true, canOperate:true, personaCode:'reader', name:'吴用'}]})
+      await flushPromises(); await click('基本信息')
+      await w.get('select[name=executionMode]').setValue('reader')
+      expect(w.findAll('button').find(b=>b.text()==='保存草稿').element.disabled).to.equal(true)
+      await w.get('.detail input[type=checkbox]').setValue(true)
+      await click('保存草稿')
+      expect(writes).to.deep.equal([[`/my-tools/${code}/draft`,{revision:2, document:both}]])
+    } finally { w.unmount() }
+  })
+  it('removes both scheduling fields when the author switches back to immediate only',async()=>{
+    const { w, click, writes } = fixture(both)
+    try {
+      await flushPromises(); await click('基本信息')
+      await w.get('select[name=executionMode]').setValue(''); await click('保存草稿')
+      expect(writes[0][1].document).to.deep.equal(eligible)
+    } finally { w.unmount() }
+  })
+  it('never opts legacy schedules, paid tasks, files or direct execution into both modes',()=>{
+    for (const change of [{schedulePersona:'reader'},{priceWen:1},{outputMimeType:'application/pdf'},
+      {acceptanceMode:'manual'},{execution:{mode:'program'}},{resultSkill:'message-send'},{executionModes:['unknown']}]) {
+      expect(madeTool.allowsScheduleChoice({...eligible,...change})).to.equal(false)
+    }
+  })
+  it('opens the scheduled form separately without replacing the immediate tool and rejects unknown modes',async()=>{
+    for(const page of [eligible, both, {...eligible,schedulePersona:'reader'}, {...both,executionModes:['other']}]) {
+      const component=compile('src/components/tools/GeneratedTool.vue','modes',{
+        './TaskTool.vue':{name:'TaskTool',render:()=>null}, './ScheduleTool.vue':{name:'ScheduleTool',render:()=>null},
+        '../../stores/api.js':{useApiStore:()=>({})},'../../utils/publicEntryNavigation.js':{publicEntryTarget},
+        './madeTool.js':madeTool,'../../composables/useHttp.js':{agentApi:{get:async()=>page}}})
+      const w=mount(component,{props:{code},global:{stubs:{RouterLink:true},mocks:{$route:{query:{}}}}})
+      try {
+        await flushPromises()
+        const immediate=w.findComponent({name:'TaskTool'})
+        expect(immediate.exists()).to.equal(page===eligible || page===both)
+        expect(w.findComponent({name:'ScheduleTool'}).exists()).to.equal(!page.executionModes && !!page.schedulePersona)
+        expect(w.find('dialog').exists()).to.equal(page===both)
+        if(page===both){
+          const modal=w.get('dialog').element; modal.showModal=()=>{modal.open=true}
+          await w.get('.execution-choice button').trigger('click')
+          expect(modal.open).to.equal(true)
+          expect(w.findComponent({name:'ScheduleTool'}).exists()).to.equal(true)
+          expect(w.findComponent({name:'TaskTool'}).vm).to.equal(immediate.vm)
+        }
+      } finally { w.unmount() }
+    }
+  })
   it('directs scheduled publications to the tool page rather than private chat', async () => {
     const { w, click, writes } = fixture({ title: '读书计划', operation: 'task', schedulePersona: 'reader' })
     try {
@@ -173,7 +226,7 @@ describe('兵工坊',()=>{
     const {w,click}=fixture({title:'草稿',operation:'none'},{published:true,changed:true});try{await flushPromises();expect(w.get('button.publish.changed').text()).to.equal('发布');await click('发布');await click('取消');expect(w.find('button.publish.changed').exists()).to.equal(true);await click('发布');await click('确认发布');expect(w.find('button.publish.changed').exists()).to.equal(false);expect(w.get('button.publish').text()).to.equal('发布')}finally{w.unmount()}
   })
   for(const task of [true,false]) it(`loads the actual ${task?'task':'calculation'} page from the owner-only draft endpoint`,async()=>{
-    const reads=[];const files={'index.html':'<p>hi</p>','style.css':'','main.js':''};const document=task?{operation:'task',files,inputLabel:'提示',priceWen:12,delivery:'仅供承办者的执行约束'}:{operation:'code',files};const component=compile('src/components/tools/GeneratedTool.vue','draft',{'./TaskTool.vue':{name:'TaskTool',props:['draft','page'],render:()=>null},'./CodeToolFrame.vue':{name:'CodeToolFrame',props:['files'],render:()=>null},'../../stores/api.js':{useApiStore:()=>({})},'../../utils/publicEntryNavigation.js':{publicEntryTarget},'./madeTool.js':{validCode},'../../composables/useHttp.js':{agentApi:{get:async(path,_,options)=>{reads.push([path,options.needAuth]);return {document:{title:'测试工具',description:'工具简介示例',...document},draftSha:'fixture-sha'}}}}});
+    const reads=[];const files={'index.html':'<p>hi</p>','style.css':'','main.js':''};const document=task?{operation:'task',files,inputLabel:'提示',priceWen:12,delivery:'仅供承办者的执行约束'}:{operation:'code',files};const component=compile('src/components/tools/GeneratedTool.vue','draft',{'./TaskTool.vue':{name:'TaskTool',props:['draft','page'],render:()=>null},'./CodeToolFrame.vue':{name:'CodeToolFrame',props:['files'],render:()=>null},'../../stores/api.js':{useApiStore:()=>({})},'../../utils/publicEntryNavigation.js':{publicEntryTarget},'./madeTool.js':madeTool,'../../composables/useHttp.js':{agentApi:{get:async(path,_,options)=>{reads.push([path,options.needAuth]);return {document:{title:'测试工具',description:'工具简介示例',...document},draftSha:'fixture-sha'}}}}});
     const w=mount(component,{props:{draft:true,code},global:{stubs:{RouterLink:true},mocks:{$route:{query:{}}}}});try{await flushPromises();expect(reads).to.deep.equal([[`/my-tools/${code}/draft`,true]]);expect(w.get('aside').text().includes('按页面标价计费')).to.equal(task);expect(w.find('.tool-meta').exists()).to.equal(task);expect((w.get('#tool-intro').element.style.display!=='none')).to.equal(false);await w.get('.tool-name').trigger('click');expect(w.get('#tool-intro').text()).to.equal('工具简介示例');expect((w.get('#tool-intro').element.style.display!=='none')).to.equal(true);await w.get('.tool-name').trigger('click');expect((w.get('#tool-intro').element.style.display!=='none')).to.equal(false);expect(w.text()).not.to.include('仅供承办者的执行约束');if(task)expect(w.get('.tool-meta').text()).to.equal('每次 12 文');if(task){expect(w.getComponent({name:'TaskTool'}).props('draft')).to.equal(true);expect(w.getComponent({name:'TaskTool'}).props('page').publicationSha).to.equal('fixture-sha')}else{expect(w.getComponent({name:'CodeToolFrame'}).props('files')).to.deep.equal(files)}}finally{w.unmount()}
   })
   it('keeps one intent across busy retries and protects unknown receipts',async()=>{
