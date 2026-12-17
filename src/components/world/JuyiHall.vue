@@ -388,6 +388,8 @@
             v-if="panelFrames.includes('tasks')"
             v-show="renderedPanel === 'tasks' && !formalTaskRef"
             ref="bountyPanelRef"
+            :schedule-source="taskScheduleSource"
+            @open-schedule="showTaskSchedule"
             v-model:task-agent-filter="taskAgentFilter"
             v-model:task-keyword="taskKeyword"
             embedded-hall
@@ -606,7 +608,7 @@
             :key="hallIdentityScope + ':' + apiStore.authorizationGeneration" :agents="operableRosterAgents"
             @optimize="openArmoryDiscussion" />
           <p v-else-if="renderedPanel === 'armory'">请登录后查看自己的工具。</p>
-          <HallSchedules v-if="renderedPanel === 'schedules' && hallIdentityScope" @open-task="openPendingTaskDetail"
+          <HallSchedules v-if="renderedPanel === 'schedules' && hallIdentityScope" :initial-source="scheduleOrigin" @source-opened="scheduleOrigin = null" @open-task="openPendingTaskDetail"
             :key="hallIdentityScope + ':' + apiStore.authorizationGeneration" />
           <p v-else-if="renderedPanel === 'schedules'">请登录后查看自己的定时任务。</p>
           <HallMinePage
@@ -2156,6 +2158,23 @@ const openOverviewTask = async (task, review = null, options = {}, selection = n
   return true
 }
 
+const taskScheduleSource = ref(null), scheduleOrigin = ref(null)
+watch([() => selectedTask.value?.id, hallIdentityScope, () => apiStore.authorizationGeneration, renderedPanel],
+  async ([taskId, identity, epoch, panel], previous, invalidate) => {
+    taskScheduleSource.value = null
+    if (identity !== previous?.[1] || epoch !== previous?.[2]) scheduleOrigin.value = null
+    if (!taskId || !identity || panel !== 'tasks') return
+    const ctrl = new AbortController()
+    invalidate(() => ctrl.abort())
+    try {
+      const data = await agentApi.get('/my-schedules/source', { taskId }, { needAuth: true, autoLoading: false, signal: ctrl.signal })
+      if (!ctrl.signal.aborted && data.scheduleSource) taskScheduleSource.value = { ...data.scheduleSource, taskId }
+    } catch { /* Source is optional; never hide the matter or reuse another task's source. */ }
+  }, { flush: 'sync' })
+function showTaskSchedule (source) {
+  if (source !== taskScheduleSource.value || !openPanel('schedules', { restore: true })) return
+  scheduleOrigin.value = source
+}
 const openPendingTaskDetail = task => openOverviewTask(task, null, { root: true })
 
 // Creation owns a separate page in every layout; the task board only manages existing matters.

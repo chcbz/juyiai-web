@@ -22,6 +22,32 @@ function fixture (agentApi) {
 }
 
 describe('个人定时任务', () => {
+  it('loads scoped occurrences on demand, pages without duplicates and opens only linked matters', async () => {
+    const pages = [], item = { ...tool, ...fields, id: 'a', state: 'PAUSED' }
+    const accepted = { id: 'r1', input: '旧版要求', scheduledAt: 1787000000000, taskId: 'task-1', decision: 'CREATED', acceptanceStatus: 'ACCEPTED' }
+    const w = fixture({ get: async (url, query) => {
+      if (url === '/my-schedules') return { items: [item] }
+      pages.push([url, query])
+      return query.cursor ? { items: [accepted, { id: 'r0', input: '前期', scheduledAt: 1786000000000, decision: 'REJECTED', reason: 'UNBOUND' }], hasMore: false }
+        : { items: [accepted], hasMore: true, nextCursor: 'r1' }
+    } })
+    try {
+      await flushPromises()
+      expect(pages).to.be.empty
+      const d = w.get('.run-history')
+      d.element.showModal = () => { d.element.open = true }
+      d.element.close = () => { d.element.open = false }
+      await w.get('.history-link').trigger('click'); await flushPromises()
+      expect(d.text()).to.include('旧版要求').and.include('事项已验收')
+      await d.get('button:last-child:not(header button):not(li button)').trigger('click'); await flushPromises()
+      expect(pages).to.deep.equal([['/my-schedules/plans/t_a/runs', {}], ['/my-schedules/plans/t_a/runs', { cursor: 'r1' }]])
+      expect(d.findAll('li')).to.have.length(2)
+      expect(d.text()).to.include('好汉已解绑')
+      expect(d.findAll('li button')).to.have.length(1)
+      await d.get('li button').trigger('click')
+      expect(w.emitted('open-task')).to.deep.equal([[{ id: 'task-1' }]])
+    } finally { w.unmount() }
+  })
   it('cancels deletion locally and only submits the selected revision on explicit delete', async () => {
     const calls = [], items = [{ ...tool, ...fields, id: 'a', revision: 7, state: 'ENDED' }]
     const w = fixture({ get: async () => ({ items }), post: async (url, body) => { calls.push([url, body]) } })

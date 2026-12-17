@@ -13,6 +13,7 @@
         <p v-if="item.nextAt">下次执行：{{ time(item.nextAt) }}（北京时间）</p>
         <p v-if="item.lastAt">最近执行：{{ time(item.lastAt) }} · {{ outcomes[item.outcome] || '结果待确认' }}</p>
         <button v-if="item.taskId" :disabled="busy" @click="$emit('open-task', { id: item.taskId })">查看本期事项</button>
+        <button class="history-link" type="button" :disabled="busy" @click="showHistory({ planId: 't_' + item.id, title: item.title })">执行记录</button>
         <footer>
           <button :disabled="busy" @click="launch(item)">编辑</button>
           <button v-if="item.state !== 'ENDED'" :disabled="busy" @click="change(item, item.state === 'ACTIVE' ? 'pause' : 'resume')">{{ item.state === 'ACTIVE' ? '暂停' : '恢复' }}</button>
@@ -35,6 +36,22 @@
       <button type="button" class="danger" @click="finishDelete(true)">删除</button>
     </footer>
   </dialog>
+  <dialog ref="historyDialog" class="schedule-editor run-history" aria-labelledby="history-title" @keydown.stop @close="clearHistory">
+    <header><h2 id="history-title">执行记录</h2><button type="button" autofocus @click="historyDialog.close()">关闭</button></header>
+    <p>{{ origin?.title }}{{ origin?.deleted ? ' · 已删除' : '' }}</p>
+    <ol v-if="runs.length">
+      <li v-for="run in runs" :key="run.id" :aria-current="origin?.runId === run.id ? 'true' : undefined">
+        <small>{{ time(run.scheduledAt) }} · {{ origin?.runId === run.id ? '当前事项' : '北京时间' }}</small>
+        <h3>{{ run.input }}</h3>
+        <p>{{ outcomes[run.acceptanceStatus] || outcomes[run.reason] || outcomes[run.decision] || '结果待核对' }}</p>
+        <button v-if="run.taskId && origin?.runId !== run.id" type="button" @click="openRun(run)">查看事项</button>
+      </li>
+    </ol>
+    <p v-if="historyBusy" role="status">正在读取执行记录…</p>
+    <div v-else-if="historyError" role="alert">暂时无法读取执行记录。<button @click="readRuns">重试</button></div>
+    <button v-else-if="cursor" @click="readRuns">查看更早记录</button>
+    <p v-else-if="!runs.length">暂无逐次记录。启用记录前的执行情况只保留最近一次摘要。</p>
+  </dialog>
 </template>
 
 <script setup>
@@ -43,7 +60,8 @@ import { describeSchedule } from '../tools/scheduleRule.js'
 import ScheduleTool from '../tools/ScheduleTool.vue'
 import { agentApi } from '../../composables/useHttp.js'
 
-defineEmits(['open-task'])
+const props = defineProps({ initialSource: { type: Object, default: null } })
+const emit = defineEmits(['open-task', 'source-opened'])
 const selected = ref(null)
 
 const states = { ACTIVE: '执行中', PAUSED: '已暂停', ENDED: '已结束' }
@@ -55,7 +73,49 @@ const ctrl = new AbortController()
 const options = { needAuth: true, autoLoading: false, signal: ctrl.signal }
 const base = '/my-schedules'
 onBeforeUnmount(() => ctrl.abort())
-onMounted(load)
+const historyDialog = ref(null), origin = ref(null), runs = ref([]), cursor = ref(null)
+const historyBusy = ref(false), historyError = ref(false)
+let sequence = 0
+function clearHistory () {
+  sequence++
+  origin.value = cursor.value = null
+  historyBusy.value = historyError.value = false
+  runs.value = []
+}
+async function readRuns () {
+  if (!origin.value || historyBusy.value) return
+  const token = ++sequence
+  historyBusy.value = true
+  historyError.value = false
+  try {
+    const page = await agentApi.get(`${base}/plans/${encodeURIComponent(origin.value.planId)}/runs`, cursor.value ? { cursor: cursor.value } : {}, options)
+    if (token !== sequence || ctrl.signal.aborted) return
+    const known = new Set(runs.value.map(row => row.id))
+    runs.value.push(...page.items.filter(row => !known.has(row.id)))
+    cursor.value = page.hasMore ? page.nextCursor : null
+  } catch {
+    if (token === sequence && !ctrl.signal.aborted) historyError.value = true
+  } finally {
+    if (token === sequence) historyBusy.value = false
+  }
+}
+function showHistory (source) {
+  clearHistory()
+  origin.value = source
+  historyDialog.value.showModal()
+  void readRuns()
+}
+function openRun (run) {
+  historyDialog.value.close()
+  emit('open-task', { id: run.taskId })
+}
+onMounted(() => {
+  void load()
+  if (props.initialSource) {
+    showHistory(props.initialSource)
+    emit('source-opened')
+  }
+})
 
 async function run (action) {
   if (busy.value) return
@@ -130,4 +190,5 @@ button{box-sizing:border-box;border:1px solid #d9dbd2;border-radius:9px;backgrou
 button{cursor:pointer;color:#923f30}button:disabled{opacity:.55;cursor:default}
 .schedule-editor{width:min(440px,calc(100vw - 28px));max-height:88dvh;margin:auto;overflow:auto}.schedule-editor::backdrop{background:#17232166}
 .removal{width:min(360px,calc(100vw - 32px))}.removal footer{justify-content:flex-end;margin-top:22px}.removal button{min-width:80px;min-height:44px}.danger{background:#923f30;color:white;border-color:#923f30}
+.history-link{margin-left:4px}.run-history{width:min(480px,calc(100vw - 28px))}.run-history ol{list-style:none;margin:12px 0;padding:0}.run-history li{padding:14px 4px;border-top:1px solid #e1e0d9}.run-history li[aria-current]{background:#f4f1e9;padding-inline:10px}.run-history h3{font-size:15px}.run-history button{min-height:44px}.run-history li button{margin-top:8px}
 </style>

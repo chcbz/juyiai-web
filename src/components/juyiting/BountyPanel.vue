@@ -280,6 +280,9 @@
                   <p v-else-if="detailTask.status === 'archived'" class="matter-archive-note">已归档，可在“办事 → 已归档”中查看。</p>
                 </template>
               </section>
+              <button v-if="scheduleSource && scheduleSource.taskId === detailTask.id" type="button" class="matter-schedule-source" @click="$emit('open-schedule', scheduleSource)">
+                来自定时任务 · {{ scheduleSource.title }}{{ scheduleSource.deleted ? '（已删除）' : '' }} · 执行记录 ›
+              </button>
               <p v-if="taskPresentation(detailTask).readOnly && !isTerminalMatter(detailTask)" role="status">{{ taskPresentation(detailTask).reason }}；暂仅可查看，刷新核对后再操作。</p>
               <div v-if="!embeddedHall" class="task-detail-head">
                 <div>
@@ -511,6 +514,7 @@ import { formatWen, isCanonicalWenAmount } from '@/utils/wenAmount'
 
 const props = defineProps({
   embeddedHall: { type: Boolean, default: false },
+  scheduleSource: { type: Object, default: null },
   resourcesActive: { type: Boolean, default: true },
   resourceReviewContext: { type: Object, default: null },
   detailAllowed: { type: Boolean, default: true },
@@ -564,6 +568,7 @@ const emit = defineEmits([
   'refresh-candidates',
   'more-candidates',
   'archive-task',
+  'open-schedule',
   'brief-selected-task',
   'cancel-task',
   'recruit-agent',
@@ -1232,6 +1237,7 @@ button:disabled {
   font-size: 12px;
 }
 
+.matter-schedule-source { border:0;background:transparent;color:#923f30;cursor:pointer;text-align:left;padding:8px 0;overflow-wrap:anywhere;font:inherit }
 .task-detail-card {
   min-width: 0;
   min-height: 0;
