@@ -27,7 +27,7 @@
       <ScheduleTool :key="selected.id || published.publicationSha" :code="selected.code" :page="published" :editing="selected" @saved="saved" />
     </template>
   </dialog>
-  <dialog ref="removal" class="schedule-editor removal" aria-labelledby="schedule-delete-title" aria-describedby="schedule-delete-detail" @cancel="pendingDelete=null">
+  <dialog ref="removal" @keydown.stop class="schedule-editor removal" aria-labelledby="schedule-delete-title" aria-describedby="schedule-delete-detail" @cancel="pendingDelete=null">
     <h2 id="schedule-delete-title">删除定时任务？</h2>
     <div id="schedule-delete-detail"><h3>{{ pendingDelete?.input }}</h3><p>已创建的事项不受影响。</p></div>
     <footer>

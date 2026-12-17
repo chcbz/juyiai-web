@@ -32,7 +32,15 @@ describe('个人定时任务', () => {
       await open(); expect(d.text()).to.include(fields.input)
       expect(d.findAll('button').map(b => b.text())).to.deep.equal(['取消', '删除'])
       await d.get('button').trigger('click'); expect(d.element.open).to.equal(false)
-      await open(); await d.trigger('cancel'); d.element.close(); expect(calls).to.be.empty
+      await open()
+      const escape = new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+      let bubbled = false
+      const parent = d.element.parentNode, onKey = () => { bubbled = true }
+      parent.addEventListener('keydown', onKey)
+      d.get('button').element.dispatchEvent(escape)
+      parent.removeEventListener('keydown', onKey)
+      expect(bubbled).to.equal(false); expect(escape.defaultPrevented).to.equal(false)
+      await d.trigger('cancel'); d.element.close(); expect(calls).to.be.empty
       await open(); await d.get('.danger').trigger('click'); await flushPromises()
       expect(calls).to.deep.equal([['/my-schedules/subscriptions/a/delete', { revision: 7 }]])
     } finally { w.unmount() }

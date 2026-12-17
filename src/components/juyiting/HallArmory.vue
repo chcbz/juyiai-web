@@ -83,7 +83,7 @@
       </article>
       <button v-if="next || failed" :disabled="busy" @click="load">{{ failed ? '重试读取' : '查看更多' }}</button>
     </template>
-    <dialog v-if="standalone" ref="picker" aria-label="选择密议好汉">
+    <dialog v-if="standalone" @keydown.stop ref="picker" aria-label="选择密议好汉">
       <h3>选择密议好汉</h3>
       <button v-for="a in makers" :key="a.agentId" @click="pickStandalone(a.agentId)">{{ a.name || a.personaName || a.agentId }}</button>
       <button @click="picker.close()">取消</button>
