@@ -623,6 +623,13 @@
             @help="openHelp"
           />
 
+          <section v-if="renderedPanel === 'messages' && scheduleNotices.length" class="schedule-notices">
+            <details><summary>定时任务 · 最近结果（{{ scheduleNotices.length }}）</summary>
+              <button v-for="n in scheduleNotices" :key="n.runId" type="button" @click="openScheduleNotice(n)">
+                {{ n.title }} · {{ scheduleOutcome[n.status] }} · {{ new Date(Number(n.decidedAt)).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) }} 发起 ›
+              </button>
+            </details>
+          </section>
           <HallOverview
             v-if="panelFrames.includes('messages')"
             v-show="renderedPanel === 'messages'"
@@ -2159,6 +2166,23 @@ const openOverviewTask = async (task, review = null, options = {}, selection = n
   return true
 }
 
+const scheduleNotices = ref([])
+const scheduleOutcome = { COMPLETED: '已完成', CANCELLED: '已取消', FAILED: '未完成', REJECTED: '未派单' }
+watch([renderedPanel, hallIdentityScope, () => apiStore.authorizationGeneration, hallReadRevision], async ([panel, scope], _, cleanup) => {
+  scheduleNotices.value = []
+  if (panel !== 'messages' || !scope) return
+  const ctrl = new AbortController()
+  cleanup(() => ctrl.abort())
+  try {
+    const result = await agentApi.get('/my-schedules/plans/notices', { features: 'spend.v1' }, { needAuth: true, autoLoading: false, signal: ctrl.signal })
+    if (!ctrl.signal.aborted) scheduleNotices.value = result.items.filter(n => scheduleOutcome[n.status])
+  } catch { /* Never block other messages. */ }
+}, { flush: 'sync', immediate: true })
+function openScheduleNotice (n) {
+  if (!scheduleNotices.value.includes(n)) return
+  if (n.taskId) return openPendingTaskDetail({ id: n.taskId })
+  if (openPanel('schedules', { restore: true })) scheduleOrigin.value = { planId: n.planId, title: n.title }
+}
 const taskScheduleSource = ref(null), scheduleOrigin = ref(null)
 watch([() => selectedTask.value?.id, hallIdentityScope, () => apiStore.authorizationGeneration, renderedPanel],
   async ([taskId, identity, epoch, panel], previous, invalidate) => {
@@ -5566,4 +5590,6 @@ button.hall-room {
   .panel-overlay:has(.panel-help) { padding: 0; }
   .floating-panel.panel-help { width: 100%; max-width: 100%; height: 100%; max-height: 100%; border-radius: 0; }
 }
+.schedule-notices{padding:12px 18px;color:#365a4c;background:#f4f6ef;border-radius:12px;margin:8px 0;max-height:32vh;overflow:auto;flex:none}
+.schedule-notices summary{cursor:pointer}.schedule-notices button{font:inherit;font-size:14px;display:block;width:100%;text-align:left;border:0;background:none;color:inherit;padding:12px 0;cursor:pointer;overflow-wrap:anywhere}
 </style>

@@ -554,12 +554,13 @@ const proposalAgents = computed(() => {
 })
 watch(() => [materialIdentityKey.value, props.discussionVariant, props.conversationId,
   !!props.identityScope && (isPrivateDiscussion.value || isTaskDiscussion.value) && !serverTaskCompleted.value &&
-  /^[1-9][0-9]{0,18}$/.test(props.conversationId) && props.messages.some(ownText)].join(':'), (key, _, cleanup) => {
-  proposalContext.value = null
-  if (!key.endsWith(':true')) return
+  /^[1-9][0-9]{0,18}$/.test(props.conversationId) && props.messages.filter(ownText).at(-1)?.localId].join(':'), (key, prior, cleanup) => {
+  const eligible = /:[1-9][0-9]{0,18}$/.test(key)
+  if (!eligible || key.slice(0, key.lastIndexOf(':')) !== prior?.slice(0, prior.lastIndexOf(':'))) proposalContext.value = null
+  if (!eligible) return
   const ctrl = new AbortController()
   cleanup(() => ctrl.abort())
-  agentApi.get(proposalPath.value, { features: 'spend.v1' }, { needAuth: true, autoLoading: false, signal: ctrl.signal })
+  agentApi.get(proposalPath.value, { features: 'spend.v1', suggestions: 'v1' }, { needAuth: true, autoLoading: false, signal: ctrl.signal })
     .then(value => { if (!ctrl.signal.aborted && value?.generation && Array.isArray(value.items)) proposalContext.value = value })
     .catch(() => {}) // A missing capability never blocks reading or sending messages.
 }, { immediate: true, flush: 'sync' })

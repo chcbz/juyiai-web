@@ -1,7 +1,13 @@
 <template>
   <aside class="private-proposal" aria-label="仅自己可见的定时委托">
     <template v-if="!active">
-      <button v-if="available.length" type="button" class="proposal-trigger" :disabled="busy"
+      <div v-if="hint" class="proposal-body">
+        <strong>{{ names[hint.kind] }} · {{ frequency }} {{ hint.time }}</strong>
+        <small>北京时间 · 仅你可见，确认前不会派单</small>
+        <button type="button" :disabled="busy" @click="open(hint.kind)">核对安排</button>
+        <button type="button" :disabled="busy" @click="dismissed=true">忽略</button>
+      </div>
+      <button v-else-if="available.length" type="button" class="proposal-trigger" :disabled="busy"
         :title="triggerLabel" :aria-label="triggerLabel" :aria-expanded="kinds.length > 1 ? choosing : undefined"
         @click="kinds.length > 1 ? choosing = !choosing : open(kinds[0])">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>
@@ -12,7 +18,7 @@
       </template>
     </template>
     <div v-else class="proposal-body">
-      <small>仅自己可见 · 只使用文字，不携带附件或本次执行权限。{{ active.detail ? '' : context.reschedule ? '另建不会停止原计划。' : '不改变本次对话或事项。' }}</small>
+      <small>仅自己可见 · 不自动携带聊天附件或本次执行权限。{{ active.detail ? '' : context.reschedule ? '另建不会停止原计划。' : '不改变本次对话或事项。' }}</small>
       <CommissionEditor :agents="agents" :detail="active.detail" :seed="active.seed" :proposal="submit" @saved="finish" @close="cancel" />
     </div>
     <p v-if="error" role="alert">{{ error }}</p>
@@ -23,13 +29,19 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import CommissionEditor from './CommissionEditor.vue'
 import { agentApi } from '../../composables/useHttp.js'
 const props = defineProps({ context: Object, messageId: String, agents: Array, path: String })
-const kinds = props.context.reschedule ? ['COMMISSION_RESCHEDULE', 'COMMISSION_CREATE'] : ['COMMISSION_CREATE']
-const names = { COMMISSION_CREATE: props.context.reschedule ? '另建计划' : '设为定时', COMMISSION_RESCHEDULE: '修改以后' }
+const kinds = computed(() => props.context.reschedule ? ['COMMISSION_RESCHEDULE', 'COMMISSION_CREATE'] : ['COMMISSION_CREATE'])
+const names = computed(() => ({ COMMISSION_CREATE: props.context.reschedule ? '另建计划' : '设为定时', COMMISSION_RESCHEDULE: '修改以后' }))
 const labels = { CONFIRMED: '已确认，可在定时任务查看', CANCELLED: '已取消', EXPIRED: '已过期' }
 const cards = ref(Object.fromEntries(props.context.items.filter(c => c.messageId === props.messageId).map(c => [c.kind, c])))
 const choosing = ref(false)
-const available = computed(() => kinds.filter(kind => !labels[cards.value[kind]?.state]))
-const triggerLabel = computed(() => kinds.length > 1 ? '定时安排' : cards.value[kinds[0]] ? '重新核对定时安排' : '设为定时')
+const available = computed(() => kinds.value.filter(kind => !labels[cards.value[kind]?.state]))
+const dismissed = ref(false)
+const hint = computed(() => {
+  const item = props.context.suggestion
+  return !dismissed.value && item?.messageId === props.messageId && available.value.includes(item.kind) && !cards.value[item.kind] ? item : null
+})
+const frequency = computed(() => ({ DAYS: '每天', WEEKS: '每周' + '一二三四五六日'[hint.value.day - 1], MONTHS: `每月${hint.value.day}日`, ONCE: '明天' })[hint.value.unit] || '改到')
+const triggerLabel = computed(() => kinds.value.length > 1 ? '定时安排' : cards.value[kinds.value[0]] ? '重新核对定时安排' : '设为定时')
 const active = ref(null), busy = ref(false), error = ref('')
 const ctrl = new AbortController()
 onBeforeUnmount(() => ctrl.abort())
@@ -43,14 +55,15 @@ async function open (kind) {
   if (busy.value) return
   busy.value = true; error.value = ''
   try {
+    const suggestion = hint.value?.kind === kind ? hint.value : null
     const value = await send('open', kind)
     if (ctrl.signal.aborted) return
     choosing.value = false
     cards.value[kind] = value.card
     if (labels[value.card.state]) return
     if (kind === 'COMMISSION_RESCHEDULE' && !value.detail) throw Error()
-    const text = value.instruction || ''
-    active.value = { kind, detail: value.detail, seed: { title: Array.from(text.trim().split('\n')[0]).slice(0, 40).join(''), instruction: text, agentId: props.agents.length === 1 ? props.agents[0].agentId : '' } }
+    const text = suggestion?.instruction || value.instruction || ''
+    active.value = { kind, detail: value.detail, seed: { suggestion, title: Array.from(text.trim().split('\n')[0]).slice(0, 40).join(''), instruction: text, agentId: props.agents.length === 1 ? props.agents[0].agentId : '' } }
   } catch { error.value = '无法核对消息或计划，请刷新议事记录后重试。' }
   finally { busy.value = false }
 }

@@ -219,6 +219,45 @@ describe('个人定时任务', () => {
 })
 
 describe('定时委托确认', () => {
+  it('only pre-fills an explicit private suggestion and never submits while opening', async () => {
+    const suggestion = { messageId: '7', kind: 'COMMISSION_CREATE', unit: 'WEEKS', day: 2, time: '08:30', instruction: '整理周报' }
+    const calls = [], agentApi = { post: async url => { calls.push(url); return { card: { kind: suggestion.kind, state: 'DRAFT' }, instruction: '每周二早上八点半整理周报' } } }
+    const proposal = compile('src/components/juyiting/ConversationProposal.vue', 'proposal', { './CommissionEditor.vue': editor(agentApi), '../../composables/useHttp.js': { agentApi } })
+    const w = mount(proposal, { props: { path: '/test', agents, messageId: '7', context: { generation: '1', items: [], suggestion } } })
+    try {
+      expect(w.text()).to.include('每周二 08:30'); expect(calls).to.be.empty
+      await w.get('.proposal-body button').trigger('click'); await flushPromises()
+      expect(w.get('input[type=time]').element.value).to.equal('08:30'); expect(w.get('textarea').element.value).to.equal('整理周报')
+      expect(w.get('input[inputmode=numeric]').element.value).to.equal(''); expect(calls).to.deep.equal(['/test/open?features=spend.v1'])
+    } finally { w.unmount() }
+  })
+  it('requires explicit file and price choices and does not guess an amount', async () => {
+    const calls = []
+    const w = mount(editor({ get: async () => ({ items: [{ fileId: 'text1', version: 2, name: '数据' }] }), post: async (_, body) => {
+      calls.push(body); return { ...preview, pricing: { basisRef: 'BOUNDED_QUOTE_V1', currency: 'WEN', kind: 'AT_DISPATCH' } }
+    } }), { props: { agents, seed: { agentId: 'a', title: '简报', instruction: '整理摘要' } } })
+    try {
+      await w.get('button.materials').trigger('click'); await flushPromises(); await w.get('select.materials').setValue('text1')
+      await w.get('input[type=checkbox]').setValue(true); await fill(w)
+      expect(calls[0].template.capability).to.deep.equal({ kind: 'REQUEST', priceMode: 'BOUNDED_QUOTE_V1', inputMode: 'LATEST_TEXT', fileId: 'text1' })
+      expect(w.text()).to.include('最新版本').and.include('实际报价').and.not.include('预计每次')
+      expect(w.get('footer .primary').element.disabled).to.equal(true)
+    } finally { w.unmount() }
+  })
+  it('discards stale history pages after filtering', async () => {
+    let deliver
+    const w = fixture({ get: async (url, query) => {
+      if (url === '/my-schedules') return { items: [{ ...tool, ...fields, id: 'a', state: 'ENDED' }] }
+      if (!query.filter) return new Promise(resolve => { deliver = resolve })
+      return { items: [{ id: 'f', decision: 'SKIPPED', input: '筛选后' }] }
+    } })
+    try {
+      await flushPromises(); const d = w.get('.run-history'); d.element.showModal = () => {}
+      await w.get('.history-link').trigger('click'); await d.get('select').setValue('SKIPPED'); await flushPromises()
+      deliver({ items: [{ id: 'stale', input: '旧结果' }] }); await flushPromises()
+      expect(d.text()).to.include('筛选后').and.not.include('旧结果')
+    } finally { w.unmount() }
+  })
   const agents = [{ agentId: 'a', name: '吴用' }]
   const preview = { eligible: true, acceptance: 'MANUAL', pricing: { basisRef: 'FIXED_FALLBACK_V1', amountWen: '1' }, points: [Date.parse('2099-01-01T01:00:00Z')], previewSha256: 'a'.repeat(64) }
   const fill = async w => {
