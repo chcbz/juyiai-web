@@ -1,5 +1,5 @@
 <template>
-  <section class="armory" aria-label="我的工具">
+  <section ref="scrollBox" class="armory" aria-label="我的工具">
     <header>
       <h2>我的工具</h2>
       <button v-if="!idea" class="hall-tool" aria-label="新建工具草稿" title="新建工具草稿" :disabled="busy" @click="startIdea()">
@@ -7,6 +7,15 @@
       </button>
       <p>先存下想法，随时找好汉一起做。</p>
     </header>
+    <div v-if="!idea && (items.length > 5 || next || filtering || expanded)" class="finder">
+      <input v-model="query" type="search" aria-label="搜索工具" placeholder="搜索名称或简介" :disabled="busy || !!panel">
+      <select v-model="status" aria-label="筛选工具状态" :disabled="busy || !!panel">
+        <option value="all">全部状态</option><option value="idea">待完善</option>
+        <option value="draft">未发布</option><option value="live">已发布</option><option value="changed">有改动</option>
+      </select>
+      <small role="status">{{ resultText }}</small>
+      <button v-if="filtering" :disabled="busy || !!panel" @click="resetFilters">清空筛选</button>
+    </div>
     <form v-if="idea" class="detail idea" @submit.prevent="saveIdea">
       <h3>{{ idea.code ? '编辑想法' : '你想做个什么工具？' }}</h3>
       <label>工具名称<input ref="titleInput" v-model="idea.title" required maxlength="80" name="title" :disabled="busy" placeholder="例如：聚餐分账助手"></label>
@@ -19,42 +28,48 @@
     </form>
     <p v-if="note" role="status">{{ note }}</p>
     <template v-if="!idea">
-      <article v-for="tool in items" :key="tool.code">
+      <article v-for="tool in visible" :key="tool.code">
         <div class="card-head"><strong>{{ tool.title }}</strong><small :class="{live:tool.published}">{{ tool.published ? (tool.listed ? '首页可见' : '凭码访问') : tool.operation==='idea' ? '待完善' : '未发布' }}</small></div>
-        <p v-if="tool.operation==='idea'">{{ tool.description || '还没想好细节？让好汉问你几个问题。' }}</p>
+        <p v-if="tool.operation==='idea'" class="snippet">{{ tool.description || '还没想好细节？让好汉问你几个问题。' }}</p>
         <div class="actions">
           <template v-if="tool.operation==='idea'">
             <button class="primary" :disabled="busy" @click="choose(tool)">密议完善</button>
             <button :disabled="busy" @click="inspect(tool,'idea')">编辑想法</button>
           </template>
           <template v-else>
-          <button :disabled="busy" @click="inspect(tool,'basics')">基本信息</button>
           <button :disabled="busy" @click="choose(tool)">功能优化</button>
           <button :disabled="busy" @click="$router.push(publicEntryTarget(`/quick-tools/${encodeURIComponent(tool.code)}/draft`, $route.query))">预览</button>
           <button class="publish" :class="{ changed: tool.changed }" :aria-label="tool.changed ? '发布，有未发布的改动' : '发布'" :title="tool.changed ? '有未发布的改动' : undefined" :disabled="busy" @click="inspect(tool,'publish')">发布</button>
-          <button v-if="tool.published" :disabled="busy" @click="inspect(tool,'withdraw')">下架</button>
-          <button v-if="tool.published" :disabled="busy" @click="download(tool)">小程序码</button>
-          <button v-if="tool.published" :disabled="busy" @click="share(tool)">分享图</button>
+          <details class="more">
+            <summary>更多</summary>
+            <button :disabled="busy" @click="inspect(tool,'basics')">基本信息</button>
+            <button v-if="tool.published" :disabled="busy" @click="download(tool)">小程序码</button>
+            <button v-if="tool.published" :disabled="busy" @click="share(tool)">分享图</button>
+            <button v-if="tool.published" :disabled="busy" @click="inspect(tool,'withdraw')">下架</button>
+            <button v-else :disabled="busy" @click="inspect(tool,'delete')">删除</button>
+          </details>
           </template>
-          <button v-if="!tool.published" :disabled="busy" @click="inspect(tool,'delete')">删除</button></div>
+          <button v-if="tool.operation==='idea' && !tool.published" :disabled="busy" @click="inspect(tool,'delete')">删除</button></div>
         <section v-if="panel?.code===tool.code && panel.mode==='basics'" class="detail">
           <h3>基本信息</h3><p>仅保存到草稿，发布后才对外生效。</p>
           <label v-for="row in panel.rows.filter(isBasic)" :key="row.key">{{ labels.get(row.key) }}
             <textarea v-model="row.value" :name="row.key" rows="2" :disabled="busy" />
           </label>
+          <details v-if="panel.canSchedule || panel.rows.some(row=>!isBasic(row))" class="advanced">
+          <summary>高级设置{{ panel.role ? ' · 已选定时角色' : '' }}</summary>
           <template v-if="panel.canSchedule">
-            <label>执行方式
+            <label>定时办理角色
               <select v-model="panel.role" :disabled="busy" name="executionMode">
-                <option value="">仅立即执行</option>
-                <option v-if="panel.role && !roles.has(panel.role)" :value="panel.role">立即或定时执行（{{ panel.role }}）</option>
-                <option v-for="[role, name] in roles" :key="role" :value="role">立即或定时执行（{{ name }}）</option>
+                <option value="">不开启定时办理</option>
+                <option v-if="panel.role && !roles.has(panel.role)" :value="panel.role">{{ panel.role }}</option>
+                <option v-for="[role, name] in roles" :key="role" :value="role">{{ name }}</option>
               </select>
             </label>
+            <small>不影响立即使用。发布后由使用者另行设置计划。</small>
             <small v-if="!roles.size && !panel.role">绑定好汉后可选择定时任务角色。</small>
             <small v-else-if="panel.role">用户需绑定该角色。每期只提供一条文字和时间范围，不会携带附件或页面操作。</small>
             <label v-if="needsConfirmation"><input type="checkbox" v-model="panel.confirmText" :disabled="busy">确认无需附件或人工操作即可定时办理</label>
           </template>
-          <details v-if="panel.rows.some(row=>!isBasic(row))"><summary>高级设置</summary>
           <label v-for="row in panel.rows.filter(row=>!isBasic(row))" :key="row.key">{{ labels.get(row.key) || row.key }}
             <input v-if="row.type==='number'" v-model="row.value" :name="row.key" type="number" step="any" :disabled="busy">
             <input v-else-if="row.type==='boolean'" v-model="row.value" :name="row.key" type="checkbox" :disabled="busy">
@@ -81,7 +96,9 @@
         </section>
         <p v-if="selected === tool.code && makerNote" role="status">{{ makerNote }}</p>
       </article>
-      <button v-if="next || failed" :disabled="busy" @click="load">{{ failed ? '重试读取' : '查看更多' }}</button>
+      <p v-if="failed" role="alert">读取工具失败，结果可能不完整。</p>
+      <p v-if="loading" role="status">正在读取工具…</p>
+      <button v-else-if="failed || next || matches.length > limit" :disabled="busy || !!panel" @click="showMore">{{ failed ? '重试读取' : '查看更多' }}</button>
     </template>
     <dialog v-if="standalone" @keydown.stop ref="picker" aria-label="选择密议好汉">
       <h3>选择密议好汉</h3>
@@ -93,7 +110,7 @@
 <script setup>
 import { findToolMakers, makerInstruction } from '../tools/armoryIdeas.js'
 import { validCode, allowsScheduleChoice, dualTask } from '../tools/madeTool.js'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { labels, draftRows, readForm } from '../tools/draftFields.js'
 import { agentApi } from '../../composables/useHttp.js'
 import { saveOutputBlob } from '../../utils/outputDownload.js'
@@ -127,7 +144,71 @@ const items=ref([]), next=ref(''), note=ref(''), failed=ref(false), busy=ref(fal
 const ctrl=new AbortController(), options={needAuth:true,autoLoading:false,signal:ctrl.signal}
 onBeforeUnmount(()=>ctrl.abort())
 async function run(action){if(busy.value)return;busy.value=true;note.value='';try{await action()}catch(e){if(!ctrl.signal.aborted)note.value=e.message || '操作失败，请重试。'}finally{busy.value=false}}
-function load(){return run(async()=>{failed.value=true;note.value='正在读取工具…';const page=await agentApi.get('/my-tools',{after:next.value},options);if(ctrl.signal.aborted)return;const existing=new Set(items.value.map(t=>t.code));items.value.push(...page.items.filter(t=>!existing.has(t.code)));next.value=page.next;failed.value=false;note.value=items.value.length?'':'点击右上角的＋，创建第一份工具草稿。'})}
+const batch = 20
+const scrollBox = ref(null), query = ref(''), status = ref('all'), limit = ref(batch)
+const loading = ref(false), expanded = ref(false)
+const term = computed(() => query.value.trim().toLowerCase())
+const filtering = computed(() => !!term.value || status.value !== 'all')
+const matches = computed(() => items.value.filter(tool => {
+  // Keep the editor mounted if the dock reads back a newer, nonmatching draft.
+  if (panel.value?.code === tool.code) return true
+  const state = tool.published ? 'live' : tool.operation === 'idea' ? 'idea' : 'draft'
+  if (status.value !== 'all' && status.value !== state &&
+      !(status.value === 'changed' && tool.published && tool.changed)) return false
+  return !term.value || `${tool.title} ${tool.description || ''}`.toLowerCase().includes(term.value)
+}))
+const visible = computed(() => matches.value.slice(0, limit.value))
+const resultText = computed(() => {
+  if (failed.value || next.value) return `已显示 ${visible.value.length} 个，尚未读完`
+  return matches.value.length ? `共 ${matches.value.length} 个` : '没有匹配的工具'
+})
+function resetFilters() {
+  query.value = ''
+  status.value = 'all'
+  limit.value = batch
+  if (scrollBox.value) scrollBox.value.scrollTop = 0
+}
+function showMore() {
+  if (!failed.value) limit.value += batch
+  return load()
+}
+// Reuse the author cursor. One request at a time; reevaluate the current filter after every page.
+let started = false
+const cursors = new Set()
+async function load() {
+  if (loading.value || ctrl.signal.aborted) return
+  loading.value = true
+  failed.value = false
+  try {
+    while (!started || (next.value && matches.value.length < limit.value && !idea.value && !panel.value)) {
+      const page = await agentApi.get('/my-tools', {after:next.value}, options)
+      if (ctrl.signal.aborted) return
+      if (page.next && cursors.has(page.next)) throw Error('工具分页未推进')
+      const known = new Set(items.value.map(t => t.code))
+      for (const tool of page.items) {
+        if (!known.has(tool.code)) items.value.push(tool)
+        known.add(tool.code)
+      }
+      started = true
+      next.value = page.next
+      if (page.next) cursors.add(page.next)
+      if (items.value.length > 5 || page.next) expanded.value = true
+    }
+    if (!items.value.length) note.value = '点击右上角的＋，创建第一份工具草稿。'
+  } catch {
+    if (!ctrl.signal.aborted) failed.value = true
+  } finally {
+    loading.value = false
+  }
+}
+watch([term, status], () => {
+  limit.value = batch
+  if (scrollBox.value) scrollBox.value.scrollTop = 0
+  if (next.value && !failed.value) load()
+})
+watch(() => [matches.value.length, !!idea.value, !!panel.value], () => {
+  if (next.value && !failed.value && !idea.value && !panel.value && matches.value.length < limit.value) load()
+})
 onMounted(load)
 function startIdea(draft) {
   panel.value=null
@@ -153,6 +234,7 @@ function saveIdea(){return run(async()=>{
       if(!validCode(created?.code) || created.operation!=='idea')throw new Error('未能确认保存结果，请重试。')
       items.value=[created,...items.value.filter(t=>t.code!==created.code)]
     }
+    if (!form.code || !matches.value.some(t => t.code === form.code)) resetFilters()
     idea.value=null
     note.value='草稿已保存。可以现在密议，也可以稍后继续。'
   }catch(e){
@@ -309,4 +391,10 @@ function share(tool) {
 .armory summary{cursor:pointer;padding:10px 0}
 .armory :is(input,textarea,select){max-width:100%;color:#242e2b;border:1px solid #cbd1c5;border-radius:8px}
 .armory :focus-visible{outline:2px solid #923f30;outline-offset:3px}
+.finder{position:sticky;top:0;z-index:1;background:#f6f5ef;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 8px;padding:8px 0}
+.finder input{min-width:0;width:100%;padding:8px;min-height:44px;box-sizing:border-box;font:inherit}
+.finder small{grid-column:1}.armory .finder button{border:0;background:none;padding:4px;min-height:32px}
+.armory .actions button{padding-inline:9px}.more summary{min-height:44px;box-sizing:border-box;color:#813d2d}
+.more[open]{width:100%}.more button{margin:4px 6px 0 0}.snippet{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.armory article{scroll-margin-top:110px}.advanced{margin-bottom:10px}
 </style>

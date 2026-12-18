@@ -19,7 +19,7 @@ function fixture(document, initial={}, shareFixture={}) {
   const agentApi = {
     get: async (path, _, options) => {
       reads.push([path, options.needAuth])
-      if (path === '/my-tools') return { items:shareFixture.empty?[]:[{code,title:document.title,operation:document.operation,description:document.description,...draft}], next:'' }
+      if (path === '/my-tools') return shareFixture.page || { items:shareFixture.empty?[]:[{code,title:document.title,operation:document.operation,description:document.description,...draft}], next:'' }
       if (path.endsWith('/wxacode')) return { code, mime:_.transparent?'image/png':'image/jpeg', base64:'AQID', ...shareFixture.image }
       if (path.startsWith('/public-tools/')) return shareFixture.published
       return {...draft}
@@ -37,6 +37,47 @@ describe('兵工坊',()=>{
   const idea={title:'分账',description:'',operation:'idea'}
   const agent=agentId=>({agentId,boundToMe:true,canOperate:true})
   const ready=agentId=>({agentId,skills:{status:'AVAILABLE',items:[{skillKey:'tool-maker',installationVerified:true,runtimeState:'RUNTIME_READY'}]}})
+  const many = Array.from({length:105},(_,i)=>({code:`tool${i}`,title:`工具 ${i}`,description:`Plan-${i}`,operation:i===0?'idea':'none',published:i%2===1,changed:i===103}))
+  it('finds later pages lazily, deduplicates and clears to a bounded list',async()=>{
+    const {w,agentApi,click}=fixture(idea,{}, {page:{items:many.slice(0,50),next:'a'}})
+    try {
+      await flushPromises()
+      const pages=[]
+      agentApi.get=async (path,{after})=>{
+        expect(path).to.equal('/my-tools');pages.push(after)
+        return after==='a'?{items:many.slice(49,100),next:'b'}:{items:many.slice(100),next:''}
+      }
+      expect(w.findAll('article')).to.have.length(20)
+      await click('查看更多');expect(w.findAll('article')).to.have.length(40);expect(pages).to.be.empty
+      await w.get('input[type=search]').setValue(' plan-103 ');await flushPromises()
+      expect(pages).to.deep.equal(['a','b']);expect(w.findAll('article')).to.have.length(1)
+      await w.get('.finder select').setValue('draft');expect(w.text()).to.include('没有匹配')
+      await w.get('.finder select').setValue('changed');expect(w.get('article strong').text()).to.equal('工具 103')
+      await click('清空筛选');expect(w.text()).to.include('共 105 个');expect(w.findAll('article')).to.have.length(20)
+      await w.get('.finder select').setValue('idea');expect(w.findAll('article')).to.have.length(1)
+    }finally{w.unmount()}
+  })
+  it('keeps the cursor on failure and never reports incomplete results as empty',async()=>{
+    const {w,agentApi,click}=fixture(idea,{}, {page:{items:many.slice(0,50),next:'a'}})
+    try {
+      await flushPromises();agentApi.get=async()=>{throw Error('offline')}
+      await w.get('input[type=search]').setValue('plan-104');await flushPromises()
+      expect(w.text()).to.include('结果可能不完整');expect(w.text()).not.to.include('没有匹配')
+      agentApi.get=async (_,params)=>{expect(params.after).to.equal('a');return {items:many.slice(100),next:''}}
+      await click('重试读取');expect(w.get('article strong').text()).to.equal('工具 104')
+    }finally{w.unmount()}
+  })
+  it('locks filters and keeps unsaved text if a newer draft stops matching',async()=>{
+    const doc={title:'专项',operation:'none'}
+    const {w,click}=fixture(doc,{}, {page:{items:[{...doc,code},...many.slice(0,10)],next:''}})
+    try {
+      await flushPromises();await w.get('input[type=search]').setValue('专项');await click('基本信息')
+      expect(w.get('.finder select').element.disabled).to.equal(true)
+      await w.get('[name=title]').setValue('未保存')
+      w.vm.refreshDraft(code,{revision:3,document:{...doc,title:'另一个标题'}});await flushPromises()
+      expect(w.get('[name=title]').element.value).to.equal('未保存');await click('取消');expect(w.text()).to.include('没有匹配')
+    }finally{w.unmount()}
+  })
   it('saves a title alone, reuses the same key after a lost reply and offers no live actions',async()=>{
     const {w,agentApi,click}=fixture(idea,{}, {empty:true})
     const attempts=[]
@@ -121,6 +162,8 @@ describe('兵工坊',()=>{
     try {
       await w.setProps({agents:[{boundToMe:true, canOperate:true, personaCode:'reader', name:'吴用'}]})
       await flushPromises(); await click('基本信息')
+      expect(w.get('details.advanced').element.open).to.equal(false)
+      expect(w.get('details.advanced').text()).to.include('定时办理角色')
       await w.get('select[name=executionMode]').setValue('reader')
       expect(w.findAll('button').find(b=>b.text()==='保存草稿').element.disabled).to.equal(true)
       await w.get('.detail input[type=checkbox]').setValue(true)
@@ -215,7 +258,7 @@ describe('兵工坊',()=>{
     }finally{w.unmount()}
   })
   it('edits only the basic draft fields without publishing or entering a conversation',async()=>{
-    const {w,click,writes}=fixture({title:'旧名称',description:'旧简介',operation:'none'},{published:true});try{await flushPromises();const labels=w.findAll('article button').map(b=>b.text());expect(labels.slice(0,2)).to.deep.equal(['基本信息','功能优化']);await click('基本信息');await w.get('[name=title]').setValue('不保存');await click('取消');expect(writes).to.be.empty;await click('基本信息');expect(w.get('[name=title]').element.value).to.equal('旧名称');await w.get('[name=title]').setValue('新名称');await w.get('[name=description]').setValue('新简介');await click('保存草稿');expect(writes).to.deep.equal([[`/my-tools/${code}/draft`,{revision:2,document:{title:'新名称',description:'新简介',operation:'none'}}]]);expect(w.get('.card-head strong').text()).to.equal('新名称');expect(w.find('button.publish.changed').exists()).to.equal(true)}finally{w.unmount()}
+    const {w,click,writes}=fixture({title:'旧名称',description:'旧简介',operation:'none'},{published:true});try{await flushPromises();const labels=w.findAll('article button').map(b=>b.text());expect(labels.slice(0,2)).to.deep.equal(['功能优化','预览']);await click('基本信息');await w.get('[name=title]').setValue('不保存');await click('取消');expect(writes).to.be.empty;await click('基本信息');expect(w.get('[name=title]').element.value).to.equal('旧名称');await w.get('[name=title]').setValue('新名称');await w.get('[name=description]').setValue('新简介');await click('保存草稿');expect(writes).to.deep.equal([[`/my-tools/${code}/draft`,{revision:2,document:{title:'新名称',description:'新简介',operation:'none'}}]]);expect(w.get('.card-head strong').text()).to.equal('新名称');expect(w.find('button.publish.changed').exists()).to.equal(true)}finally{w.unmount()}
   })
   it('renders actual JSON keys and preserves them when operation changes',async()=>{
     const doc={title:'测试',description:'说明',operation:'divide',digits:2,enabled:false,extra:{a:[1,2]},nullable:null}
