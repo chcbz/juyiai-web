@@ -98,7 +98,11 @@
       </article>
       <p v-if="failed" role="alert">读取工具失败，结果可能不完整。</p>
       <p v-if="loading" role="status">正在读取工具…</p>
-      <button v-else-if="failed || next || matches.length > limit" :disabled="busy || !!panel" @click="showMore">{{ failed ? '重试读取' : '查看更多' }}</button>
+      <button v-else-if="failed" :disabled="busy || !!panel" @click="load">重试读取</button>
+      <template v-else-if="hasMore">
+        <div v-if="autoPage" ref="listEnd" class="list-end" aria-hidden="true" />
+        <button v-else :disabled="busy || !!panel" @click="showMore">查看更多</button>
+      </template>
     </template>
     <dialog v-if="standalone" @keydown.stop ref="picker" aria-label="选择密议好汉">
       <h3>选择密议好汉</h3>
@@ -168,8 +172,27 @@ function resetFilters() {
   limit.value = batch
   if (scrollBox.value) scrollBox.value.scrollTop = 0
 }
+const autoPage = typeof IntersectionObserver !== 'undefined'
+const listEnd = ref(null)
+const hasMore = computed(() => !!next.value || matches.value.length > limit.value)
+const canAppend = computed(() => hasMore.value && !loading.value && !failed.value &&
+  !idea.value && !panel.value && !busy.value)
+// Re-arm after the DOM grows, even when this batch fits in the cached summaries.
+watch([listEnd, canAppend, limit, term, status], ([end, ready], _, onCleanup) => {
+  if (!autoPage || !end || !ready || !scrollBox.value) return
+  let active = true
+  const observer = new IntersectionObserver(entries => {
+    if (!active || !entries.some(entry => entry.isIntersecting)) return
+    active = false
+    observer.disconnect()
+    showMore()
+  }, { root: scrollBox.value, rootMargin: '0px 0px 120px 0px' })
+  onCleanup(() => { active = false; observer.disconnect() })
+  observer.observe(end)
+}, { flush: 'post' })
 function showMore() {
-  if (!failed.value) limit.value += batch
+  if (!canAppend.value || ctrl.signal.aborted) return
+  limit.value += batch
   return load()
 }
 // Reuse the author cursor. One request at a time; reevaluate the current filter after every page.
@@ -377,13 +400,13 @@ function share(tool) {
   min-height: 0;
   box-sizing: border-box;
   margin: 0 auto;
-  padding: 16px;
+  padding: 0 16px 16px;
   overflow-y: auto;
   overscroll-behavior-y: contain;
   color: #28342e;
 }
 .armory h2{margin:0;font-size:21px}.armory p,.armory small{color:#58665c}.armory article{background:#fffefa;border:1px solid #dddcd4;border-radius:12px;padding:16px;margin:12px 0;overflow-wrap:anywhere}.armory article>small{display:block;margin:4px 0 12px}.armory button,.armory select{padding:8px 12px;margin:3px;border:1px solid #d4c8bf;border-radius:8px;background:#fff;color:#813d2d}.armory form{margin-top:10px}.armory form small{display:block}.armory button:disabled{opacity:.5}
-.armory header{border-left:3px solid #97784f;padding-left:14px;margin-bottom:16px;display:grid;grid-template-columns:1fr auto;align-items:center}.armory header p{grid-column:1/-1;margin:2px 0}.card-head,.actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.card-head{justify-content:space-between;margin-bottom:12px}.card-head strong{font-size:18px}.card-head small{background:#f0ece6;border-radius:16px;padding:4px 10px}.card-head .live{color:#255643;background:#e8f2ea}.armory button,.armory select{margin:0;min-height:44px}.detail,.armory form{margin-top:14px;border-top:1px solid #e5ddd2;padding-top:14px}.detail h3{font-size:16px;margin:0 0 10px}.detail label{display:block;margin:10px 0}.detail :is(input,textarea,select){display:block;width:100%;box-sizing:border-box;max-width:100%;padding:8px;font:inherit}.detail button+button{margin-left:8px}
+.armory header{border-left:3px solid #97784f;padding-left:14px;margin:16px 0;display:grid;grid-template-columns:1fr auto;align-items:center}.armory header p{grid-column:1/-1;margin:2px 0}.card-head,.actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.card-head{justify-content:space-between;margin-bottom:12px}.card-head strong{font-size:18px}.card-head small{background:#f0ece6;border-radius:16px;padding:4px 10px}.card-head .live{color:#255643;background:#e8f2ea}.armory button,.armory select{margin:0;min-height:44px}.detail,.armory form{margin-top:14px;border-top:1px solid #e5ddd2;padding-top:14px}.detail h3{font-size:16px;margin:0 0 10px}.detail label{display:block;margin:10px 0}.detail :is(input,textarea,select){display:block;width:100%;box-sizing:border-box;max-width:100%;padding:8px;font:inherit}.detail button+button{margin-left:8px}
 .publish.changed{position:relative}.publish.changed::after{content:"";position:absolute;right:-3px;top:-3px;width:9px;height:9px;background:#bc342f;border:2px solid #fffefa;border-radius:50%;box-sizing:content-box}
 .armory .idea{background:#fffefa;border:1px solid #e3e5dc;border-radius:12px;padding:16px}
 .armory .primary,.armory .publish{color:white;background:#923f30;border-color:#923f30}
@@ -391,7 +414,8 @@ function share(tool) {
 .armory summary{cursor:pointer;padding:10px 0}
 .armory :is(input,textarea,select){max-width:100%;color:#242e2b;border:1px solid #cbd1c5;border-radius:8px}
 .armory :focus-visible{outline:2px solid #923f30;outline-offset:3px}
-.finder{position:sticky;top:0;z-index:1;background:#f6f5ef;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 8px;padding:8px 0}
+.list-end{height:1px}
+.finder{position:sticky;top:0;z-index:1;background:#f6f5ef;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 8px;margin-inline:-16px;padding:8px 16px}
 .finder input{min-width:0;width:100%;padding:8px;min-height:44px;box-sizing:border-box;font:inherit}
 .finder small{grid-column:1}.armory .finder button{border:0;background:none;padding:4px;min-height:32px}
 .armory .actions button{padding-inline:9px}.more summary{min-height:44px;box-sizing:border-box;color:#813d2d}

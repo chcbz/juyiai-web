@@ -57,6 +57,31 @@ describe('兵工坊',()=>{
       await w.get('.finder select').setValue('idea');expect(w.findAll('article')).to.have.length(1)
     }finally{w.unmount()}
   })
+  it('appends cached and remote batches once, stops on failure and ignores stale observers',async()=>{
+    const previous=globalThis.IntersectionObserver, observers=[]
+    globalThis.IntersectionObserver=class {
+      constructor(callback,options){this.fire=()=>callback([{isIntersecting:true}]);this.options=options;observers.push(this)}
+      observe(end){this.end=end}
+      disconnect(){this.stopped=true}
+    }
+    const {w,agentApi,click}=fixture(idea,{}, {page:{items:many.slice(0,50),next:'a'}})
+    try {
+      await flushPromises()
+      const first=observers.at(-1)
+      expect(first.options.root).to.equal(w.element);expect(first.options.rootMargin).to.equal('0px 0px 120px 0px')
+      expect(w.text()).not.to.include('查看更多')
+      first.fire();first.fire();await flushPromises();expect(w.findAll('article')).to.have.length(40)
+      let requests=0
+      agentApi.get=async()=>{requests++;throw Error('offline')}
+      const second=observers.at(-1);second.fire();await flushPromises();second.fire();await flushPromises()
+      expect(requests).to.equal(1);expect(w.findAll('article')).to.have.length(50)
+      agentApi.get=async()=>({items:many.slice(50),next:''});await click('重试读取')
+      expect(w.findAll('article')).to.have.length(60)
+      const old=observers.at(-1);await w.get('.finder input').setValue('plan');await flushPromises()
+      old.fire();await flushPromises();expect(old.stopped).to.equal(true);expect(w.findAll('article')).to.have.length(20)
+      await w.get('.finder select').setValue('idea');await flushPromises();expect(w.find('.list-end').exists()).to.equal(false)
+    }finally{w.unmount();if(previous===undefined)delete globalThis.IntersectionObserver;else globalThis.IntersectionObserver=previous}
+  })
   it('keeps the cursor on failure and never reports incomplete results as empty',async()=>{
     const {w,agentApi,click}=fixture(idea,{}, {page:{items:many.slice(0,50),next:'a'}})
     try {
