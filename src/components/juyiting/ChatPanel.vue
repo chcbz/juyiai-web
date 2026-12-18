@@ -552,12 +552,21 @@ const proposalAgents = computed(() => {
   const pool = [...props.agents, props.selectedAgent].filter(Boolean)
   return (proposalContext.value?.agents || []).map(id => pool.find(a => a.agentId === id)).filter(Boolean)
 })
-watch(() => [materialIdentityKey.value, props.discussionVariant, props.conversationId,
-  !!props.identityScope && (isPrivateDiscussion.value || isTaskDiscussion.value) && !serverTaskCompleted.value &&
-  /^[1-9][0-9]{0,18}$/.test(props.conversationId) && props.messages.filter(ownText).at(-1)?.localId].join(':'), (key, prior, cleanup) => {
-  const eligible = /:[1-9][0-9]{0,18}$/.test(key)
-  if (!eligible || key.slice(0, key.lastIndexOf(':')) !== prior?.slice(0, prior.lastIndexOf(':'))) proposalContext.value = null
-  if (!eligible) return
+// The candidate belongs to the committed reply, not the moment the user sent text.
+// Ignore streaming deltas; retain an open editor when only the reply changes.
+const proposalSource = computed(() => {
+  if (!props.identityScope || !(isPrivateDiscussion.value || isTaskDiscussion.value) || serverTaskCompleted.value ||
+      !/^[1-9][0-9]{0,18}$/.test(props.conversationId)) return ''
+  const latest = props.messages.filter(m => m?.sender === 'USER' && m.isSelf).at(-1)
+  return ownText(latest) ? latest.localId : ''
+})
+const proposalReply = computed(() => props.messages.filter(m => ['AGENT', 'ASSISTANT'].includes(m?.sender) &&
+  /^[1-9][0-9]{0,18}$/.test(m.localId)).at(-1)?.localId || '')
+watch([materialIdentityKey, () => props.discussionVariant, () => props.conversationId, proposalSource, proposalReply,
+  () => props.conversationBusy], ([identity, variant, chat, source], prior, cleanup) => {
+  if (!source || identity !== prior?.[0] || variant !== prior?.[1] || chat !== prior?.[2]) proposalContext.value = null
+  else if (source !== prior?.[3] && proposalContext.value?.suggestion) proposalContext.value = { ...proposalContext.value, suggestion: null }
+  if (!source) return
   const ctrl = new AbortController()
   cleanup(() => ctrl.abort())
   agentApi.get(proposalPath.value, { features: 'spend.v1', suggestions: 'v1' }, { needAuth: true, autoLoading: false, signal: ctrl.signal })

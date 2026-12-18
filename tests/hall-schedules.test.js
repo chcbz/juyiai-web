@@ -223,8 +223,11 @@ describe('定时委托确认', () => {
     const suggestion = { messageId: '7', kind: 'COMMISSION_CREATE', unit: 'WEEKS', day: 2, time: '08:30', instruction: '整理周报' }
     const calls = [], agentApi = { post: async url => { calls.push(url); return { card: { kind: suggestion.kind, state: 'DRAFT' }, instruction: '每周二早上八点半整理周报' } } }
     const proposal = compile('src/components/juyiting/ConversationProposal.vue', 'proposal', { './CommissionEditor.vue': editor(agentApi), '../../composables/useHttp.js': { agentApi } })
-    const w = mount(proposal, { props: { path: '/test', agents, messageId: '7', context: { generation: '1', items: [], suggestion } } })
+    const w = mount(proposal, { props: { path: '/test', agents, messageId: '7', context: { generation: '1', items: [] } } })
     try {
+      expect(w.text()).not.to.include('核对安排')
+      await w.setProps({ context: { generation: '1', items: [], suggestion } })
+      expect(w.text()).to.include('整理周报')
       expect(w.text()).to.include('每周二 08:30'); expect(calls).to.be.empty
       await w.get('.proposal-body button').trigger('click'); await flushPromises()
       expect(w.get('input[type=time]').element.value).to.equal('08:30'); expect(w.get('textarea').element.value).to.equal('整理周报')

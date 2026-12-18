@@ -3,6 +3,7 @@
     <template v-if="!active">
       <div v-if="hint" class="proposal-body">
         <strong>{{ names[hint.kind] }} · {{ frequency }} {{ hint.time }}</strong>
+        <span v-if="hint.instruction">{{ hint.instruction }}</span>
         <small>北京时间 · 仅你可见，确认前不会派单</small>
         <button type="button" :disabled="busy" @click="open(hint.kind)">核对安排</button>
         <button type="button" :disabled="busy" @click="dismissed=true">忽略</button>
