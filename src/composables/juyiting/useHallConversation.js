@@ -1562,6 +1562,13 @@ export const useHallConversation = ({
         !['COMPLETED', 'PARTIAL', 'FAILED', 'CANCELLED', 'RESULT_COMMITTED'].includes(view.state) || !view.turns.length ||
         !view.turns.every(turn => isTerminalTurnState(turn.state)) ||
         ![...session.expectedTargetIds].every(id => view.turns.some(turn => turn.targetAgentId === id))) return null
+    // A native final can arrive over SSE without any history reload. Bind only
+    // this exact local echo to the authenticated request, never by text/order.
+    if (session.privateEcho && typeof view.userMessageId === 'string' && /^[1-9][0-9]{0,18}$/.test(view.userMessageId) &&
+        !messages.value.some(row => row.localId === view.userMessageId)) {
+      const echo = messages.value.find(row => row.localId === session.privateEcho && row.sender === 'USER' && row.isSelf)
+      if (echo) echo.localId = view.userMessageId
+    }
     session.terminalConfirmed = true
     session.commitSentMetadata()
     stopHallReplyPolling()
@@ -1671,8 +1678,10 @@ export const useHallConversation = ({
     clearBuiltInTurn()
     beginBuiltInTurn(requestConversationId)
     localMessageSequence += 1
+    const localId = `user-${Date.now()}-${localMessageSequence}`
+    if (privateSend && !frozenMaterials.length) session.privateEcho = localId
     messages.value.push({
-      localId: `user-${Date.now()}-${localMessageSequence}`,
+      localId,
       sender: 'USER',
       senderName: '你',
       isSelf: true,

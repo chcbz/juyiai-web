@@ -1919,6 +1919,26 @@ describe('PRIVATE native send intent', () => {
     log: { warn() {}, error() {} }, openPanel() {}, outgoingMetadata: ref({}),
     portraitShortName: agent => agent?.agentId || '', selectedAgent: ref({ agentId: 'a' }), selectedTask: ref(null), showToast() {}
   })
+  it('binds the pending private user bubble to the exact terminal id when the final arrives before history', async () => {
+    let view
+    const conversation = makePrivate({
+      get: async path => path.startsWith('/requests/') ? view : getHallCapabilities(path),
+      create: async (_, body, opts) => {
+        const base = { requestId: body.requestId, requestRevision: '1', conversationId: '1002', conversationGeneration: '1', stateVersion: '2' }
+        view = { ...base, userMessageId: '9007199254740997', state: 'RESULT_COMMITTED', turns: [
+          { ...base, targetAgentId: 'a', turnId: 'turn-native', state: 'FINAL_PERSISTED', lastDeltaSeq: '0', finalMessageId: '991' }
+        ] }
+        opts.onStream({ conversationId: '1002' })
+        opts.onStream({ type: 'agent_message', conversationId: '1002', messageId: '991', senderType: 'agent', agentId: 'a', content: '核对安排' })
+        opts.onStreamEnd()
+      }
+    })
+    try {
+      await conversation.sendHallMessage({ content: '早上八点半吧', materialRefs: [] })
+      for (let i = 0; i < 40; i++) await Promise.resolve()
+      expect(conversation.messages.value.filter(row => row.sender === 'USER').map(row => row.localId)).to.deep.equal(['9007199254740997'])
+    } finally { conversation.disposeHallConversation() }
+  })
   it('reads the exact terminal request on replayed native output without step details or another send', async () => {
     const originalFetch = global.fetch
     let controller, streamRequestId, reads = 0
