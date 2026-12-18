@@ -5,7 +5,7 @@
     <p v-if="detail">原授权：{{ status }} · 本月已用 {{ detail.usedWen }} 文，剩余 {{ detail.remainingWen }} 文。修改不重置本月用量。</p>
     <form v-if="!review" @submit.prevent="preview">
       <fieldset :disabled="busy">
-        <label>交给谁<select v-model="agentId" required :disabled="!!plan"><option value="" disabled>选择已绑定的好汉</option><option v-for="a in agents" :key="a.agentId" :value="a.agentId">{{ a.name || a.agentId }}</option></select></label>
+        <label>交给谁<select v-model="agentId" required :disabled="!!plan"><option value="" disabled>选择已绑定的好汉</option><option v-for="a in agents" :key="a.agentId" :value="a.agentId">{{ agentLabel(a) }}</option></select></label>
         <label>事项标题<input v-model="title" required maxlength="200" placeholder="例如：每日行业简报"></label>
         <label>每次要做什么<textarea v-model="instruction" required rows="3" maxlength="20000" placeholder="写明范围、交付内容和要求" /></label>
         <button v-if="!materials && !fileId" class="materials" type="button" @click="loadMaterials">＋ 选择资料（可选）</button>
@@ -50,7 +50,8 @@ const emit = defineEmits(['close', 'saved'])
 const plan = props.detail?.plan, initial = plan?.template || props.seed, rule = plan?.rule, terms = props.detail?.spendingAuthorization
 const status = ({ ACTIVE: '有效', REVOKED: '已撤销', EXPIRED: '已到期' })[props.detail?.status]
 const agentId = ref(initial?.agentId || ''), title = ref(initial?.title || ''), instruction = ref(initial?.instruction || '')
-const agentName = computed(() => props.agents.find(a => a.agentId === agentId.value)?.name || agentId.value)
+const agentLabel = agent => agent?.name || agent?.displayName || agent?.agentId
+const agentName = computed(() => agentLabel(props.agents.find(a => a.agentId === agentId.value)) || agentId.value)
 const beijing = new Date(Date.now() + 8 * 3600000)
 const hint = props.seed?.suggestion
 if (hint?.unit === 'ONCE' || beijing.toISOString().slice(11, 16) >= (hint?.time || '09:00')) beijing.setUTCDate(beijing.getUTCDate() + 1)

@@ -219,6 +219,14 @@ describe('个人定时任务', () => {
 })
 
 describe('定时委托确认', () => {
+  it('shows the task assignee display name without replacing its bound identifier', () => {
+    const w = mount(editor({}), { props: { agents: [{ agentId: 'agent-42', displayName: '林冲' }], seed: { agentId: 'agent-42' } } })
+    try {
+      const select = w.get('select').element
+      expect(select.value).to.equal('agent-42')
+      expect(select.selectedOptions[0].textContent).to.equal('林冲')
+    } finally { w.unmount() }
+  })
   it('only pre-fills an explicit private suggestion and never submits while opening', async () => {
     const suggestion = { messageId: '7', kind: 'COMMISSION_CREATE', unit: 'WEEKS', day: 2, time: '08:30', instruction: '整理周报' }
     const calls = [], agentApi = { post: async url => { calls.push(url); return { card: { kind: suggestion.kind, state: 'DRAFT' }, instruction: '每周二早上八点半整理周报' } } }
