@@ -1,8 +1,8 @@
 // Self-contained: serialized into the opaque frame before author JS runs.
-export function installToolSdk(ticket) {
+export function installToolSdk(ticket, createUuid) {
   const channel = new MessageChannel(), port = channel.port1, pending = new Map(), listeners = new Set()
   // Capture browser primitives and the private sender before author code is evaluated.
-  const send=port.postMessage.bind(port), NativePromise=Promise, proof=crypto.randomUUID()
+  const send=port.postMessage.bind(port), NativePromise=Promise, proof=createUuid()
   const eventData=Function.prototype.call.bind(Object.getOwnPropertyDescriptor(MessageEvent.prototype,'data').get)
   const phase=Function.prototype.call.bind(Object.getOwnPropertyDescriptor(Event.prototype,'eventPhase').get)
   const closest=Function.prototype.call.bind(Element.prototype.closest)

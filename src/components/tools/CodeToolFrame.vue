@@ -1,26 +1,82 @@
-<template><iframe v-if="content" ref="frame" sandbox="allow-scripts" referrerpolicy="no-referrer" :srcdoc="content" :title="title"/><p v-else role="alert">工具代码包不完整，无法打开。</p></template>
+<template>
+  <div class="tool-frame" :data-stage="stage">
+    <iframe v-if="source" :key="ticket" ref="frame" sandbox="allow-scripts" referrerpolicy="no-referrer"
+      v-bind="source" :title="title" :style="{ visibility: stage === 'ready' ? 'visible' : 'hidden' }" />
+    <div v-if="stage !== 'ready'" class="tool-message">
+      <p role="status">{{ failed ? '工具暂时无法显示，请重新加载。' : '正在打开工具…' }}</p>
+      <button v-if="failed" class="tool-primary" type="button" @click="start(!usePage)">重新加载</button>
+    </div>
+  </div>
+</template>
 <script setup>
-import { computed,onMounted,onBeforeUnmount,ref,watch } from 'vue'
-import { buildToolDocument } from './toolBundle.js'
+import { computed,onMounted,onBeforeUnmount,ref,shallowRef,watch } from 'vue'
+import { buildToolDocument, toolBootstrap } from './toolBundle.js'
+import { toolUuid } from './toolUuid.js'
 const props = defineProps({ files:Object, title:String, submit:Function,newRound:Function,readPreview:Function,download:Function,pick:Function,selection:Array,readThumbnail:Function,state:Object })
-const frame=ref(null), ticket=crypto.randomUUID();let port,disposed=false
-const content=computed(()=>{try{return buildToolDocument(props.files,props.submit?ticket:null)}catch{return ''}})
+const frame = ref(null), source = shallowRef(null), stage = ref('loading')
+const failed = computed(() => stage.value.startsWith('failed-'))
+let ticket, port, timer, bootstrap, usePage, disposed = false
+function stop() {
+  clearTimeout(timer)
+  port?.close()
+  port = null
+  source.value = null
+  bootstrap = null
+}
+function fail(reason) {
+  stop()
+  stage.value = `failed-${reason}`
+}
+function start(page) {
+  stop()
+  usePage = page
+  stage.value = 'loading'
+  try {
+    ticket = toolUuid()
+    if (page) {
+      bootstrap = toolBootstrap(props.files, ticket, !!props.submit)
+      source.value = { src: '/tool-frame-v1.html' }
+    } else {
+      source.value = { srcdoc: buildToolDocument(props.files, ticket, !!props.submit) }
+    }
+    // Both documents are local once bootstrapped. Never replay a task on timeout.
+    timer = setTimeout(() => fail(stage.value), 15000)
+  } catch { fail('prepare') }
+}
 function pushState(){if(port&&!disposed&&props.state)port.postMessage({event:'state',value:JSON.parse(JSON.stringify(props.state))})}
 watch(()=>props.state,pushState)
 function pushSelection(){if(port&&!disposed)port.postMessage({event:'materials',value:(props.selection||[]).map(({id})=>({id}))})}
 watch(()=>props.selection,pushSelection)
 function connect(e){
-  if(disposed||port||!props.submit||e.origin!=='null'||e.source!==frame.value?.contentWindow||e.data?.kind!=='tool-ready'||e.data.ticket!==ticket||e.ports?.length!==1)return
+  if(disposed || !source.value || !frame.value || e.origin !== 'null' || e.source !== frame.value.contentWindow || !e.data) return
+  if(e.data.kind === 'tool-bootstrap' && bootstrap && e.ports?.length === 1) {
+    e.ports[0].postMessage(bootstrap)
+    e.ports[0].close()
+    bootstrap = null
+    stage.value = 'rendering'
+    return
+  }
+  if(e.data.ticket !== ticket || stage.value === 'ready') return
+  if(e.data.kind === 'tool-error') return fail('script')
+  if(e.data.kind === 'tool-rendered') {
+    if(props.submit && !port) return fail('connection')
+    clearTimeout(timer)
+    stage.value = 'ready'
+    return
+  }
+  if(port||!props.submit||e.data.kind!=='tool-ready'||e.ports?.length!==1)return
   const proof=e.data.proof;if(typeof proof!=='string'||proof.length!==36)return
   port=e.ports[0];pushState();pushSelection();let reading=false,busy=false,lastId=0
-  port.onmessage=async({data})=>{
+  const current = port
+  current.onmessage=async({data})=>{
+    if(disposed || current !== port) return
     if(data?.proof!==proof)return
     const {id,method,args}=data||{};if(!Number.isSafeInteger(id)||id<=lastId)return;lastId=id
     if(method==='materials.readThumbnail'){
       if(reading || typeof args?.id!=='string' || !props.readThumbnail){port.postMessage({id,ok:false,reason:'缩略图不可用'});return}
       reading=true
-      try{const value=await props.readThumbnail(args.id);if(!disposed)port.postMessage({id,ok:true,value})}
-      catch{if(!disposed)port.postMessage({id,ok:false,reason:'缩略图不可用'})}finally{reading=false}
+      try{const value=await props.readThumbnail(args.id);if(current===port)current.postMessage({id,ok:true,value})}
+      catch{if(current===port)current.postMessage({id,ok:false,reason:'缩略图不可用'})}finally{reading=false}
       return
     }
     const submit=method==='tasks.submit'&&typeof args?.text==='string'&&args.text.trim()&&args.text.length<=4000
@@ -31,10 +87,18 @@ function connect(e){
     const effect=reset||submit||pick||method==='outputs.download'
     if(busy||(effect&&!navigator.userActivation?.isActive)||(!reset&&!submit&&!preview&&!pick)){port.postMessage({id,ok:false,reason:'操作不可用'});return}
     busy=true
-    try{const value=await (reset?props.newRound():submit?props.submit(args.text):pick?props.pick(args.text):outputMethod(args.outputId));if(!disposed)port.postMessage({id,ok:true,value})}
-    catch(e){if(!disposed)port.postMessage({id,ok:false,reason:e?.message || '操作未完成'})}finally{busy=false}
+    try{const value=await (reset?props.newRound():submit?props.submit(args.text):pick?props.pick(args.text):outputMethod(args.outputId));if(current===port)current.postMessage({id,ok:true,value})}
+    catch(e){if(current===port)current.postMessage({id,ok:false,reason:e?.message || '操作未完成'})}finally{busy=false}
   }
 }
-onMounted(()=>window.addEventListener('message',connect));onBeforeUnmount(()=>{disposed=true;window.removeEventListener('message',connect);port?.close()})
+onMounted(() => {
+  window.addEventListener('message', connect)
+  watch(() => props.files, () => start(window.__wxjs_environment === 'miniprogram' || /MicroMessenger|miniProgram|WindowsWechat/i.test(navigator.userAgent)), { immediate: true })
+})
+onBeforeUnmount(() => { disposed = true; window.removeEventListener('message', connect); stop() })
 </script>
-<style scoped>iframe{display:block;width:100%;height:calc(100vh - 64px);height:calc(100svh - 64px);min-height:16rem;border:0}</style>
+<style scoped>
+.tool-frame{position:relative;flex:1 1 auto;height:calc(100vh - 64px);height:calc(100svh - 64px);min-height:0}
+iframe{display:block;width:100%;height:100%;border:0}
+.tool-message{position:absolute;inset:0;overflow:auto;text-align:center;padding:48px 12px}
+</style>

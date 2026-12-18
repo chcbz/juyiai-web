@@ -17,6 +17,7 @@ import { agentApi } from '../../composables/useHttp.js'
 import { useUtilStore } from '../../stores/util.js'
 import { useHallDeliveryReview } from '../../composables/juyiting/useHallDeliveryReview.js'
 import { materialThumbnail,selectionHandles } from './materialThumbnails.js'
+import { toolUuid } from './toolUuid.js'
 import CodeToolFrame from './CodeToolFrame.vue'
 import {orderDownloadState} from './orderDownloadState.js'
 import ToolActivityFloat from './ToolActivityFloat.vue'
@@ -120,7 +121,7 @@ async function submitFromTool(input){
   text.value=input
   if(!scope.value){login();throw Error('请登录后重新点击办理')}
   const ticket=generation,storage=pendingKey();busy.value=true;message.value='正在提交…'
-  try{const i=intent.value||{key:crypto.randomUUID(),sha:props.page.publicationSha,text:text.value,attachments:materials.value.map(({fileId,version})=>({fileId,version}))};sessionStorage.setItem(storage,JSON.stringify(i));intent.value=i
+  try{const i=intent.value||{key:toolUuid(),sha:props.page.publicationSha,text:text.value,attachments:materials.value.map(({fileId,version})=>({fileId,version}))};sessionStorage.setItem(storage,JSON.stringify(i));intent.value=i
     const r=await agentApi.post(`/tool-orders/${props.code}${props.draft?'/draft':''}`,{[props.draft?'draftSha':'publicationSha']:i.sha,text:i.text,...(props.page.acceptanceMode==='auto'?{autoConsent:true}:{}),...(i.attachments?.length?{attachments:i.attachments}:{})},{headers:{'Idempotency-Key':i.key}})
     if(ticket!==generation)throw Error('办理现场已切换')
     if(r?.code!==props.code || !r.taskId || r.publicationSha!==i.sha)throw Error('invalid receipt')

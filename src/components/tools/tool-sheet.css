@@ -23,7 +23,5 @@
 .app-content:has(> .made-tool){overflow:hidden;overscroll-behavior-y:none}
 .tool-sheet.made-tool{display:flex;flex:1;flex-direction:column;min-height:0;overflow:hidden;padding-bottom:0}
 .made-tool > :is(.tool-nav,.tool-intro,.tool-draft-notice){flex:none}
-.tool-sheet.made-tool > iframe{flex:1;min-height:0;height:auto}
 .task-tool-layout{display:flex;flex-direction:column;flex:1;min-height:0}
-.tool-sheet .task-tool-layout > iframe{flex:1 1 0%;height:auto;min-height:0}
 .task-tool-layout > .activity-bar{flex:none}
