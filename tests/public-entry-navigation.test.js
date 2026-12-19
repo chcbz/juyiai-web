@@ -5,7 +5,6 @@ import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { createMiniRuntimeLoader } from './helpers/miniProgramRuntime.js'
 import { createRouter, createMemoryHistory } from 'vue-router'
-import { createPinia } from 'pinia'
 import { publicEntryTarget } from '../src/utils/publicEntryNavigation.js'
 import { nativeOrientationFromLocation } from '../src/composables/juyiting/miniProgramOrientation.js'
 
@@ -132,7 +131,12 @@ describe('public entry rendered interactions', () => {
       for (const match of [...code.matchAll(/from (['"])([^'"]+)\1/g)]) {
         const name = match[2]
         let target
-        if (name.endsWith('/useHttp.js')) target = 'data:text/javascript,export const agentApi={get:async()=>globalThis.publicToolFixture||[]}'
+        // The data-URL compiler crosses ESM/CJS boundaries. Supply the anonymous
+        // identity explicitly; a guest must never query an authenticated endpoint.
+        if (name.endsWith('/useHttp.js')) target = 'data:text/javascript,export const agentApi={get:async path=>{globalThis.publicEntryReads.push(path);return globalThis.publicToolFixture||[]}}'
+        else if (name.endsWith('/stores/api.js')) target = 'data:text/javascript,export const useApiStore=()=>({authorizationGeneration:0,oauthClientId:"guest"})'
+        else if (name.endsWith('/stores/global.js')) target = 'data:text/javascript,export const useGlobalStore=()=>({user:null})'
+        else if (name.endsWith('/stores/util.js')) target = 'data:text/javascript,export const useUtilStore=()=>({getLocalStorage:()=>null})'
         else if (name.endsWith('.vue')) target = await compileUrl(join(dirname(file), name))
         else if (name.startsWith('@/')) target = pathToFileURL(resolve('src', name.slice(2) + (name.endsWith('.js') ? '' : '.js'))).href
         else if (name.startsWith('.')) target = pathToFileURL(resolve(dirname(file), name)).href
@@ -151,6 +155,8 @@ describe('public entry rendered interactions', () => {
     else delete window.HTMLElement.prototype.scrollIntoView
   })
 
+  beforeEach(() => { globalThis.publicEntryReads = [] })
+  afterEach(() => { delete globalThis.publicEntryReads })
   const routerAt = async path => {
     const router = createRouter({ history: createMemoryHistory(),
       routes: ['/', '/demo', '/juyiting', '/quick-tools/:code'].map(path => ({ path, component: { render: () => null } })) })
@@ -161,13 +167,15 @@ describe('public entry rendered interactions', () => {
   it('renders unambiguous home links that retain the native host marker', async () => {
     globalThis.publicToolFixture=[{code:"t_1234567890123456789012",title:"动态示例"}]
     const router = await routerAt('/?nativeOrientation=portrait&entry=direct')
-    const wrapper = mount(Home, { global: { plugins: [createPinia(), router], stubs: { 'var-icon': true } } })
+    const wrapper = mount(Home, { global: { plugins: [router], stubs: { 'var-icon': true } } })
     try {
       expect(wrapper.get('.primary-action').attributes('href')).to.equal('/demo?nativeOrientation=portrait')
       expect(wrapper.get('.secondary-action').attributes('href')).to.equal('/juyiting?nativeOrientation=portrait')
       expect(wrapper.get('#quick-tools-title').text()).to.equal('顺手小工具')
       await nextTick(); await nextTick()
       expect(wrapper.get('.tools-home li a').attributes('href')).to.equal('/quick-tools/t_1234567890123456789012?nativeOrientation=portrait')
+      expect(globalThis.publicEntryReads).to.deep.equal(['/public-tools'])
+      expect(wrapper.get('.tools-home header button').text()).to.equal('使用记录')
       expect(wrapper.text()).to.include('非真实执行')
     } finally { delete globalThis.publicToolFixture; wrapper.unmount() }
   })
@@ -180,7 +188,7 @@ describe('public entry rendered interactions', () => {
         title: `动态工具 ${index + 1}`
       }))
       globalThis.publicToolFixture = tools
-      const wrapper = mount(Home, { global: { plugins: [createPinia(), router] } })
+      const wrapper = mount(Home, { global: { plugins: [router] } })
       try {
         await nextTick(); await nextTick()
         const list = wrapper.get('.tools-home ul')
@@ -193,7 +201,7 @@ describe('public entry rendered interactions', () => {
 
   it('shows no built-in entries for an empty public list', async () => {
     const router = await routerAt('/')
-    const wrapper = mount(Home, { global: { plugins: [createPinia(), router] } })
+    const wrapper = mount(Home, { global: { plugins: [router] } })
     try { await nextTick(); await nextTick(); expect(wrapper.findAll('.tools-home li')).to.have.length(0); expect(wrapper.text()).to.include('暂无公开工具') } finally { wrapper.unmount() }
   })
 
