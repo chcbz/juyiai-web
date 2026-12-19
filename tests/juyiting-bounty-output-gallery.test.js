@@ -48,6 +48,23 @@ const item = stepId => {
 const step = id => ({ stepId: id, kind: 'EXECUTE', executionId: `execution-${id}` })
 
 describe('bounty output gallery live owner scope', () => {
+  it('only exposes an exact accepted file in a historical gallery', async () => {
+    const Component = new Function('Vue', 'deps', 'FilePreview', script)(Vue, {
+      filePreviewKind, previewMime, richDocumentKind, revisionProgressPending,
+      useHallSkillResults, skillResultDataText, skillResultStatus, inlineSkillResults, createApi:()=>({get:async()=>[item('step-1')]}),
+      exactOutputId, outputCatalogItems, outputItemKey, previewKind, scopedExecutionSteps, downloadMimeType,
+      outputDownloadName, currentOutputDelivery, completedTextItem, completedExecutionDelivery
+    }, FilePreview)
+    const w=mount(Component,{props:{ enabled:true, filesOnly:true, readOnly:true, taskId:'task',conversationId:'conversation-1',
+      identityKey:'owner',completeRequestCatalog:true,acceptedFile:{acceptedOutputId:'output_1',acceptedHash:zeroDigest},
+      catalog:[{request:{requestId:'request-1',conversationId:'conversation-1',steps:[step('step-1')],turns:[]}}] }})
+    try {
+      await flushPromises(); expect(w.text()).to.include('下载').and.not.include('验收此版')
+      for(const acceptedFile of [{acceptedOutputId:'other',acceptedHash:zeroDigest},{acceptedOutputId:'output_1',acceptedHash:'b'.repeat(64)}]) {
+        await w.setProps({acceptedFile});expect(w.text()).not.to.include('下载');expect(w.find('.bounty-output').exists()).to.equal(false)
+      }
+    } finally { w.unmount() }
+  })
   it('shares the in-flight tool preview but authorizes each save and rejects stale bytes', async () => {
     const calls = [], saved = []
     let release, mode = 'ok'

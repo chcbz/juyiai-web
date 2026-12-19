@@ -14,10 +14,10 @@
       <button type="button" @click="login">登录</button>
     </template>
     <template v-else>
-      <p class="hint">只显示当前账号仍可打开的工具任务。</p>
+      <p class="hint">历史成果只供查看和下载，不会重新提交任务。</p>
       <RouterLink v-for="item in items" :key="item.taskId" :to="target(item)">
         <span>{{ item.title }}<small>{{ formatTime(item.createdAt) }}</small></span>
-        <strong>{{ activityLabel(item.phase) }}</strong>
+        <strong>{{ item.readOnly ? '只读' : activityLabel(item.phase) }}</strong>
       </RouterLink>
       <p v-if="loading" role="status">正在读取使用记录…</p>
       <template v-else-if="failed">
@@ -56,7 +56,7 @@ const recent = computed(() => {
     || items.value.find(item => ['ACCEPTED', 'RESULT_READY'].includes(item.phase))
   return [active, latest].filter(Boolean)
 })
-const target = item => publicEntryTarget(`/quick-tools/${item.code}`, route.query, { taskId: item.taskId })
+const target = item => publicEntryTarget(`/quick-tools/${item.code}${item.readOnly ? '/history' : ''}`, route.query, { taskId: item.taskId })
 const formatTime = time => new Date(time).toLocaleString('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
 let request
 

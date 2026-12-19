@@ -1,17 +1,16 @@
 <template>
   <aside class="activity-bar" aria-label="任务动态">
-    <span role="status">{{ (!notice.terminal && notice.reply) || notice.label }}</span>
-    <small v-if="elapsed" role="timer" aria-live="off">已用 {{ elapsed }}</small>
+    <span role="status" :class="{ reply: showReply }">{{ showReply ? notice.reply : notice.label }}</span>
+    <small v-if="elapsed" role="timer" aria-live="off" aria-label="已用时间">已用 {{ elapsed }}</small>
     <button v-if="notice.retry" type="button" @click="$emit('retry')">重新连接</button>
-    <RouterLink v-else-if="notice.canLeave" :to="historyTarget">
-      {{ notice.terminal ? '返回使用记录' : '稍后可从「使用记录」找回' }}
-    </RouterLink>
+    <RouterLink v-else-if="notice.canLeave && historyTarget" :to="historyTarget">使用记录</RouterLink>
   </aside>
 </template>
 <script setup>
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 const props = defineProps({ notice: { type: Object, required: true }, historyTarget: Object })
 defineEmits(['retry'])
+const showReply = computed(() => !props.notice.terminal && !props.notice.retry && Boolean(props.notice.reply))
 const elapsed = ref('')
 // Anchor to authenticated server time, never to page mount or the device wall clock.
 watch([() => props.notice.terminal, () => props.notice.timing?.createdAt, () => props.notice.timing?.serverTime],
@@ -29,8 +28,38 @@ watch([() => props.notice.terminal, () => props.notice.timing?.createdAt, () => 
   }, { immediate: true })
 </script>
 <style scoped>
-.activity-bar{box-sizing:border-box;width:100%;border-top:1px solid #d9e1dc;background:#fafbf9;color:#405449;padding:6px 12px calc(6px + env(safe-area-inset-bottom,0px));font:14px/1.45 system-ui,sans-serif;display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px}
-.activity-bar [role=timer]{font-size:12px;font-variant-numeric:tabular-nums;color:#52645d}
-.activity-bar [role=status]{flex:1 1 128px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.activity-bar a,.activity-bar button{background:none;border:none;color:#21604d;text-decoration:underline;cursor:pointer;padding:0;min-height:44px;display:inline-flex;align-items:center;font:inherit}
+.activity-bar {
+  box-sizing:border-box;
+  width:100%;
+  min-height:44px;
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto auto;
+  align-items:center;
+  gap:8px;
+  padding:0 10px env(safe-area-inset-bottom,0px);
+  border-top:1px solid #d9e1dc;
+  background:#fafbf9;
+  color:#405449;
+  font:13px/1.45 system-ui,sans-serif;
+}
+.activity-bar [role=timer] {grid-column:2;white-space:nowrap;font-size:12px;font-variant-numeric:tabular-nums;color:#52645d}
+.activity-bar [role=status] {overflow-wrap:anywhere;padding:4px 0}
+/* Only a long agent reply is abbreviated. Keep errors and recovery instructions legible. */
+.activity-bar .reply {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.activity-bar a,.activity-bar button {
+  grid-column:3;
+  display:inline-flex;
+  align-items:center;
+  min-width:44px;
+  min-height:44px;
+  padding:0;
+  background:none;
+  border:none;
+  color:#21604d;
+  text-decoration:underline;
+  text-underline-offset:3px;
+  white-space:nowrap;
+  cursor:pointer;
+  font:inherit;
+}
 </style>

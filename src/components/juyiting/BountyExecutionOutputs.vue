@@ -10,7 +10,7 @@
   </template>
   <section v-else-if="enabled && (acceptance || allItems.length || scopedSteps.length || skillResults.results.value.length || skillResults.error.value)" class="bounty-output-gallery" aria-label="悬赏议事成果">
     <header class="output-gallery-heading">
-      <strong>{{ autoPreview ? '制作成果' : '议事成果' }}</strong>
+      <strong>{{ acceptedFile ? '已验收文件' : autoPreview ? '制作成果' : '议事成果' }}</strong>
       <button
         type="button"
         v-if="!autoPreview || error" class="output-refresh hall-output-action"
@@ -29,7 +29,7 @@
     <div v-for="item in displayItems" :key="outputItemKey(item)" class="bounty-output">
       <strong>{{ previewKind(item.contentMimeType) === 'image' ? '图片' : previewKind(item.contentMimeType) === 'audio' ? '音频' : previewKind(item.contentMimeType) === 'text' ? '文本' : '文件' }}</strong>
       <p v-if="item.messageSource" class="bounty-output-text">{{ item.text }}</p>
-      <span>{{ item.contentMimeType }} · {{ item.byteLength }} 字节</span>
+      <span v-if="!acceptedFile">{{ item.contentMimeType }} · {{ item.byteLength }} 字节</span>
       <button v-if="item.downloadUrl && filePreviewKind(item.contentMimeType, outputDownloadName(item))" type="button" @click="loadPreview(item)">预览</button>
       <button v-if="item.downloadUrl" type="button" @click="downloadOutput(item)">下载</button>
       <p v-if="itemErrors[outputItemKey(item)]" role="alert">{{ itemErrors[outputItemKey(item)] }}</p>
@@ -44,7 +44,7 @@
       <small v-if="item.replaces">改稿关联：{{ item.replaces.outputId }}（原稿仍保留）</small>
       <small v-if="!autoPreview && !readOnly && !effectiveTaskCompleted">需要调整？直接在会话中告诉 Agent。</small>
     </div>
-    <p v-if="readOnly || effectiveTaskCompleted" role="status">{{ readOnly ? '历史成果仅供查看；事项状态以上方为准。' : '事项已完成，此处仅供查看成果。' }}</p>
+    <p v-if="!acceptedFile && (readOnly || effectiveTaskCompleted)" role="status">{{ readOnly ? '历史成果仅供查看；事项状态以上方为准。' : '事项已完成，此处仅供查看成果。' }}</p>
   </section>
 </template>
 <script setup>
@@ -62,6 +62,7 @@ const props = defineProps({
   acceptance: { type: Boolean, default: false },
   autoPreview: { type: Boolean, default: false },
   filesOnly: { type: Boolean, default: false },
+  acceptedFile: { type: Object, default: null },
   readOnly: { type: Boolean, default: false },
   inline: { type: Boolean, default: false },
   representedExecutionIds: { type: Array, default: () => [] },
@@ -105,9 +106,16 @@ const deliveryProjection = computed(() => {
   try { return { items: currentOutputDelivery(allItems.value, allDeliveries.value), message: '' } }
   catch (cause) { return { items: [], message: cause.message } }
 })
-const displayItems = computed(() => props.filesOnly
-  ? deliveryProjection.value.items.filter(item => !item.messageSource)
-  : deliveryProjection.value.items)
+const displayItems = computed(() => {
+  const candidates = deliveryProjection.value.items
+  if (props.acceptedFile) {
+    const { acceptedOutputId, acceptedHash } = props.acceptedFile
+    const matches = candidates.filter(item => !item.messageSource && item.downloadUrl &&
+      item.outputId === acceptedOutputId && item.sha256 === acceptedHash)
+    return matches.length === 1 ? matches : []
+  }
+  return props.filesOnly ? candidates.filter(item => !item.messageSource) : candidates
+})
 const deliveryMessage = computed(() => deliveryProjection.value.message)
 watch(allItems, value => emit('outputs-change', value), { immediate: true })
 let abort = null; let epoch = 0; let refreshQueued = false

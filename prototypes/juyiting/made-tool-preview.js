@@ -9,7 +9,8 @@ function demoToolOrders() {
   return [
     { id:'active', title:'读书计划', status:'处理中', created },
     { id:'done', title:'会议纪要', status:'已完成', created:created - 720000 },
-    { id:'failed', title:'行程整理', status:'未完成', created:created - 4500000 }
+    { id:'failed', title:'行程整理', status:'未完成', created:created - 4500000 },
+    { id:'history', title:'会议纪要', status:'历史结果 · 只读', created:created - 86400000, readOnly:true }
   ]
 }
 function demoToolClock(timer, created) {
@@ -29,7 +30,8 @@ function mountDemoHistory(root) {
   const state = query.get('records') || 'ready'
   const row = (order, withTime) => {
     const time = new Date(order.created).toLocaleString('zh-CN', {month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})
-    return `<a href="?signed=1&record=${order.id}#task-tool-progress"><span>${order.title}${withTime ? `<small>${time}</small>` : ''}</span><strong>${order.status}</strong><span aria-hidden="true">›</span></a>`
+    const target = order.readOnly ? 'data-history-only href="?signed=1#tool-history-result"' : `href="?signed=1&record=${order.id}#task-tool-progress"`
+    return `<a ${target}><span>${order.title}${withTime ? `<small>${time}</small>` : ''}</span><strong>${order.status}</strong><span aria-hidden="true">›</span></a>`
   }
   root.querySelector('header').insertAdjacentHTML('beforeend','<button id="tool-history-open" aria-haspopup="dialog">使用记录</button>')
   root.insertAdjacentHTML('beforeend',`<dialog id="tool-history" aria-labelledby="tool-history-title"><header><h2 id="tool-history-title">使用记录</h2><button aria-label="关闭使用记录">关闭</button></header><div class="tool-records"></div></dialog>`)
@@ -109,10 +111,34 @@ if (location.hash === '#task-tool') addEventListener('load', () => {
     setTimeout(()=>{bar.hidden=true},10500);
   };
 })
+if (location.hash === '#tool-history-result') addEventListener('load', () => {
+  const query = new URLSearchParams(location.search)
+  document.body.innerHTML = `<main class="tool-sheet tool-host-demo tool-history-result">
+    <nav aria-label="历史结果导航"><a class="tool-back" href="?signed=1&history=1#tool-home">返回使用记录</a></nav>
+    <section class="tool-panel"><h1>历史结果</h1><p role="status"></p></section>
+  </main>`
+  const root = document.querySelector('main'), status = root.querySelector('[role=status]')
+  root.addEventListener('click', event => event.stopPropagation())
+  if (query.get('signed') !== '1') { status.textContent = '请登录原账号查看这条使用记录。'; return }
+  if (query.has('unavailable')) { status.textContent = '暂时无法读取历史结果，请返回使用记录重试。'; return }
+  if (query.has('empty')) { status.textContent = '这次任务暂无可查看的结果。'; return }
+  const order = demoToolOrders().find(item => item.readOnly)
+  status.textContent = `${order.title} · ${new Date(order.created).toLocaleString('zh-CN')} · 只读`
+  status.insertAdjacentHTML('afterend',`<p>原工具已更新或下架，仅展示这次任务已验收的文件。</p>
+    <article><strong>会议纪要.txt</strong><small>离线示例</small>
+      <details><summary>预览</summary><p>本周计划：周三核对资料，周五讨论安排。</p></details>
+    </article>`)
+  if (!query.has('noDownload')) {
+    const link = document.createElement('a')
+    link.download = '会议纪要-离线示例.txt'; link.textContent = '下载示例文件'
+    link.href = URL.createObjectURL(new Blob([root.querySelector('details p').textContent], {type:'text/plain;charset=utf-8'}))
+    root.querySelector('article').append(link)
+  }
+})
 if (location.hash === '#task-tool-progress') addEventListener('load', () => {
   const query = new URLSearchParams(location.search)
-  const order = demoToolOrders().find(item => item.id === (query.get('record') || 'active'))
-  document.body.innerHTML = `<main class="tool-sheet task-demo"><section class="tool-panel"><small>离线示例 · 工具内容区</small><h2></h2><p></p></section><footer class="activity-bar" aria-label="事项动态"><span role="status"></span><small role="timer" aria-live="off"></small></footer></main>`
+  const order = demoToolOrders().find(item => !item.readOnly && item.id === (query.get('record') || 'active'))
+  document.body.innerHTML = `<main class="tool-sheet task-demo tool-host-demo"><section class="tool-panel"><small>离线示例 · 工具内容区</small><h2></h2><p></p></section><footer class="activity-bar" aria-label="任务动态"><span role="status"></span><small role="timer" aria-label="已用时间" aria-live="off"></small></footer></main>`
   const root = document.querySelector('main'), bar = root.querySelector('footer')
   root.addEventListener('click', event => event.stopPropagation())
   mountToolHeader(root, {title:order?.title || '使用记录',description:'此处由对应工具展示原任务。'})
@@ -124,11 +150,13 @@ if (location.hash === '#task-tool-progress') addEventListener('load', () => {
   status.textContent = order?.status || '记录不可用'
   timer.hidden = order?.id !== 'active' || query.has('noTime')
   if (!timer.hidden) demoToolClock(timer, order.created)
-  if (order && !query.has('noReturn')) bar.insertAdjacentHTML('beforeend',`<a href="?signed=1&history=1#tool-home">${order.id === 'active' ? '稍后可从「使用记录」找回' : '返回使用记录'}</a>`)
+  if (order && !query.has('noReturn')) bar.insertAdjacentHTML('beforeend','<a href="?signed=1&history=1#tool-home">使用记录</a>')
   if (query.has('offline') && order) {
     status.textContent = '暂时无法更新进度，请勿重复提交。'
+    const history = bar.querySelector('a')
+    if (history) history.hidden = true
     bar.insertAdjacentHTML('beforeend','<button>重新连接</button>')
-    bar.querySelector('button').onclick = event => { status.textContent = order.status; event.currentTarget.remove() }
+    bar.querySelector('button').onclick = event => { status.textContent = order.status; event.currentTarget.remove(); if (history) history.hidden = false }
   }
 })
 if (location.hash === '#armory') location.replace('armory.html')

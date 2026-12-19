@@ -7,6 +7,7 @@ import { createHydratedIdentityScope } from '../src/utils/identityScope.js'
 import { validCode } from '../src/components/tools/madeTool.js'
 import * as activity from '../src/components/tools/toolActivity.js'
 import { orderDownloadState } from '../src/components/tools/orderDownloadState.js'
+import * as materialThumbnails from '../src/components/tools/materialThumbnails.js'
 
 const row = { code:'t_'+'a'.repeat(22), taskId:'101', createdAt:1710000000000, phase:'RUNNING', title:'示例任务' }
 function fixture(get, user = { tenantId:'t', id:'owner' }) {
@@ -39,6 +40,14 @@ describe('个人工具记录', () => {
     const calls = []
     const {w} = fixture(async (...args)=>calls.push(args),null)
     try { await flushPromises(); expect(calls).to.be.empty; expect(w.text()).to.include('登录后') } finally { w.unmount() }
+  })
+  it('routes historical results away from executable tool pages', async () => {
+    const {w,streams} = fixture(async()=>({items:[{...row,phase:'ACCEPTED',readOnly:true}]}))
+    try {
+      await flushPromises()
+      expect(w.getComponent({name:'RouterLink'}).props('to')).to.deep.equal({path:`/quick-tools/${row.code}/history`,query:{taskId:row.taskId,nativeOrientation:'portrait'}})
+      expect(streams).to.be.empty
+    } finally {w.unmount()}
   })
   it('paginates past filtered pages, reads only, and updates the active order in place', async () => {
     const calls = []
@@ -117,10 +126,11 @@ describe('个人工具记录', () => {
       '../../utils/identityScope.js':{createHydratedIdentityScope:()=> 'owner'},
       '../../utils/publicEntryNavigation.js':{publicEntryTarget},
       '../../composables/useHttp.js':{agentApi:{get:async path=>{reads.push(path);return {...row,publicationSha:version}}}},
+      '../../composables/usePersonalWorkspace.js':{usePersonalWorkspace:()=>({})},
       '../../composables/juyiting/useHallPageReturn.js':{useHallPageReturn:()=>({error:{value:''}}),useHallReturnReceiver:()=>{}},
       '../../composables/juyiting/useHallDeliveryReview.js':{useHallDeliveryReview:()=>({})},
       '../../utils/pageReturnState.js':{}, '../../utils/miniProgramMaterialBridge.js':{hasWechatImportReturn:()=>false},
-      './toolUuid.js':{}, './toolSubmission.js':{}, './materialThumbnails.js':{selectionHandles:()=>new Map()},
+      './toolUuid.js':{}, './toolSubmission.js':{}, './materialThumbnails.js':materialThumbnails,
       './orderDownloadState.js':{orderDownloadState}, './TaskToolResults.vue':results,
       './ToolActivityFloat.vue':compile('src/components/tools/ToolActivityFloat.vue','bar',{}),
       './CodeToolFrame.vue':{name:'Frame',props:['state'],render:()=>null}

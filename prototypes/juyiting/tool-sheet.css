@@ -49,3 +49,19 @@ main:has(#tool-history) > header{display:flex;align-items:center;flex-wrap:wrap;
 .activity-bar a{display:flex;align-items:center;color:#21604d;min-height:44px;text-underline-offset:3px;grid-column:1}
 .activity-bar:has(a){gap:0 8px;padding-bottom:env(safe-area-inset-bottom,0px)}
 .activity-bar:has(button) [role=status]{display:block;overflow:visible}
+
+/* Generic host only. Do not impose this layout on the individual authored examples. */
+.tool-sheet.tool-host-demo {max-width:1080px}
+.tool-host-demo .activity-bar {grid-template-columns:minmax(0,1fr) auto auto;gap:8px;padding:0 10px env(safe-area-inset-bottom,0px);min-height:44px;font-size:13px}
+.tool-host-demo .activity-bar [hidden] {display:none}
+.tool-host-demo .activity-bar :is(a,button) {grid-column:3;white-space:nowrap;min-width:44px;font:inherit;text-decoration:underline;text-underline-offset:3px}
+.tool-host-demo .activity-bar [role=timer] {grid-column:2;white-space:nowrap}
+.tool-host-demo .activity-bar [role=status] {padding:4px 0}
+.tool-host-demo .activity-bar:has(button) [role=status] {display:block;overflow:visible}
+body:has(.tool-history-result) {margin:0;overflow:auto;height:auto;background:#f5f4f0}
+.tool-history-result {padding-bottom:24px}
+.tool-history-result :is(a,summary) {display:inline-flex;align-items:center;gap:6px;min-height:44px;cursor:pointer;color:#21604d;text-underline-offset:3px}
+.tool-history-result article {border-top:1px solid #e3e5dc;padding-top:16px}
+.tool-history-result h1 {margin:0;font-size:22px}
+.tool-history-result small {margin-left:8px;color:#68716b}
+.tool-history-result [role=status] {color:#52645d}

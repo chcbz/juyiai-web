@@ -1241,10 +1241,12 @@ PC、移动共用事项详情。同一事项版本、同一已授权候选集合
 
 工具页顶部同一行：左侧返回工具首页，右侧进入工作台；两者均为次要导航。
 
-#### 使用记录与任务动态（2026-12-19 · tool-ux-20261219，Web `c86a4b0` 的离线设计目标）
+#### 使用记录与任务动态（2026-12-19 · tool-ux-v2-1219，Web `86d3e89` 的离线设计目标）
 
 - [工具首页](../index.html?signed=1#tool-home)：保留四行工具列表优先可见。页头「使用记录」打开可关闭的对话框；列表下最多两行简报，点击进行中或完成提醒回到原工具对应的那次任务。访客不展示个人数据，无记录不占简报位置。
 - [使用记录](../index.html?signed=1&history=1#tool-home)：按时间倒序，显示工具名、创建时间和状态。支持 [读取中](../index.html?signed=1&history=1&records=loading#tool-home)、[空态](../index.html?signed=1&history=1&records=empty#tool-home)、[失败并重试](../index.html?signed=1&history=1&records=failed#tool-home)；重试仅重读，不提交。切换身份不可沿用原记录，版本或记录不可用时不得自动打开新任务冒充旧任务。
+- [历史结果](../index.html?signed=1#tool-history-result)：仅当前可恢复的同版记录回到原工具。旧版或下架记录从「历史结果 · 只读」进入独立结果页，返回使用记录。只展示原任务已验收且当前有权读取的文件，预览和下载复用 `BountyExecutionOutputs` 各自的授权判断，不挂载工具代码、重放输入、重新提交、验收或创建下一轮。示例预览与下载仅使用本地占位数据；[无下载权限](../index.html?signed=1&noDownload=1#tool-history-result)不展示下载，[无可读结果](../index.html?signed=1&empty=1#tool-history-result)、[读取失败](../index.html?signed=1&unavailable=1#tool-history-result)和未登录时不推断成果。
+- 工具宿主可用区含边距最大宽度 1080px，手机沿用既有页边距，平板随视口伸缩。工具内部自行约束排版。动态栏默认单行，左侧真实状态、中间按需显示用时、右侧仅「使用记录」或「重新连接」，操作热区不低于 44px，保留底部安全区。不重复业务提示；失败时持续展示原因和恢复操作，不因时间流逝消失。
 - [回到工具](../index.html?signed=1&record=active#task-tool-progress)：原工具内容区仅作占位，底栏按真实阶段展示通用状态，计时依据原任务创建时间而非页面进入时间；离线示例用会话内固定时间模拟。仅在确认可找回时提示「使用记录」；[缺少时间和找回依据](../index.html?noTime=1&noReturn=1#task-tool-progress)时不显示计时和承诺。[断线](../index.html?offline=1#task-tool-progress)保留重连操作，[未完成](../index.html?record=failed#task-tool-progress)不自动消失；重连不重提、不扣费。
 - 平台不根据工具名、编号、技能或产物格式添加特例。业务输入、等待效果与成果展示均由用户密议后 Agent 制作的工具负责；状态、费用、下载权限与恢复资格以服务端为准。上述入口只演示通用宿主，不表示在线服务已实现。
 

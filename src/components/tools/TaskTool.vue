@@ -19,9 +19,10 @@ import { useApiStore } from '../../stores/api.js'
 import { useGlobalStore } from '../../stores/global.js'
 import { createHydratedIdentityScope } from '../../utils/identityScope.js'
 import { agentApi } from '../../composables/useHttp.js'
+import { usePersonalWorkspace } from '../../composables/usePersonalWorkspace.js'
 import { useUtilStore } from '../../stores/util.js'
 import { useHallDeliveryReview } from '../../composables/juyiting/useHallDeliveryReview.js'
-import { materialThumbnail,selectionHandles } from './materialThumbnails.js'
+import { materialThumbnail,selectionHandles,orderInputRefs } from './materialThumbnails.js'
 import { toolUuid } from './toolUuid.js'
 import { publicEntryTarget } from '../../utils/publicEntryNavigation.js'
 import CodeToolFrame from './CodeToolFrame.vue'
@@ -42,14 +43,35 @@ const restored=ref(false)
 const reload = ref(0), restoreError = ref(''), justCreated = ref('')
 const historyTarget = computed(() => publicEntryTarget('/quick-tools', route.query, { history: '1' }))
 const materials=ref([])
-const handles=computed(()=>selectionHandles(scope.value && !taskId.value ? materials.value : []))
+const owned=computed(()=>Boolean(scope.value && receipt.value?.code === props.code && receipt.value.taskId && receipt.value.taskId===taskId.value))
+const sameVersion=computed(()=>owned.value && receipt.value.publicationSha===props.page.publicationSha)
+// A verified order may supply read-only handles, never an editable selection or a WeChat return draft.
+const historyRefs = computed(previous => {
+  if (!sameVersion.value || props.draft) return []
+  const refs = orderInputRefs(receipt.value.inputRefs)
+  // Rechecking acceptance for the same order should not invalidate an in-flight preview.
+  return previous?.length === refs.length && refs.every((item, i) =>
+    item.fileId === previous[i].fileId && item.version === previous[i].version) ? previous : refs
+})
+const historyWorkspace = usePersonalWorkspace({ identityEpoch: () => JSON.stringify([scope.value, api.authorizationGeneration, taskId.value, props.code, props.page.publicationSha]) })
+const handles=computed(()=>selectionHandles(!scope.value ? [] : taskId.value ? historyRefs.value : materials.value))
 const selection=computed(()=>Array.from(handles.value.keys(),id=>({id})))
 const thumbnailCache=new Map();let reads=new AbortController()
 function invalidateThumbnails(){reads.abort();reads=new AbortController();thumbnailCache.clear()}
-watch(handles,invalidateThumbnails,{flush:'sync'});onBeforeUnmount(invalidateThumbnails)
+watch(handles,invalidateThumbnails,{flush:'sync'})
+onBeforeUnmount(() => { reads.abort(); thumbnailCache.clear() })
 async function readThumbnail(id){
   const m=handles.value.get(id), signal=reads.signal
-  if(!m || !picker.value) throw Error('选材已变化')
+  if(!m || signal.aborted) throw Error('选材已变化')
+  if (taskId.value) {
+    // Read the exact version through the original workspace ACL on every request, not the latest file.
+    const { blob } = await historyWorkspace.readBlob(m.fileId, m.version, signal)
+    if (signal.aborted) throw Error('选材已变化')
+    const thumbnail = await materialThumbnail(blob)
+    if (signal.aborted) throw Error('选材已变化')
+    return thumbnail
+  }
+  if(!picker.value) throw Error('选材已变化')
   if(!thumbnailCache.has(id)) thumbnailCache.set(id,picker.value.readSelectedBlob(m,signal).then(blob=>{
     if(signal.aborted)throw Error('选材已变化');return materialThumbnail(blob)
   }))
@@ -62,9 +84,7 @@ const pageReturn=useHallPageReturn({owner:()=>scope.value,epoch:()=>api.authoriz
 }})
 useHallReturnReceiver({coordinator:pageReturn,context:()=>materialContext.value,scene:()=>returnSnapshot(materialContext.value,scope.value,materials.value,materials.value),apply:scene=>{text.value=scene.draft;materials.value=scene.committedSelection},ready:()=>!!scope.value&&!taskId.value&&!intent.value})
 watch([scope,()=>props.page.publicationSha,()=>props.code,()=>api.authorizationGeneration],()=>{if(scope.value&&hasWechatImportReturn(window))void pageReturn.start()},{immediate:true,flush:'post'})
-const owned=computed(()=>Boolean(scope.value && receipt.value?.code === props.code && receipt.value.taskId && receipt.value.taskId===taskId.value))
 const results=ref(null),resultState=ref(null)
-const sameVersion=computed(()=>owned.value && receipt.value.publicationSha===props.page.publicationSha)
 const activity=ref(null)
 const capacityMessage='当前办理人数较多，未创建事项，请稍后再试。'
 const notice = computed(() => {
@@ -76,10 +96,12 @@ const notice = computed(() => {
   if (!sameVersion.value || value?.taskId !== taskId.value) return null
   return { ...value, canLeave: !props.draft && value.canLeave, retry: ['unavailable','reconnecting'].includes(value.connection) }
 })
+const hostUi = Object.freeze({ title:true, elapsed:true, history:true })
 const toolState=computed(()=>{
   const state=sameVersion.value && resultState.value?.taskId===taskId.value ? resultState.value : {status:taskId.value?'running':'idle',outputs:[]}
-  if(restored.value && intent.value && !taskId.value)return {...state,retryMode:intent.value.sha===props.page.publicationSha?'SAME_REQUEST':'NONE'}
-  return {...state,canLeave:!props.draft && state.canLeave === true,...orderDownloadState(state.outputs||[],receipt.value,props.page.acceptanceMode)}
+  const snapshot = { ...state, hostUi, historyInputs: historyRefs.value.length > 0 }
+  if(restored.value && intent.value && !taskId.value)return {...snapshot,retryMode:intent.value.sha===props.page.publicationSha?'SAME_REQUEST':'NONE'}
+  return {...snapshot,canLeave:!props.draft && state.canLeave === true,...orderDownloadState(state.outputs||[],receipt.value,props.page.acceptanceMode)}
 })
 // An acceptance notice is a hint, never download authorization.
 async function confirmReceipt(id, signal){
@@ -104,7 +126,7 @@ function requestDownload(id){
 const picker=ref(null)
 function pickMaterials(input){
   if(!scope.value){login();throw Error('请先登录')}
-  if(!picker.value||busy.value||intent.value||pageReturn.held.value)throw Error('当前无法选择资料')
+  if(taskId.value||!picker.value||busy.value||intent.value||pageReturn.held.value)throw Error('当前无法选择资料')
   text.value=input;picker.value.open();return true
 }
 const review=useHallDeliveryReview({taskId,identityScope:scope,authorizationGeneration:()=>api.authorizationGeneration,enabled:owned})

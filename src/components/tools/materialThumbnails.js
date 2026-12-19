@@ -1,4 +1,13 @@
 import { toolUuid } from './toolUuid.js'
+import { validMaterialVersion } from '../../composables/juyiting/materialVersion.js'
+
+// A malformed receipt must not silently select a different original by changing the order.
+export function orderInputRefs(refs) {
+  if (!Array.isArray(refs) || refs.length > 32 || refs.some(item =>
+    typeof item?.fileId !== 'string' || !item.fileId.trim() || item.fileId.length > 100 ||
+    !validMaterialVersion(item.version))) return []
+  return refs.map(({ fileId, version }) => ({ fileId, version }))
+}
 
 // Only confirmed selections have a handle. No workspace ids or original bytes cross the port.
 export function selectionHandles(items) {
