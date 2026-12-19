@@ -17,3 +17,17 @@
 :focus-visible{outline:2px solid #923f30;outline-offset:3px}
 #start:not([hidden]){display:grid;place-items:center}
 @media(max-width:360px){.armory-heading h1{font-size:22px}}
+main>nav{justify-content:flex-start;background:#fffefa;border-bottom:1px solid #e2dfd6;padding:6px 16px;gap:12px}main>nav span{color:#282e2c;font-size:16px;font-weight:600}main>nav a{display:grid;place-items:center;text-decoration:none;font-size:24px;width:44px;height:44px}.armory-scroll{padding:16px}.armory-heading{align-items:center;padding-block:0}.armory-heading h1{font-size:21px}.armory-heading p{color:#58665c}.head{margin-bottom:12px}.head h2{font-size:18px}button:disabled{opacity:.5;cursor:default}.head h2{overflow-wrap:anywhere}
+@media(min-width:901px){body{background:#85847e;display:grid;place-items:center;height:100dvh}main:not([hidden]){width:min(1040px,95vw);max-width:none;height:min(780px,calc(100dvh - 64px));border-radius:14px;background:#f6f5ef;overflow:hidden}.armory-scroll{width:100%;max-width:720px;margin:auto}}
+
+#ledger-example .studio-link {display:inline-flex;align-items:center;padding:0 14px;min-height:44px;border-radius:8px;background:#923f30;color:#fffefa;text-decoration:none;font-size:14px}
+main:has(#idea:not([hidden])) #ledger-example {display:none}
+#finder{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;position:sticky;top:0;z-index:1;background:#f6f5ef;padding:8px 0}
+#finder :is(input,select){min-width:0;margin:0;min-height:44px;padding:8px;border:1px solid #cbd1c5;border-radius:8px;background:white;color:#28342e;font:inherit}
+#matches{font-size:13px;color:#58665c}main:has(#idea:not([hidden])) :is(#matches,#finder,#more-tools){display:none}
+.actions summary{padding:10px 4px;color:#813d2d;cursor:pointer}.actions details[open]{width:100%}.actions button{padding-inline:9px}
+
+#finder[hidden]{display:none}
+.armory-scroll{padding-top:0}.armory-heading{margin-top:16px}
+#finder{margin-inline:-16px;padding-inline:16px}#tool-end{height:1px}
+main:has(#idea:not([hidden])) #tool-end{display:none}

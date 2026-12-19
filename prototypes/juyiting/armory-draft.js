@@ -1,8 +1,16 @@
+if (window.parent !== window && new URLSearchParams(location.search).get('embedded') === '1') document.body.classList.add('studio-embedded')
 const configs=[{operation:'divide',leftLabel:'总费用（元）',rightLabel:'人数',digits:2},{operation:'task',priceWen:0,delivery:'交付一张图片',inputLabel:'想画什么？',output:'image'},{operation:'none'}];
 const entries=[['报名费均摊器','输入总费用和人数，算出每人应付的金额。'],['图片生成','描述想看到的画面，交给好汉生成一张图片。'],['活动准备清单','出发前核对集合时间、地点和随身物品。']];
-try{const saved=JSON.parse(sessionStorage.getItem('juyi-armory-prototype-v2'));if(Array.isArray(saved))entries.forEach((_,i)=>{if(saved[i]?.config)configs[i]=saved[i].config;if(saved[i]?.deleted)entries[i]=null;else if(typeof saved[i]?.title==='string'&&typeof saved[i]?.desc==='string')entries[i]=[saved[i].title,saved[i].desc]})}catch{}
+const many=new URLSearchParams(location.search).get('many')==='1'
+if(many){
+  entries.push(null); configs.push(null)
+  for(let i=5;i<=105;i++){
+    entries.push([`活动清单 ${i}`,`第 ${i} 期出发前检查`]); configs.push({operation:'none'})
+  }
+}
+try{const saved=JSON.parse(sessionStorage.getItem(many?'juyi-armory-many-v1':'juyi-armory-prototype-v2'));if(Array.isArray(saved))entries.forEach((_,i)=>{if(saved[i]?.config)configs[i]=saved[i].config;if(saved[i]?.deleted)entries[i]=null;else if(typeof saved[i]?.title==='string'&&typeof saved[i]?.desc==='string')entries[i]=[saved[i].title,saved[i].desc]})}catch{}
 const key=new URLSearchParams(location.search).get('tool');
-if(/^[012]$/.test(key)&&entries[Number(key)]){const i=Number(key);document.title=entries[i][0]+' · 草稿预览';document.querySelector('h1').textContent=entries[i][0];document.querySelector('#description').textContent=entries[i][1];const cfg=configs[i],panel=document.querySelector('.tool-panel');
+if(/^\d{1,3}$/.test(key)&&entries[Number(key)]){const i=Number(key);document.title=entries[i][0]+' · 草稿预览';document.querySelector('h1').textContent=entries[i][0];document.querySelector('#description').textContent=entries[i][1];const cfg=configs[i],panel=document.querySelector('.tool-panel');
   document.querySelector('.tool-nav').remove();document.querySelector('.tool-heading').remove();mountToolHeader(document.querySelector('main'),{title:entries[i][0],description:entries[i][1],price:cfg.operation==='task'?cfg.priceWen:null,draft:true});
   const label=(text,el)=>{const l=document.createElement('label');l.className='tool-field';l.append(text,el);panel.append(l)};
   if(cfg.operation==='task'){label(cfg.inputLabel,document.createElement('textarea'));const button=document.createElement('button');button.className='tool-primary';button.disabled=true;button.textContent=`确认按 ${cfg.priceWen} 文办理`;panel.append(button)}

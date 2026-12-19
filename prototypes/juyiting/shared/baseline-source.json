@@ -1,252 +1,108 @@
 {
-  "purpose": "current UI baseline, not a new design",
-  "capturedOn": "2026-10-04",
+  "saved_on": "2026-12-15",
+  "timezone": "Asia/Shanghai",
+  "release": "cyf-burst1215-web01",
+  "web_version": "1.16.164",
+  "web_commit": "abd60663c1c59ff155ddb5bed9f698594ccf1820",
+  "web_tree": "ac3da63481bca5d33a87ae6932f9aa066116c20a",
   "site": "https://kit.chaoyoufan.cn/juyiting",
-  "verifiedPublicEntry": "index-DkgwOF9D.js",
-  "sourceBinding": "served asset names and deployed CSS sha256; no claim that latest develop is deployed",
-  "pages": [
-    "home",
-    "tasks",
-    "create",
-    "agents",
-    "detail",
-    "chat",
-    "workspace",
-    "mine",
-    "materials",
-    "reference"
+  "viewports": [
+    "1440x900",
+    "390x844"
   ],
-  "records": [
-    {
-      "kind": "deployed-css",
-      "file": "index-BrkR_YMh.css",
-      "sha256": "8bd1b998017cfde2a257c1a28926e05a99cfe8bc63cf1cc18200a28a9ea1a76a"
-    },
-    {
-      "kind": "deployed-css",
-      "file": "SideMenu-BH98P0VF.css",
-      "sha256": "bbc10f0db72b01d298696442ac30a728327c950ed27796c2d00f239809de450d"
-    },
-    {
-      "kind": "deployed-css",
-      "file": "JuyiHallEntry-sScRnLId.css",
-      "sha256": "1ee11fa0c13ba811a39d2b4ba8309ed09eb7e688109ec4e0d9b485e3fb2f28f0"
-    },
-    {
-      "kind": "live-dom-snapshot",
-      "page": "home",
-      "viewport": "desktop",
-      "width": 1440,
-      "height": 1000,
-      "observedAt": "2026-10-04T03:02:44.340Z",
-      "source": "authenticated read-only browser",
-      "data": "account, task titles, file names, IDs, avatar and result image replaced with examples"
-    },
-    {
-      "kind": "live-dom-snapshot",
-      "page": "tasks",
-      "viewport": "desktop",
-      "width": 1440,
-      "height": 1000,
-      "observedAt": "2026-10-04T03:03:32.808Z",
-      "source": "authenticated read-only browser",
-      "data": "account, task titles, file names, IDs, avatar and result image replaced with examples"
-    },
-    {
-      "kind": "live-dom-snapshot",
-      "page": "create",
-      "viewport": "desktop",
-      "width": 1440,
-      "height": 1000,
-      "observedAt": "2026-10-04T03:03:20.109Z",
-      "source": "authenticated read-only browser",
-      "data": "account, task titles, file names, IDs, avatar and result image replaced with examples"
-    },
-    {
-      "kind": "live-dom-snapshot",
-      "page": "agents",
-      "viewport": "desktop",
-      "width": 1440,
-      "height": 1000,
-      "observedAt": "2026-10-04T03:03:44.314Z",
-      "source": "authenticated read-only browser",
-      "data": "account, task titles, file names, IDs, avatar and result image replaced with examples"
-    },
-    {
-      "kind": "live-dom-snapshot",
-      "page": "detail",
-      "viewport": "desktop",
-      "width": 1440,
-      "height": 1000,
-      "observedAt": "2026-10-04T03:02:44.109Z",
-      "source": "authenticated read-only browser",
-      "data": "account, task titles, file names, IDs, avatar and result image replaced with examples"
-    },
-    {
-      "kind": "live-dom-snapshot",
-      "page": "chat",
-      "viewport": "desktop",
-      "width": 1440,
-      "height": 1000,
-      "observedAt": "2026-10-04T03:05:31.888Z",
-      "source": "authenticated read-only browser",
-      "data": "account, task titles, file names, IDs, avatar and result image replaced with examples"
-    },
-    {
-      "kind": "live-dom-snapshot",
-      "page": "workspace",
-      "viewport": "desktop",
-      "width": 1440,
-      "height": 1000,
-      "observedAt": "2026-10-04T03:04:13.025Z",
-      "source": "authenticated read-only browser",
-      "data": "account, task titles, file names, IDs, avatar and result image replaced with examples"
-    },
-    {
-      "kind": "live-dom-snapshot",
-      "page": "mine",
-      "viewport": "desktop",
-      "width": 1440,
-      "height": 1000,
-      "observedAt": "2026-10-04T03:04:32.949Z",
-      "source": "authenticated read-only browser",
-      "data": "account, task titles, file names, IDs, avatar and result image replaced with examples"
-    },
-    {
-      "kind": "live-dom-snapshot",
-      "page": "materials",
-      "viewport": "desktop",
-      "width": 1440,
-      "height": 1000,
-      "observedAt": "2026-10-04T03:02:54.539Z",
-      "source": "authenticated read-only browser",
-      "data": "account, task titles, file names, IDs, avatar and result image replaced with examples"
-    },
-    {
-      "kind": "live-dom-snapshot",
-      "page": "reference",
-      "viewport": "desktop",
-      "width": 1440,
-      "height": 1000,
-      "observedAt": "2026-10-04T03:07:53.952Z",
-      "source": "authenticated read-only browser",
-      "data": "account, task titles, file names, IDs, avatar and result image replaced with examples"
-    },
-    {
-      "kind": "live-dom-snapshot",
-      "page": "home",
-      "viewport": "mobile",
-      "width": 390,
-      "height": 844,
-      "observedAt": "2026-10-04T03:05:58.826Z",
-      "source": "authenticated read-only browser",
-      "data": "account, task titles, file names, IDs, avatar and result image replaced with examples"
-    },
-    {
-      "kind": "live-dom-snapshot",
-      "page": "tasks",
-      "viewport": "mobile",
-      "width": 390,
-      "height": 844,
-      "observedAt": "2026-10-04T03:06:27.150Z",
-      "source": "authenticated read-only browser",
-      "data": "account, task titles, file names, IDs, avatar and result image replaced with examples"
-    },
-    {
-      "kind": "live-dom-snapshot",
-      "page": "create",
-      "viewport": "mobile",
-      "width": 390,
-      "height": 844,
-      "observedAt": "2026-10-04T03:06:26.902Z",
-      "source": "authenticated read-only browser",
-      "data": "account, task titles, file names, IDs, avatar and result image replaced with examples"
-    },
-    {
-      "kind": "live-dom-snapshot",
-      "page": "agents",
-      "viewport": "mobile",
-      "width": 390,
-      "height": 844,
-      "observedAt": "2026-10-04T03:06:38.855Z",
-      "source": "authenticated read-only browser",
-      "data": "account, task titles, file names, IDs, avatar and result image replaced with examples"
-    },
-    {
-      "kind": "live-dom-snapshot",
-      "page": "detail",
-      "viewport": "mobile",
-      "width": 390,
-      "height": 844,
-      "observedAt": "2026-10-04T03:07:18.749Z",
-      "source": "authenticated read-only browser",
-      "data": "account, task titles, file names, IDs, avatar and result image replaced with examples"
-    },
-    {
-      "kind": "live-dom-snapshot",
-      "page": "chat",
-      "viewport": "mobile",
-      "width": 390,
-      "height": 844,
-      "observedAt": "2026-10-04T03:05:47.133Z",
-      "source": "authenticated read-only browser",
-      "data": "account, task titles, file names, IDs, avatar and result image replaced with examples"
-    },
-    {
-      "kind": "live-dom-snapshot",
-      "page": "workspace",
-      "viewport": "mobile",
-      "width": 390,
-      "height": 844,
-      "observedAt": "2026-10-04T03:06:51.566Z",
-      "source": "authenticated read-only browser",
-      "data": "account, task titles, file names, IDs, avatar and result image replaced with examples"
-    },
-    {
-      "kind": "live-dom-snapshot",
-      "page": "mine",
-      "viewport": "mobile",
-      "width": 390,
-      "height": 844,
-      "observedAt": "2026-10-04T03:07:06.046Z",
-      "source": "authenticated read-only browser",
-      "data": "account, task titles, file names, IDs, avatar and result image replaced with examples"
-    },
-    {
-      "kind": "live-dom-snapshot",
-      "page": "materials",
-      "viewport": "mobile",
-      "width": 390,
-      "height": 844,
-      "observedAt": "2026-10-04T03:06:13.002Z",
-      "source": "authenticated read-only browser",
-      "data": "account, task titles, file names, IDs, avatar and result image replaced with examples"
-    },
-    {
-      "kind": "live-dom-snapshot",
-      "page": "reference",
-      "viewport": "mobile",
-      "width": 390,
-      "height": 844,
-      "observedAt": "2026-10-04T03:07:40.156Z",
-      "source": "authenticated read-only browser",
-      "data": "account, task titles, file names, IDs, avatar and result image replaced with examples"
-    }
+  "observedBoth": [
+    "agents",
+    "armory",
+    "catalog",
+    "chat",
+    "create",
+    "detail",
+    "file",
+    "help",
+    "home",
+    "idea",
+    "library",
+    "map",
+    "messages",
+    "mine",
+    "pending",
+    "private",
+    "profile",
+    "reader",
+    "results",
+    "running",
+    "schedules",
+    "tasks",
+    "workspace"
+  ],
+  "partial": [
+    "materials",
+    "skills"
+  ],
+  "structureOnly": [
+    "/profile"
+  ],
+  "visualOnly": [
+    "/login/index.html"
+  ],
+  "notLiveVerified": [
+    "public",
+    "public tools",
+    "write and error flows"
+  ],
+  "templates": [
+    "home shell",
+    "mine",
+    "workspace",
+    "create",
+    "schedules",
+    "messages"
   ],
   "localAssets": [
-    "/static/iconfont-_fvu1Lff.svg",
-    "/static/liangshan-hall-physical-bg-v1-ZLsp6lX5.png",
-    "/juyiting-portraits/thumbs/gongsunsheng.webp",
-    "/juyiting-portraits/thumbs/husanniang.webp",
-    "/juyiting-portraits/thumbs/likui.webp",
-    "/juyiting-portraits/thumbs/linchong.webp",
-    "/juyiting-portraits/thumbs/wuyong.webp",
-    "/juyiting-portraits/water-margin-atlas-001.png"
+    {
+      "path": "static/index-BccxsXs5.css",
+      "sha256": "e3f248578440074860538261744ca0975902e20778640ef602df42d64a45c8bc",
+      "offlineSha256": "028c5c1b9ce4c977203caa2bb4ee4a36be30214d066c60b72d5aae7a6ae61708"
+    },
+    {
+      "path": "static/HallMaterialPicker-BHw6m2Bc.css",
+      "sha256": "451f646ae10b3ecef90b49e50c0ae677386b976693ea7c5e9f87e05614c8b202",
+      "offlineSha256": "451f646ae10b3ecef90b49e50c0ae677386b976693ea7c5e9f87e05614c8b202"
+    },
+    {
+      "path": "static/JuyiHallEntry-DLHUpTv7.css",
+      "sha256": "872268fab2a0c9253c7afd45432ca5a2f3637f545f544ecc84b077f053e666d3",
+      "offlineSha256": "10ae74bc8400971059dcba14dad7b349f000908722142707ff6e09b67d825c9c"
+    },
+    {
+      "path": "static/SideMenu-BH98P0VF.css",
+      "sha256": "bbc10f0db72b01d298696442ac30a728327c950ed27796c2d00f239809de450d",
+      "offlineSha256": "bbc10f0db72b01d298696442ac30a728327c950ed27796c2d00f239809de450d"
+    },
+    {
+      "path": "static/AgentPanel-D3UISi2q.css",
+      "sha256": "ad514e9eceb3e5d772ba49264e23175907323fd54651d30ee7eaa2105ef3e285",
+      "offlineSha256": "ad514e9eceb3e5d772ba49264e23175907323fd54651d30ee7eaa2105ef3e285"
+    },
+    {
+      "path": "static/SkillManagement-CukQ_YfV.css",
+      "sha256": "82301b39732b9b56385e77694eb2bd16106f9b02acf51d66e3af680db369b93a",
+      "offlineSha256": "82301b39732b9b56385e77694eb2bd16106f9b02acf51d66e3af680db369b93a"
+    },
+    {
+      "path": "static/hall-overview-map-card-DzvUT-Mb.webp",
+      "sha256": "a6462ac61f870dbb0ccf0a212acc17540eacd55e2db61541b97d088dc76cccab",
+      "offlineSha256": "a6462ac61f870dbb0ccf0a212acc17540eacd55e2db61541b97d088dc76cccab"
+    },
+    {
+      "path": "static/iconfont-_fvu1Lff.svg",
+      "sha256": "cb7d7decf5f0613476bb7399c6e44377214eaca3c505ed0bd7e9eacfe2a64dc2",
+      "offlineSha256": "cb7d7decf5f0613476bb7399c6e44377214eaca3c505ed0bd7e9eacfe2a64dc2"
+    },
+    {
+      "path": "index.html",
+      "sha256": "cd3643c6b1f441edd5e90c5d4285ebfceecb13204bae18d77926aeb70d81f67e"
+    }
   ],
-  "runtimePolicy": "offline navigation only; CSP connect-src none; no authentication, task creation, Agent or Provider calls",
-  "limits": [
-    "No map gameplay, personal account editing, real file bytes or live generation",
-    "Existing labels and controls intentionally retained, including old reference-image entry",
-    "Readonly browsing attempted task recommendation POST; browser policy blocked it, not a product failure"
-  ]
+  "transformation": "CSS /static/ URLs made relative. Production index hash is provenance only. No session, live records or production app bundle."
 }

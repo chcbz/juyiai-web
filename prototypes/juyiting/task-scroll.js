@@ -8,7 +8,7 @@
     observer?.disconnect();
     const current = ++generation;
     original();
-    if (page !== 'tasks') return;
+    if (page !== 'tasks' || new URLSearchParams(location.search).get('paging') !== 'demo') return;
     const list = $('.task-list');
     if (!list) return;
     const seed = [...list.querySelectorAll('.task-card')];

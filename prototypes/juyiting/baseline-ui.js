@@ -22,6 +22,9 @@ function seedBaseline() {
 }
 function uiIcon(name) {
   const paths = {
+    eye:'M2 12Q12 -3 22 12Q12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
+    more:'M4 12h1m6.5 0h1m6.5 0h1',edit:'M4 16 16 4l4 4L8 20H4ZM13 7l4 4',
+    trash:'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',restore:'M4 5v6h6M4 11a8 8 0 1 1 1 6',
     upload:'M12 16V3m-5 5 5-5 5 5M4 16v5h16v-5',search:'M16 16l5 5M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0Z',
     home:'m3 10 9-7 9 7v10h-6v-7H9v7H3Z',
     folder:'M3 6h6l2 2h10v12H3Z',
@@ -71,12 +74,10 @@ function supplementalRoot() {
 }
 function card(title,text,action,extra='') {return `<article class="baseline-card"><h3>${esc(title)}</h3><p>${esc(text)}</p>${action?button('打开','ui-go',`data-page="${action}" ${extra}`):''}</article>`;}
 function renderSupplement() {
-  document.title=labels[page]+' · 聚义界面基准 2026-10-06（离线示例）';
+  document.title=labels[page]+' · 聚义工作台（离线示例）';
   $('.workbench-message-action')?.setAttribute('data-prototype-page','messages');
   $$('.workbench-account-action,.workbench-sidebar-account').forEach(e=>e.dataset.prototypePage='account');
   $('.workbench-map-entry')?.setAttribute('data-prototype-page','map');
-  const grid=$('.mine-grid');if(grid&&!grid.querySelector('[data-armory-link]')){const b=document.createElement('button');b.dataset.armoryLink='true';b.textContent='兵工坊';b.onclick=()=>location.assign('armory.html');grid.append(b)}
-  $$('.mine-grid button').forEach(e=>{const text=e.textContent;if(text.includes('典籍阁'))e.dataset.prototypePage='library';else if(text.includes('消息'))e.dataset.prototypePage='messages';else if(text.includes('实景'))e.dataset.prototypePage='map';else if(text.includes('个人中心'))e.dataset.prototypePage='account';});
   if(page==='agents') $$('.panel-toolbar button').filter(e=>e.textContent.includes('招贤令')).forEach(e=>e.dataset.prototypePage='catalog');
   if(page==='workspace') $$('.treasure-file-row').forEach((row,i)=>row.insertAdjacentHTML('beforeend',button('版本与管理','ui-file',`data-id="${[...catalog,...state.saved.map(asset)][i]?.id||'ref-brief'}"`)));
   if(['library','messages','catalog','map','help','file','reader','account'].includes(page)) {
@@ -92,7 +93,7 @@ function renderSupplement() {
     if(page==='help')root.innerHTML+=`<ol><li>在办事页描述需求，资料可选。</li><li>在点将册显式选择好汉，进入议事。</li><li>文字、资料与语音草稿通过同一个输入框处理。</li><li>议事中查看成果，事项详情中验收。</li></ol>${button('开始体验','ui-go','data-page="home"')}`;
   }
   // Stable provenance is visible without introducing a new top-level navigation system.
-  const note=document.createElement('small');note.className='baseline-provenance';note.textContent='界面基准 · 2026-10-06 · 示例数据';document.body.append(note);
+  const note=document.createElement('small');note.className='baseline-provenance';note.textContent='离线示例';document.body.append(note);
 }
 document.addEventListener('click',event=>{
   const target=event.target.closest('button,[data-action]');if(!target||target.disabled)return;

@@ -1,4 +1,10 @@
-# 聚义厅交互原型（固定入口）
+# 聚义AI · 工作台离线原型
+
+2026-12-15 对照生产 Web 1.16.164。固定入口 [index.html](index.html#home)，[我的](index.html#mine) 可进入兵工坊、定时任务等八项；[页面索引](pages.html) 列出 P01–P24 和 S01–S27。桌面及手机均使用这一份原型。
+
+运行 `python3 serve-preview.py --port 18786` 后访问 `http://localhost:18786/index.html#mine`。详见 [现行规格](specs/prototype-spec.md)、[基线](baseline-source.json) 与 [实页记录](shared/baseline-source.json)。业务数据、文件、权限与写入均为本地模拟。2026-12-16 更新[内容与密议](index.html?with=ledger#private)提案（未上线）：一个可拖动的密议图标，按需展开[多好汉列表](index.html?with=ledger&focus=list#private)，宽屏右侧面板、手机底部弹层。点好汉普通聊天，点内容卡片围绕当前内容密议。[体验多来源未读](index.html?with=ledger&focus=list&scenario=inbox&reset=1#private)：点吴用右侧的红色数字，分别打开普通密议、家庭记账本和共读。[生产流程对照](armory.html?flow=live) 保留普通密议。
+
+## 历史增量记录（非当前版本声明）
 
 2026-11-09 使用帮助：`index.html#help` 为帮助首页，`#mine` 可体验使用帮助入口。支持分类/搜索、9篇示例文章、四步引导、业务原型导航及反馈空输入/失败保留。仅离线演示，不提交反馈或调用业务接口；产品代码未修改。手机390px与桌面1440px检查及截图见 `specs/juyiting-ui-baseline-20261006/evidence/help-center-20261109/`（根仓库路径）。
 
@@ -6,7 +12,7 @@
 
 当前增量（2026-10-18）：统一批次验收复核、成果组级操作行、任务技能条、异常/历史、多事项消息、PDF分页、文件新版本、长名册及验收帮助。保留直接议事修改、含糊表达澄清、显式验收。固定示例见文字规格；这是离线演示，不是真实意图识别或生产已修。
 
-文字规格：`/home/isp/wsps/cyf/web/prototypes/juyiting/specs/prototype-spec.md`；本次优化完整变更方案：`/home/isp/wsps/cyf/specs/juyiting-ui-baseline-20261006/optimization/change-plan.md`；任务基线与核对记录也在该方案目录，不属于原型规格目录。规格覆盖19页与15类共用卡片/控件。
+文字规格：`/home/isp/wsps/cyf/web/prototypes/juyiting/specs/prototype-spec.md`；本次优化完整变更方案：`/home/isp/wsps/cyf/specs/juyiting-ui-baseline-20261006/optimization/spec.md`；任务基线与核对记录也在该方案目录，不属于原型规格目录。规格覆盖19页与15类共用卡片/控件。
 
 唯一维护目录：`/home/isp/wsps/cyf/web/prototypes/juyiting/`。不要另建日期版原型。
 

@@ -53,6 +53,7 @@
  const destinations = {home:'home',tasks:'list',workspace:'folder',mine:'user',agents:'users',catalog:'users',
   library:'book',reader:'book',messages:'bell',map:'map',help:'help',account:'user',chat:'chat',detail:'eye',results:'acceptance',public:'chat',create:'plus',login:'shield'};
  function recipe(b) {
+  if(b.closest('.mine-grid,.hall-workbench-sidebar,.hall-app-header,.workbench-mobile-nav,.hall-draft-editor,.schedules') || b.matches('.overview-quick-request button,.overview-list-heading button,.overview-resource button,.overview-aside button'))return null;
   const action=b.dataset.action||'';
   if(b.closest('.login-scene')||b.matches('[role="switch"],.material-item,.material-row,.recommendation-options button,.history-item,.composer-file-name'))return null;
   if(b.classList.contains('workbench-brand'))return null;

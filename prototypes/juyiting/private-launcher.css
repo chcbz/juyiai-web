@@ -1,0 +1,104 @@
+#pm-launch {
+  position: fixed;
+  z-index: 2100;
+  bottom: calc(22px + env(safe-area-inset-bottom));
+  right: 22px;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0;
+  margin: 0;
+  border: 1px solid #dbc9b8;
+  border-radius: 50%;
+  cursor: pointer;
+  color: #933e2b;
+  background: #fffdf6;
+  box-shadow:
+    0 3px 14px #4c2a1824,
+    0 1px 3px #48311c12;
+  touch-action: none;
+  user-select: none;
+}
+#pm-launch[data-side='left'] {
+  left: 18px;
+  right: auto;
+}
+#pm-launch:hover {
+  background: #faf0e5;
+  border-color: #ba816c;
+}
+#pm-launch:focus-visible {
+  outline: 2px solid #9c3f2a;
+  outline-offset: 3px;
+}
+#pm-launch sup,
+.pm-count {
+  display: inline-grid;
+  place-items: center;
+  color: #fff;
+  background: #b43725;
+  border-radius: 20px;
+  font: 600 11px/1 system-ui;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  box-sizing: border-box;
+}
+#pm-launch sup {
+  position: absolute;
+  right: -3px;
+  top: -3px;
+  box-shadow: 0 0 0 2px #fffdf6;
+}
+#pm-launch sup:empty,
+#pm-launch[hidden],
+.pm-frame[hidden],
+body:has(dialog[open]) #pm-launch {
+  display: none !important;
+}
+iframe.pm-frame {
+  position: fixed;
+  z-index: 2101;
+  right: 16px;
+  bottom: 16px;
+  width: min(416px, 100vw);
+  height: min(780px, calc(100dvh - 32px));
+  margin: 0;
+  border: 1px solid #ded8ca;
+  box-shadow: 0 9px 46px #31291e26;
+  border-radius: 18px;
+  background: #fffefa;
+  box-sizing: border-box;
+}
+@media (max-width: 799px) {
+  #pm-launch {
+    right: 16px;
+  }
+  iframe.pm-frame {
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    height: min(68dvh, 650px);
+    border-radius: 20px 20px 0 0;
+    border-bottom: 0;
+    box-shadow: 0 -8px 36px #34241820;
+  }
+}
+iframe.pm-frame.pm-full {
+  width: 100%;
+  height: 100dvh;
+  inset: 0;
+  border-radius: 0;
+  border: 0;
+}
+
+.pm-backdrop:not([hidden]) {
+  position: fixed;
+  inset: 0;
+  z-index: 2100;
+  background: #29271f33;
+  touch-action: none;
+}

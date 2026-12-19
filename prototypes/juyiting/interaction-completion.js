@@ -1,8 +1,8 @@
 'use strict';
 // Latest UI stays authoritative. This file only completes OFFLINE, local interactions.
-const prototypePages=[['办事','home'],['事项','tasks'],['提出需求','create'],['好汉名册','agents'],['事项详情','detail'],['事项议事','chat'],['密议','private'],['厅前公议','public'],['资料','workspace'],['资料详情','file'],['我的','mine'],['典籍阁','library'],['阅读器','reader'],['消息','messages'],['招贤令','catalog'],['厅中实景','map'],['使用帮助','help'],['个人中心入口','account'],['正式成果','results']];
+const prototypePages=[['办事','home'],['事项','tasks'],['提出需求','create'],['好汉名册','agents'],['事项详情','detail'],['事项议事','chat'],['密议','private'],['厅前公议','public'],['资料','workspace'],['资料详情','file'],['我的','mine'],['典籍阁','library'],['阅读器','reader'],['定时任务','schedules'],['待办提醒','messages'],['招贤令','catalog'],['厅中实景','map'],['使用帮助','help'],['个人中心','account'],['正式成果','results']];
 function seedBaseline(){
- if(state.initializedScenario){if(page==='private'&&!state.privateChats[state.privateAgentId]){state.privateAgentId='0';state.privateChats['0']={agent:{id:'0',name:'宋江'},messages:[],outputs:[],delivery:[],chatDraft:'',chatFiles:[],quote:null,pending:false};}return;}
+ if(state.initializedScenario){if(page==='private'&&!state.privateChats[state.privateAgentId]){state.privateAgentId='3';state.privateChats['3']={agent:{id:'3',name:'林冲'},messages:[],outputs:[],delivery:[],chatDraft:'',chatFiles:[],quote:null,pending:false};}return;}
  const scenario=selectedScenario;state.baselineScenario=scenario;state.initializedScenario=true;
   if (scenario === 'completed-review') {
     state.task={title:'方块改色与修改说明',description:'将蓝色方块改为红色，保留形状和画布尺寸，并附一份修改说明。',files:['ref-brief'],complete:true};
@@ -15,7 +15,7 @@ function seedBaseline(){
  if(scenario==='library-unavailable'){state.libraryTab='search';state.librarySearched=true;state.libraryQuery='自然活动';state.libraryError=true;}
  const formal=['chat','detail','results'].includes(page),privatePage=page==='private';
  if(formal){state.task={title:'自然观察活动资料',description:'画一只鸟，并整理一份活动方案。',files:['ref-brief'],complete:false};state.agent={id:'0',name:'宋江'};state.selectedAgent={...state.agent};state.messages=[{role:'USER',text:state.task.description,files:['ref-brief']},{role:'AGENT',text:'你期望什么风格？可以在同一话头继续补充。'}];}
- if(privatePage){state.selectedAgent={id:'0',name:'宋江'};state.privateAgentId='0';state.privateChats['0']={agent:{...state.selectedAgent},messages:[],outputs:[],delivery:[],chatDraft:'',chatFiles:[],quote:null,pending:false};}
+ if(privatePage){state.selectedAgent={id:'3',name:'林冲'};state.privateAgentId='3';state.privateChats['3']={agent:{...state.selectedAgent},messages:[],outputs:[],delivery:[],chatDraft:'',chatFiles:[],quote:null,pending:false};}
  const ctx=conversation();
  if(['chat','private','public'].includes(page)){
   if(scenario==='empty')ctx.messages=[];
@@ -64,7 +64,7 @@ syncCurrentComposer=function(panel){optimizedComposer(panel);const ctx=conversat
 const completionMore=showMore;
 showMore=function(){closeDiscussionTools($('.composer-more'));completionMore();$('.composer-more-panel .composer-add-materials')?.remove();const more=$('.composer-more');if(more)more.setAttribute('aria-expanded',String(!!$('.composer-more-panel')));};
 const optimizedSupplement=renderSupplement;
-renderSupplement=function(){if(page!=='detail')matterListReturn=null;optimizedSupplement();document.title=labels[page]+' · 界面优化基准（离线交互）';const note=$('.baseline-provenance');if(note)note.textContent='四阶段办事 · 2026-10-17 · 离线示例';
+renderSupplement=function(){if(page!=='detail')matterListReturn=null;optimizedSupplement();document.title=labels[page]+' · 界面优化基准（离线交互）';const note=$('.baseline-provenance');if(note)note.textContent='离线示例';
  $$('.workbench-account-action,.workbench-sidebar-account').forEach(e=>{e.disabled=false;e.dataset.prototypePage='account';});
  const brand=$('.workbench-brand');if(brand){brand.dataset.prototypePage='home';}
  if(page==='create'||unifiedTask()&&['chat','detail','results'].includes(page)){const crumb=$('.workbench-breadcrumb strong');if(crumb)crumb.textContent=page==='create'?'提出需求':'议事';if(page==='chat'){const title=$('#juyiting-floating-panel-title');if(title)title.textContent='议事';}}
@@ -76,7 +76,6 @@ renderSupplement=function(){if(page!=='detail')matterListReturn=null;optimizedSu
  if(page==='library')renderLibrary();
  if(page==='reader')renderReader();
  if(page==='messages')renderMessages();
- if(page==='mine'){const root=$('.hall-mine-page');if(root&&!$('[data-action="complete-entries"]',root))root.insertAdjacentHTML('beforeend',`<div class="mmd baseline-extra">${button('全部入口','complete-entries')}${button('页面与状态索引','complete-index')}</div>`);}
  if(page==='help'){const root=$('.baseline-page');if(root)root.insertAdjacentHTML('beforeend',`<div class="mmd baseline-extra">${button('全部入口','complete-entries')}${button('页面与状态索引','complete-index')}</div>`);}
  refreshAllPageSurfaces();
  syncProductionNavigation();
@@ -181,9 +180,10 @@ let taskSearchDraft=null,taskSecondaryExpanded=null;
 const taskStatusLabel=name=>name==='待确认承办'?'待承办':name;
 function applyTaskFilters(){
  const rows=listedMatters(),query=(state.taskSearch||'').trim().toLowerCase();let visible=0;
- for(const card of $$('.task-card')){
-  const row=rows.find(r=>r.key===card.dataset.matterKey),ctx=row?.ctx;
-  const match=!!ctx&&matchesMatterFilter(ctx,state.taskFilter)&&(!state.taskAgent||String(ctx.agent?.id??'')===state.taskAgent)&&(!query||[ctx.task.id,ctx.task.title,ctx.task.description].join(' ').toLowerCase().includes(query));
+ const results=rows.filter(({ctx})=>matchesMatterFilter(ctx,state.taskFilter)&&(!state.taskAgent||String(ctx.agent?.id??'')===state.taskAgent)&&(!query||[ctx.task.id,ctx.task.title,ctx.task.description,ctx.task.createdAt].join(' ').toLowerCase().includes(query)));
+ const keys=new Set(results.map(r=>r.key));
+ for(const card of $$('.task-list .task-card')){
+  const match=keys.has(card.dataset.matterKey);
   card.hidden=!match;card.style.display=match?'':'none';if(match)visible++;
  }
  const empty=$('.baseline-empty');if(empty){
@@ -206,7 +206,6 @@ function simplifyHome(){
  const title=$('.overview-start-copy h2,.overview-start-copy h3');if(title)title.textContent='你想办成什么事？';
  const next=$('.overview-quick-request button.primary');if(next)next.textContent='开始办事';
 
- const intro=$('.overview-start-copy>p');if(intro)intro.textContent='点击“开始办事”先保存需求，确认承办后再交给好汉。补充要求、查看成果和验收都在议事中完成。';
  const all=$('.overview-list-heading [data-prototype-page="tasks"]');if(all)all.textContent='查看全部事项';
  const refresh=$$('.overview-list-heading button').find(b=>b.textContent==='刷新');if(refresh)refresh.dataset.action='complete-task-refresh';
  $$('.overview-tabs button').forEach((b,i)=>{b.textContent=['最近事项','待我处理','已归档'][i];});
@@ -214,19 +213,22 @@ function simplifyHome(){
  const rows=listedMatters().filter(({ctx})=>tab===0||tab===2&&ctx.task.archived||tab===1&&!ctx.task.archived&&(['待确认承办','进行中'].includes(listedMatterStatus(ctx))||!ctx.pending&&ctx.operation?.stage!=='pending'&&(listedMatterStatus(ctx)==='待验收'||!!matterAttentionReason(ctx))))
   .sort((a,b)=>(b.ctx.task.updatedAt||0)-(a.ctx.task.updatedAt||0)).slice(0,5);
  if(tab===1)rows.reverse();
- const section=$('.overview-section');if(section){section.innerHTML=rows.map(({key,ctx})=>`<article class="overview-item"><div class="overview-item-copy"><strong>${esc(ctx.task.title)}</strong><p>事项 · ${esc(ctx.agent?.name||'待安排')}</p><span class="overview-status">${esc(listedMatterStatus(ctx))}</span></div>${button('查看事项','complete-open-matter',`data-matter-key="${esc(key)}"`)}</article>`).join('')||`<p class="simplify-home-empty" role="status">${tab===1?'暂时没有需要你处理的事项。':tab===2?'暂无已归档事项。':'还没有事项，从上方提出第一个需求。'}</p>`;scoped(section,'data-v-d13db084');}
+ const section=$('.overview-section');if(section){section.innerHTML=rows.map(({key,ctx})=>`<article class="overview-item"><div class="overview-item-copy"><div class="overview-item-title"><strong>${esc(ctx.task.title)}</strong><span class="overview-status">${esc(listedMatterStatus(ctx))}</span></div><p>事项 · ${esc(ctx.agent?.name||'待安排')}</p><details class="overview-technical"><summary>事项信息</summary><small>离线示例 · 不读取真实任务</small></details></div>${button('查看事项','complete-open-matter',`data-matter-key="${esc(key)}"`)}</article>`).join('')||`<p class="simplify-home-empty" role="status">${tab===1?'暂时没有需要你处理的事项。':tab===2?'暂无已归档事项。':'还没有事项，从上方提出第一个需求。'}</p>`;scoped(section,'data-v-d13db084');}
 }
 function renderInteractiveList(){
  if(page==='home'){simplifyHome();return;}
  if(page!=='tasks')return;
  // Opening an existing fixture does not move it to the top of the task list.
  const rows=listedMatters(),keys=Object.keys(state.matterLibrary),list=$('.task-list');
- rows.sort((a,b)=>keys.indexOf(a.key)-keys.indexOf(b.key));
+ // The undated sample matters are placed between today's and earlier scheduled work.
+ const rank=r=>r.ctx.task.createdAt?-Number(r.ctx.task.createdAt.replace(/\D/g,'')):keys.indexOf(r.key)-12170000;
+ rows.sort((a,b)=>rank(a)-rank(b));
  if(list){
-  list.innerHTML=rows.map(({key,ctx,current})=>`<article class="task-card${current?' selected':''}" data-matter-key="${esc(key)}" data-action="complete-open-matter" tabindex="0" role="button" aria-label="查看事项：${esc(ctx.task.title)}"><div class="task-head"><strong>${esc(ctx.task.title)}</strong><span class="${listedMatterClass(ctx)}">${esc(listedMatterStatus(ctx))}</span></div>${ctx.task.description?.trim()&&ctx.task.description.trim()!==ctx.task.title?.trim()?`<p class="task-excerpt">${esc(ctx.task.description)}</p>`:''}${matterAttentionReason(ctx)?`<p class="matter-attention-reason">${esc(matterAttentionReason(ctx))}</p>`:''}<div class="task-meta">${ctx.agent?`<span>承办：${esc(ctx.agent.name)}</span>`:''}<span>#${esc(ctx.task.id||key)}</span>${ctx.task.archived?'<span>已归档</span>':''}${(ctx.task.requiredAbilities||[]).map(a=>`<span class="task-skill">${esc(a)}</span>`).join('')}</div></article>`).join('')+'<div class="mmd baseline-empty empty-list" role="status" hidden></div>';
+  list.innerHTML=rows.map(({key,ctx,current})=>`<article class="task-card${current?' selected':''}" data-matter-key="${esc(key)}" data-action="complete-open-matter" tabindex="0" role="button" aria-label="查看事项：${esc(ctx.task.title)}"><div class="task-head"><strong>${esc(ctx.task.title)}</strong><span class="${listedMatterClass(ctx)}">${esc(listedMatterStatus(ctx))}</span></div>${ctx.task.description?.trim()&&ctx.task.description.trim()!==ctx.task.title?.trim()?`<p class="task-excerpt">${esc(ctx.task.description)}</p>`:''}${matterAttentionReason(ctx)?`<p class="matter-attention-reason">${esc(matterAttentionReason(ctx))}</p>`:''}<div class="task-meta">${ctx.task.createdAt?`<span>${esc(ctx.task.createdAt)}</span>`:''}${ctx.agent?`<span>承办：${esc(ctx.agent.name)}</span>`:''}<span>#${esc(ctx.task.id||key)}</span>${ctx.task.archived?'<span>已归档</span>':''}${(ctx.task.requiredAbilities||[]).map(a=>`<span class="task-skill">${esc(a)}</span>`).join('')}</div></article>`).join('')+'<div class="mmd baseline-empty empty-list" role="status" hidden></div>';
   scoped(list,'data-v-9209fea5');
  }
  const tabs=$('.task-status-tabs');
+ if(!state.taskFilter&&new URLSearchParams(location.search).get('show')==='completed')state.taskFilter='已完成';
  const activeSecondary=state.taskFilter==='异常/历史';
  if(['待承办','待确认承办',''].includes(state.taskFilter||''))state.taskFilter='待确认承办';
  if(['待开工（已点将）','筹划中','议事中','办理中','需处理','受阻','待澄清'].includes(state.taskFilter))state.taskFilter='进行中';
@@ -313,7 +315,7 @@ async function importComposerImages(input){
  finally{ctx.materialImportPending=false;persist();if(conversation()===ctx&&page===currentPage&&ctx.topicId===topic)renderChat();}
 }
 document.addEventListener('change',event=>{if(event.target.matches('[data-composer-images]'))importComposerImages(event.target);});
-window.addEventListener('resize',()=>{if(!$('.material-picker-dialog[open]')&&$('.chat-panel'))renderComposerMaterialActions($('.chat-panel'),conversation().pending||!!(conversation().task?.complete||conversation().task?.cancelled));});
+window.addEventListener('resize',()=>{if(typeof $!=='function')return;if(!$('.material-picker-dialog[open]')&&$('.chat-panel'))renderComposerMaterialActions($('.chat-panel'),conversation().pending||!!(conversation().task?.complete||conversation().task?.cancelled));});
 async function addLocalFiles(selected){
  const files=[...selected],d=$('.material-picker-dialog'),current=picker;
  if(!files.length||!d||current.uploading)return;
@@ -344,24 +346,24 @@ function renderLibrary(){
  if(tab==='reader'&&new URLSearchParams(location.search).get('readerProgress')==='error'&&!state.readerProgressRecovered)$('.archive-shelf',root)?.insertAdjacentHTML('afterbegin',`<div class="archive-error" role="alert"><p>阅读进度暂未保存，原书位置已保留。请重试保存后再切换典籍。（离线示例）</p>${button('重试保存进度','complete-reader-progress-retry')}</div>`);
  scoped(root,'data-v-1c1bde34');if($('.archive-reader',root))scoped($('.archive-reader',root),'data-v-6cf6adee');if($('[data-library-source]'))$('[data-library-source]').value=state.librarySource||'all';const form=$('.library-search',root);if(form)form.addEventListener('submit',e=>{e.preventDefault();state.libraryQuery=$('input',form).value;state.librarySearched=true;state.libraryError=false;render();});
 }
-function renderReader(){
+function renderReader(container){
  const iconButton=(label,icon,action,extra='')=>button(uiIcon(icon),action,`class="reader-icon-button" aria-label="${label}" title="${label}" ${extra}`);
- const root=$('.baseline-page');if(!root)return;state.reader||={chapter:1,bookmarks:[],notes:''};const r=state.reader;
+ const root=container||$('.baseline-page');if(!root)return;state.reader||={chapter:1,bookmarks:[],notes:''};const r=state.reader;
  root.classList.add('all-reader');root.innerHTML=`<section class="archive-reader-fullscreen all-reader-frame"><header class="reader-header">${iconButton('返回典籍列表','back','ui-go','data-page="library"')}<div class="reader-heading"><p class="reader-kicker">固定典籍 · 离线排版样例</p><h3 id="archive-reader-title">水滸傳</h3></div><div class="reader-header-actions"><span class="save-state">仅存于本原型</span>${iconButton('典籍目录','list','complete-toc')}${iconButton('阅读笔记','note','complete-reader-notes','aria-expanded="'+!!r.notesOpen+'"')}</div></header><div class="reader-layout ${r.notesOpen?'notes-open':''}"><article class="reader-content baseline-reader" tabindex="0"><h4>第${r.chapter}回 · 阅读排版示例</h4><p>以下是原型专用示例，不复制账号的阅读记录、手札或真实文件。</p><p>山间清晨，同行者整理一路的见闻，把需要进一步核实的内容记在纸上。阅读时可查看目录、留下书签，并将所选内容带入需求草稿。</p><p>这一页演示正文的字号、行距和独立滚动。切换章回后，书签和手札仍保存在当前原型会话中，不发送给生产服务。</p><p>想继续处理相关资料时，引用到需求即可。系统推荐承办后，由你确认，后续补充和结果都在同一议事中继续。</p></article><aside class="reader-notes" ${r.notesOpen?'':'data-desktop-notes'}><h4>私人手札</h4><textarea aria-label="手札草稿" placeholder="记录此处所思，仅存本地原型。">${esc(r.notes||'')}</textarea>${iconButton('保存笔记','save','complete-reader-save')}<p class="reader-note-status" role="status">${r.notes?'已有本地手札':'尚未记录手札'}</p><h4>引用与提问</h4><p>引用示例段落起草需求，不会自动发送给好汉。</p>${iconButton('引用当前段落起草交办','quote','complete-reader-cite')}</aside></div><footer class="reader-footer" aria-label="阅读操作">${iconButton('引用当前段落起草交办','quote','complete-reader-cite')}${iconButton('继续阅读','play','complete-reader-continue')}${iconButton('上一回','chevronLeft','complete-chapter',`data-chapter="${r.chapter-1}" ${r.chapter===1?'disabled':''}`)}${iconButton('下一回','chevronRight','complete-chapter',`data-chapter="${r.chapter+1}" ${r.chapter===2?'disabled':''}`)}${iconButton('添加书签','bookmark','complete-bookmarks')}</footer></section>`;
  scoped(root,'data-v-6cf6adee');
 }
 function renderMessages(){
  const root=$('.baseline-page');if(!root)return;root.classList.add('all-messages');
- const rows=listedMatters().filter(({ctx})=>!ctx.task.complete&&!ctx.task.cancelled&&(['待确认承办','待验收'].includes(listedMatterStatus(ctx))||!!matterAttentionReason(ctx)));
+ const rows=selectedScenario==='empty'?[]:listedMatters().filter(({ctx})=>!ctx.task.complete&&!ctx.task.cancelled&&(['待确认承办','待验收'].includes(listedMatterStatus(ctx))||!!matterAttentionReason(ctx)));
  root.innerHTML=`<section class="hall-overview is-messages"><div class="overview-list-heading"><h3>待我处理</h3>${button('刷新','complete-task-refresh')}</div><div class="overview-list">${rows.map(({key,ctx})=>`<article class="overview-item" data-message-matter="${esc(key)}"><div class="overview-item-copy"><strong>${esc(ctx.task.title)}</strong><p>事项 · ${esc(ctx.agent?.name||'待安排')}</p><span class="overview-status">${esc(listedMatterStatus(ctx))}</span>${matterAttentionReason(ctx)?`<p>${esc(matterAttentionReason(ctx))}</p>`:''}</div>${button(listedMatterStatus(ctx)==='待验收'?'查看待验收成果':!ctx.agent?'确认承办':'查看原因','complete-open-matter',`data-matter-key="${esc(key)}"`)}</article>`).join('')||'<div class="all-empty" role="status"><h3>暂时没有待我处理的事项</h3><p>需要补充或核对结果时，会集中出现在这里。</p></div>'}${state.draft.trim()?`<article class="overview-item" data-message-draft><div><strong>未提交的需求草稿</strong><p>${esc(state.draft)}</p></div>${button('继续填写','complete-go','data-page="create"')}</article>`:''}</div><p class="all-boundary-note">本页聚合本地示例事项和草稿，不模拟服务器推送。</p></section>`;scoped(root,'data-v-d13db084');
 }
 
 function historyTitle(ctx){return ctx.topicTitle||ctx.messages.find(m=>m.role==='USER'&&m.text?.trim())?.text.trim().slice(0,48)||ctx.chatDraft?.trim().slice(0,48)||'未命名议事';}
 function historyTime(value){if(!value||Number.isNaN(new Date(value).getTime()))return '时间未记';return new Intl.DateTimeFormat('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value));}
-function hasCurrentTopic(ctx){return !!(ctx.topicId||ctx.messages.length||ctx.chatDraft?.trim()||ctx.chatFiles?.length);}
+function hasCurrentTopic(ctx){return !!(ctx.topicId||ctx.messages.length||ctx.toolCard||ctx.chatDraft?.trim()||ctx.chatFiles?.length);}
 function historySnapshot(ctx){
  ctx.topicId||='demo-topic-'+(++serial);
- return {id:ctx.topicId,title:historyTitle(ctx),updateTime:ctx.topicUpdatedAt||null,messages:structuredClone(ctx.messages),outputs:structuredClone(ctx.outputs),delivery:[...(ctx.delivery||[])],chatDraft:ctx.chatDraft,chatFiles:[...ctx.chatFiles],quote:ctx.quote};
+ return {id:ctx.topicId,title:historyTitle(ctx),updateTime:ctx.topicUpdatedAt||null,messages:structuredClone(ctx.messages),outputs:structuredClone(ctx.outputs),delivery:[...(ctx.delivery||[])],toolCard:ctx.toolCard,chatDraft:ctx.chatDraft,chatFiles:[...ctx.chatFiles],quote:ctx.quote};
 }
 function historyRows(ctx){
  const rows=[...(ctx.histories||[])];if(hasCurrentTopic(ctx)){const current=historySnapshot(ctx);return [current,...rows.filter(h=>h.id!==current.id)].sort((a,b)=>(Date.parse(b.updateTime)||0)-(Date.parse(a.updateTime)||0));}return rows;
@@ -372,7 +374,7 @@ function startConversationTopic(ctx) {
  ctx.histories=ctx.histories||[];
  if(hasCurrentTopic(ctx)){const saved=historySnapshot(ctx);ctx.histories=ctx.histories.filter(h=>h.id!==saved.id);ctx.histories.push(saved);}
  Object.assign(ctx,{topicId:'demo-topic-'+(++serial),topicTitle:'',topicUpdatedAt:new Date().toISOString(),
-  messages:[],outputs:[],delivery:[],chatDraft:'',chatFiles:[],quote:null,pending:false,historyOpen:false});
+  toolCard:null,messages:[],outputs:[],delivery:[],chatDraft:'',chatFiles:[],quote:null,pending:false,historyOpen:false});
  return true;
 }
 function selectConversationTopic(ctx,id) {
@@ -382,7 +384,7 @@ function selectConversationTopic(ctx,id) {
  ctx.histories=ctx.histories.filter(h=>h.id!==id&&h.id!==active?.id);if(active)ctx.histories.push(active);
  Object.assign(ctx,{topicId:selected.id,topicTitle:selected.title,topicUpdatedAt:selected.updateTime||null,
   messages:structuredClone(selected.messages),outputs:structuredClone(selected.outputs),delivery:[...selected.delivery],
-  chatDraft:selected.chatDraft,chatFiles:[...selected.chatFiles],quote:selected.quote,historyOpen:false});
+  toolCard:selected.toolCard,chatDraft:selected.chatDraft,chatFiles:[...selected.chatFiles],quote:selected.quote,historyOpen:false});
  return true;
 }
 // End topic transition helpers.
@@ -435,6 +437,7 @@ document.addEventListener('click',event=>{
  if(action==='complete-record-archive'){dialog('收入案卷','<p>仅将本事项收入个人案卷，不改变已完成状态、成果或验收记录。</p>',button('确认收入案卷','complete-record-archive-confirm','class="mmd-primary"'));return;}
  if(action==='complete-record-archive-confirm'){state.task.archived=true;$('dialog[open]')?.close();persist();render();feedback('已收入案卷（仅离线演示）');return;}
  if(action==='complete-page-back'){
+  if(page==='private'&&history.state?.fromArmory){location.assign('armory.html');return;}
   const origin=page==='detail'&&t.dataset.page==='tasks'?matterListReturn:null;
   go(t.dataset.page);
   if(origin){const list=$('.task-list');if(list){taskScrollHost(list).scrollTop=origin.top;const card=[...list.querySelectorAll('.task-card:not([inert]):not([hidden])')].find(row=>row.dataset.matterKey===origin.key);(card||$('.task-assignee'))?.focus({preventScroll:true});}}
@@ -629,9 +632,9 @@ function confirmMatterAgent(){
  go('chat');sendUnifiedMessage(task.description,[...task.files],null);
 }
 function syncProductionNavigation(){
- const primary=['home','tasks','workspace','mine'];
+ const primary=['home','tasks','workspace','mine','schedules'];
  const fallback={create:'tasks',detail:'home',chat:'detail',private:'agents',public:'map',agents:'home',file:'workspace',reader:'library',results:'detail',library:'mine',messages:'home',catalog:'agents',map:'home',help:'mine',account:'mine'};
- const target=page==='detail'?'tasks':page==='chat'?'detail':(state.returnPages?.[page]||fallback[page]||'home');
+ const target=page==='detail'?(state.returnPages?.detail==='schedules'?'schedules':'tasks'):page==='chat'?'detail':(state.returnPages?.[page]||fallback[page]||'home');
  const crumb=$('.workbench-breadcrumb strong');if(crumb)crumb.textContent=labels[page];
  if(primary.includes(page))return;
  const modal=['agents','catalog','library','reader','messages','help','account','private','public','chat','create'].includes(page);
@@ -725,14 +728,7 @@ function sendUnifiedMessage(text,inputs=[],quote=null){
  },replyDemoDelay());
 }
 function sendUnifiedDraft(){if(state.pending||state.error)return;sendUnifiedMessage(state.chatDraft.trim(),state.chatFiles,state.quote);}
-function renderDraftPage(){
- const old=$('.hall-draft-editor')||$('.bounty-panel');if(!old)return;
- const root=document.createElement('section');root.className='hall-draft-editor hall-draft-editor--draft';root.setAttribute('aria-label','提出需求');old.replaceWith(root);
- const panel=root.closest('.floating-panel'),overlay=panel?.parentElement;if(panel){panel.className='floating-panel panel-draft layout-center-modal authenticated-draft-panel';const heading=$('.panel-title',panel);if(heading)heading.remove();}if(overlay){overlay.className='panel-overlay theme-workbench authenticated-draft-overlay';overlay.setAttribute('role','dialog');overlay.setAttribute('aria-modal','true');overlay.setAttribute('aria-label','提出需求');}
- const chips=state.draftFiles.length?state.draftFiles.map(id=>`<span>${esc(asset(id)?.name)} · v1（示例）</span>`).join(''):'<span class="muted">资料可稍后在议事中补充</span>';
- root.innerHTML=`<p class="draft-intro">说说你想办成的事，结果和后续修改都在同一段议事里。</p><form class="task-create-form"><label><span>需求描述</span><textarea name="taskDescription" placeholder="例如：把活动说明整理成一页简报，列出结论和待办。">${esc(state.draft)}</textarea></label><section class="draft-strip draft-materials"><div><h4>参考资料 <small>可选</small></h4><div class="draft-chips">${chips}</div></div>${button('添加资料','materials','data-context="draft"')}</section><details class="unified-optional"><summary>事项名称（可选）</summary><label><input name="taskTitle" aria-label="事项名称" placeholder="不填写时，按需求自动命名" value="${esc(state.title)}"></label></details><p class="draft-hint">点击开始办事即保存为待确认承办，在事项详情确认或另选系统推荐的承办好汉；信息不足会在议事中询问。</p><div class="draft-actions"><span data-draft-save-status class="muted">${demoDraftSaved()?'草稿已保存。':'离线原型，不调用模型、不扣费。'}</span>${button('保存草稿','complete-draft-save')}${button('开始办事','complete-draft-next','class="primary"')}</div></form>`;
- $('.task-create-form',root).addEventListener('submit',e=>{e.preventDefault();startUnifiedConversation();});
-}
+function renderDraftPage(){mountRequirementEditor();}
 function handleDraftAction(action,t){
  if(!action?.startsWith('complete-draft-'))return false;
  if(action==='complete-draft-save')saveDemoDraft();
@@ -841,14 +837,11 @@ function syncTaskToolbar(){
 
 // 2026-10-16: page-specific production structures, in the existing prototype only.
 function refreshAllPageSurfaces(){
- document.body.dataset.uiRevision='all-pages-20261016';document.body.dataset.currentPage=page;
- const navFamily={home:'overview',tasks:'tasks',create:'tasks',detail:'tasks',chat:'tasks',results:'tasks',workspace:'treasure',file:'treasure',mine:'mine',agents:'mine',catalog:'mine',library:'mine',reader:'mine',messages:'mine',help:'mine',account:'mine',private:'mine',public:'overview',map:'overview'};
+ document.body.dataset.uiRevision='workbench-1.16.164';document.body.dataset.currentPage=page;
+ const navFamily={home:'overview',tasks:'tasks',create:'tasks',detail:'tasks',chat:'tasks',results:'tasks',workspace:'treasure',file:'treasure',mine:'mine',schedules:'mine',agents:'mine',catalog:'mine',library:'mine',reader:'mine',messages:'mine',help:'mine',account:'mine',private:'mine',public:'overview',map:'overview'};
  $$('[data-workbench-tab]').forEach(e=>{e.toggleAttribute('aria-current',e.dataset.workbenchTab===navFamily[page]);if(e.hasAttribute('aria-current'))e.setAttribute('aria-current','page');});
  $$('.workbench-account-action,.workbench-sidebar-account').forEach(e=>{e.disabled=!['home','tasks','workspace','mine'].includes(page);if(!e.disabled)e.dataset.prototypePage='account';else delete e.dataset.prototypePage;e.title='个人中心';});
  const root=$('.baseline-page');
- if(page==='mine'){
-  const mine=$('.hall-mine-page');if(mine){mine.querySelectorAll('.baseline-extra').forEach(e=>e.remove());const grid=$('.mine-grid',mine);if(grid){const entries=[['agents','好汉名册','查看好汉本领与在线状态','account-circle-outline'],['library','典籍阁','阅读典籍、案卷与个人进度','notebook'],['messages','待办提醒','查看需要你处理的事项','bell-outline'],['map','厅中实景','进入梁山场景与地图','map-marker-outline'],['account','个人中心','钱袋、资料与账号安全','account-circle-outline']];grid.innerHTML=entries.map(([to,title,desc,icon])=>`<button type="button" data-action="complete-go" data-page="${to}" ><i class="var-icon var-icon--set var-icon-${icon}" aria-hidden="true"></i><span><strong>${title}</strong><small>${desc}</small></span></button>`).join('');installSchedulePreview(grid);}scoped(mine,'data-v-2ccfdada');mine.insertAdjacentHTML('beforeend',`<footer class="all-mine-links">${button('使用帮助','complete-go','data-page="help"')}${button('全部页面索引','complete-index')}</footer>`);}
- }
  if(page==='help'&&root){
   // Guidance keeps navigation as a visible, non-interactive reference.
   $$('.workbench-mobile-nav,.hall-workbench-sidebar').forEach(nav=>nav.setAttribute('inert',''));
@@ -857,15 +850,16 @@ function refreshAllPageSurfaces(){
   const steps=[['从办事页开始','在“办事”页写下目标，按需添加资料。点击“开始办事”先保存需求，确认承办后才交给好汉。'],['确认承办，再协作验收',`从${location}进入“事项”，打开需求，确认推荐好汉或另选。之后在原议事补充要求、查看结果和提出修改；成果提交后，查看并明确确认验收才算完成。`],['在资料页查找与复用',`从${location}进入“资料”，管理文件、查看成果，选择需要引用的固定版本。资料不是必选，添加资料不等于已经发送给好汉。`],['更多入口与使用帮助',mobile?'底部“我的”汇集好汉名册、典籍阁、待办提醒和厅中实景，也能重新打开“使用帮助”。点“稍后”仅收起本次引导；“跳过本版本”不影响手动重看。':'左侧“我的”汇集好汉名册、典籍阁和待办提醒；侧栏下方可进入厅中实景、重看“使用帮助”。点“稍后”仅收起本次引导；“跳过本版本”不影响手动重看。']];const n=Math.min(state.helpStep||0,steps.length-1);
   root.classList.add('all-help');root.innerHTML=`<section class="onboarding-dialog all-help-dialog" aria-labelledby="hall-onboarding-title"><div class="dialog-heading"><div><p class="eyebrow">聚义 · ${mobile?'手机端':'PC端'}使用指导</p><h1 id="hall-onboarding-title">${steps[n][0]}</h1></div></div><p class="intro">${steps[n][1]}</p><div class="all-guide-track" aria-label="引导进度">${steps.map((_,i)=>`<span class="${i<=n?'active':''}"></span>`).join('')}</div><p class="step-progress">第 ${n+1} 步，共 ${steps.length} 步</p><p class="all-boundary-note">只介绍入口，不会替你提交需求或发送消息。当前为离线原型，模拟登录成功后的指导；产品仅在登录成功并确认身份后自动展示，在入口可见时高亮定位，不可见时保留文字说明。</p><div class="dialog-actions">${button('稍后','complete-page-back',`data-page="${state.returnPages?.help||'home'}"`)}${button('跳过本版本','complete-page-back',`data-page="${state.returnPages?.help||'home'}"`)}${n?button('上一步','complete-help-step',`data-step="${n-1}"`):''}${n<steps.length-1?button('下一步','complete-help-step',`data-step="${n+1}" class="complete-button"`):button('我知道了','complete-go','data-page="home" class="complete-button"')}</div></section>`;
  }
- if(page==='account'&&root){root.classList.add('all-account');root.innerHTML=`<section class="all-account-card"><span class="all-persona-avatar" aria-hidden="true">我</span><h2>个人中心</h2><p>这是聚义外的账户模块入口。</p><section aria-label="文钱袋示例"><h3>钱袋 · 文</h3><p>可用 <strong>3500文</strong> · 已预占 <strong>0文</strong></p><p>收支记录：内测进厅活动 +3500文（离线示例，未真实发放）。</p><p>活动按使用当前系统领取，不区分注册时间；同活动每人一次。活动处理失败不妨碍进入聚义，下次进入可重试。</p><p>1人民币元＝100文；这里只展示整数文，不提供充值或提现。</p></section><p role="status">生产源码支持从首页进入个人中心；面板打开或语音交互锁定时暂不可进入。真实设置页面尚待核验。</p><div class="all-account-options">${['账户信息','授权管理','隐私设置'].map(x=>`<button disabled>${x}<small>原型暂未展示</small></button>`).join('')}</div><p class="all-boundary-note">此处仅说明入口边界，不代表生产账户功能不可用；不模拟未经核验的设置，也不读取或修改凭据。</p>${button('返回我的','complete-go','data-page="mine"')}</section>`;}
- if(page==='map'&&root){root.classList.add('all-map');document.body.append(root);root.innerHTML=`<section class="all-scene" aria-label="厅中实景静态原型"><img src="assets/hall-base-v3.webp" alt="现有梁山厅堂游戏底图；静态原型，非实时地图"><nav class="all-scene-tools" aria-label="实景工具"><strong>聚义</strong>${button('办事','complete-go','data-page="home"')}${button('消息','complete-go','data-page="messages"')}${button('资料','complete-go','data-page="workspace"')}${button('帮助','complete-go','data-page="help"')}</nav><div class="all-scene-spots">${button('点将册','complete-go','data-page="agents" class="scene-roster"')}${button('忠义堂公议','complete-go','data-page="public" class="scene-public"')}${button('悬赏榜','complete-go','data-page="tasks" class="scene-board"')}${button('典籍阁','complete-go','data-page="library" class="scene-library"')}</div><p class="all-scene-note">静态实景与入口演示 · 不运行游戏、坐标或联网好汉</p></section>`;}
+ if(page==='account'&&root){document.body.innerHTML=`<main class="profile-demo"><header><button data-prototype-page="mine">返回聚义</button><small>聚义 · 我的</small><h1>个人中心</h1>管好钱袋，安心办事。</header><section><h2>演示用户</h2><small>离线示例</small></section><section><h2>我的钱袋</h2><p>每一文，都有来处。</p>${button('查看钱袋（文）','complete-wallet')}</section><section><h2>基本资料</h2><p>昵称　演示用户</p></section><section><h2>登录与安全</h2>${button('退出登录','complete-account-signout')} ${button('退出所有设备','complete-account-signout')}</section></main>`}
+
+ if(page==='map'&&root){root.classList.add('all-map');document.body.append(root);root.innerHTML=`<section class="all-scene" aria-label="厅中实景静态原型"><img src="assets/hall-base-v3.webp" alt="现有梁山厅堂游戏底图；静态原型，非实时地图"><nav class="all-scene-tools" aria-label="实景工具"><strong>聚义</strong>${button('办事概览','complete-go','data-page="home"')}${button('个人中心','complete-go','data-page="account"')}${button('百宝箱','complete-go','data-page="workspace"')}${button('使用帮助','complete-go','data-page="help"')}</nav><div class="all-scene-spots">${button('好汉名册','complete-go','data-page="agents" class="scene-roster"')}${button('忠义堂公议','complete-go','data-page="public" class="scene-public"')}${button('事项','complete-go','data-page="tasks" class="scene-board"')}${button('典籍阁','complete-go','data-page="library" class="scene-library"')}</div><p class="all-scene-note">静态实景与入口演示 · 不运行游戏、坐标或联网好汉</p></section>`;}
  if(page==='workspace'){
   const intro=$('.treasure-intro');if(intro){$('h2',intro).textContent='我的资料';$('p',intro).textContent='按文件名查找，打开后可预览和选择版本。';}
   const input=$('.treasure-search input');if(input){input.value=state.workspaceQuery||'';input.enterKeyHint='search';input.setAttribute('aria-label','搜索文件名称');}
   const upload=$('.treasure-primary');if(upload)upload.dataset.action='complete-upload-panel';
   const form=$('.treasure-search');if(form)form.addEventListener('submit',e=>{e.preventDefault();e.stopImmediatePropagation();state.workspaceQuery=$('input',form).value;render();});
  }
- const note=$('.baseline-provenance');if(note)note.textContent='四阶段办事 · 2026-10-17 · 离线示例';
+ const note=$('.baseline-provenance');if(note)note.textContent='离线示例';
 }
 function handleAllPageAction(action,t){
  if(action==='complete-edit-requirement'){openMatterRequirementEditor(t.dataset.field);return true;}

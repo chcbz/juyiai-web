@@ -29,3 +29,4 @@
 .task-demo > .tool-panel{min-height:0;overflow-y:auto;overscroll-behavior-y:contain}
 .task-demo > :is(.tool-nav,.tool-intro,.activity-bar){flex:none}
 html:has(.task-demo),body:has(.task-demo){margin:0;overflow:hidden;overscroll-behavior-y:none}
+.studio-embedded .tool-nav,.studio-embedded a[href="armory.html"]{display:none}

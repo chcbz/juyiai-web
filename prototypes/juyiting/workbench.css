@@ -1,0 +1,163 @@
+/* Scope compatibility for elements added by the offline interaction handlers. */
+body[data-ui-revision] .baseline-provenance {
+  display: none;
+}
+body[data-ui-revision] .workbench-mobile-nav {
+  z-index: 10;
+}
+body[data-current-page='mine'] .hall-mine-page .mine-grid button {
+  box-shadow: none;
+}
+body[data-current-page='schedules'] .schedules article {
+  overflow-wrap: anywhere;
+}
+body[data-ui-revision] .juyi-page.home-overview {
+  height: 100dvh !important;
+  min-height: 0 !important;
+  overflow: hidden;
+}
+body[data-ui-revision] .hall-portrait-home.is-overview-home {
+  min-height: 0;
+  overflow-y: auto;
+}
+.tool-reference {
+  display: block;
+  color: #95482b;
+  overflow-wrap: anywhere;
+}
+.profile-demo {
+  height: 100dvh;
+  overflow: auto;
+  background: #f6f4ee;
+  color: #292f2c;
+  padding: 32px max(16px, calc((100vw - 840px) / 2));
+  font: 15px/1.65 system-ui;
+}
+.profile-demo section {
+  border: 1px solid #e3ded4;
+  border-radius: 16px;
+  background: #fffefa;
+  margin: 16px 0;
+  padding: 20px;
+}
+.profile-demo h1,
+.profile-demo h2 {
+  margin: 0;
+  font-family: serif;
+}
+.profile-demo h2 {
+  font-size: 20px;
+}
+.profile-demo button {
+  background: white;
+  color: #953e27;
+  padding: 10px 14px;
+  border: 1px solid #dedad0;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.profile-demo header button {
+  float: right;
+}
+.auth-preview {
+  height: 100dvh;
+  overflow: auto;
+  background: linear-gradient(white 32%, #e8ebff 32% 50%, white 50%);
+  color: #666;
+  font: 14px/1.6 system-ui;
+  padding: 50px 20px;
+}
+.auth-preview section {
+  background: white;
+  border: 1px solid #d5d5d5;
+  border-radius: 5px;
+  margin: auto;
+  max-width: 420px;
+  text-align: center;
+  padding: 64px 0 0;
+}
+.auth-preview h1 {
+  font: 24px serif;
+  margin: 0 0 32px;
+}
+.auth-preview label {
+  display: flex;
+  margin: 14px auto;
+  width: 224px;
+  align-items: center;
+  justify-content: space-between;
+}
+.auth-preview input {
+  width: 160px;
+  height: 32px;
+  border-radius: 5px;
+  background: white;
+  border: 1px solid #92baff;
+}
+.auth-preview a {
+  display: block;
+  margin: 40px auto 10px;
+  background: #438ae4;
+  color: white;
+  padding: 6px;
+  width: 228px;
+  border-radius: 4px;
+}
+.auth-preview button {
+  border: none;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.auth-preview p {
+  margin: 52px auto;
+}
+.auth-preview footer {
+  background: #f5f5f5;
+  padding: 24px;
+}
+body[data-ui-revision] .home-overview .all-pages-modal.is-full-window {
+  padding: 0 !important;
+}
+body[data-ui-revision]
+  .home-overview
+  .all-pages-modal.is-full-window
+  .all-pages-panel {
+  width: 100% !important;
+  max-width: none !important;
+  height: 100% !important;
+  max-height: 100% !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+}
+body[data-ui-revision] .agent-panel .panel-toolbar {
+  align-content: flex-start;
+  align-items: center;
+  flex: none !important;
+  height: auto !important;
+}
+body[data-ui-revision] .agent-panel .status-filter {
+  align-items: center;
+  height: auto !important;
+  min-height: 0 !important;
+  flex: 0 1 auto;
+  overflow-x: auto;
+}
+body[data-ui-revision] .agent-panel .status-filter button {
+  height: 44px;
+}
+body[data-ui-revision] .panel-private .schedule-tools {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 6px 12px;
+}
+body[data-ui-revision] .panel-private .schedule-tools button {
+  border: 1px solid #dedad0;
+  background: #fffefa;
+  padding: 8px;
+  border-radius: 8px;
+  white-space: nowrap;
+  color: #813d2d;
+}

@@ -58,3 +58,9 @@ if (location.hash === '#tool-input-image') addEventListener('load', () => {
   const input=document.querySelector('input'), row=document.querySelector('[aria-label="已选图片"]'), img=row.querySelector('img');
   input.onchange=()=>{if(input.files[0]){if(img.src) URL.revokeObjectURL(img.src); img.src=URL.createObjectURL(input.files[0]);row.hidden=false}};
 })
+
+if (['#dual-tool','#once-tool'].includes(location.hash)) addEventListener('load', () => {
+  document.body.innerHTML = `<main class="pl" style="max-width:540px;margin:auto;padding:20px"><h1>读书计划</h1><p>离线预览，不创建真实事项或计划。</p><label class="tool-field">书名与阅读目标<textarea rows="5" placeholder="例如：为《论语》制定每日阅读计划"></textarea></label><div class="pl-actions"><button id="immediate" class="main">立即办理</button><button id="plan">定时执行</button></div><p id="hint"></p></main>`
+  document.querySelector('#plan').onclick=e=>{e.stopPropagation();planPreview.editor(null,document.querySelector('textarea').value,'吴用','读书计划')}
+  document.querySelector('#immediate').onclick=e=>{e.stopPropagation();document.querySelector('#hint').textContent='预览模式，不会派单。'}
+})

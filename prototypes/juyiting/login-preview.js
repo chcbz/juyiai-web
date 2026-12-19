@@ -1,7 +1,13 @@
 'use strict';
 // Offline UI preview only. No OAuth exchange, credentials, timer or network request.
-let loginPreviewState = new URLSearchParams(location.search).get('loginState') || 'processing';
+let loginPreviewState = new URLSearchParams(location.search).get('loginState') || 'form';
 function renderLoginPreview() {
+ if(loginPreviewState==='form'){
+   document.title='用户登录 · 离线示例'
+   document.body.innerHTML=`<main class="auth-preview"><section><h1>用户登录</h1><label><span>用户名</span><input disabled></label><label><span>密码</span><input disabled></label><a href="index.html#home">登录（进入演示）</a><button type="button">手机登录</button>　　　　　　　 忘记密码<p>第三方账号登录<br><br>微信　　 GitHub</p><footer>还没有账号？立即注册<br>离线预览，不采集账号信息</footer></section></main>`
+   const toggle=$('.auth-preview button');toggle.onclick=e=>{e.stopPropagation();const mobile=toggle.textContent==='手机登录';toggle.textContent=mobile?'账号登录':'手机登录';$$('.auth-preview span').forEach((el,i)=>el.textContent=(mobile?['手机号','验证码']:['用户名','密码'])[i])}
+   return
+ }
  const mode = ['error', 'expired', 'session-expired'].includes(loginPreviewState) ? loginPreviewState : 'processing';
  const processing = mode === 'processing' || mode === 'session-expired';
  const title = mode === 'session-expired' ? '正在重新登录' : processing ? '正在完成登录' : mode === 'expired' ? '登录已过期' : '暂时未能完成登录';

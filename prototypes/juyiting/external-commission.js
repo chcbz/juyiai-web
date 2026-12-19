@@ -5,8 +5,8 @@ const commissionAgents=[
  {id:'0',name:'公孙胜',owner:'demo-owner-b',ownerLabel:'山水工作室',open:true,status:'在线',ability:'创意与图像表达',match:'画|图片|插画|设计'},
  {id:'1',name:'扈三娘',owner:'demo-owner-c',ownerLabel:'青禾',open:true,status:'忙碌',ability:'能力待完善',match:null},
  {id:'2',name:'李逵',owner:'demo-owner-b',ownerLabel:'山水工作室',open:false,status:'离线',ability:'资料整理',match:'整理'},
- {id:'3',name:'林冲',owner:commissionViewer,ownerLabel:'chcbz',open:false,status:'离线',ability:'执行与核对',match:'执行|核对'},
- {id:'4',name:'吴用',owner:commissionViewer,ownerLabel:'chcbz',open:false,status:'在线',ability:'梳理需求与方案',match:'方案|整理|分析'}
+ {id:'3',name:'林冲',owner:commissionViewer,ownerLabel:'演示用户',open:false,status:'在线',ability:'工具制作与核对',match:'执行|核对'},
+ {id:'4',name:'吴用',owner:commissionViewer,ownerLabel:'演示用户',open:false,status:'在线',ability:'梳理需求与方案',match:'方案|整理|分析'}
 ];
 // Transient demo responses only; never infer server state from a timeout.
 const commissionOperations = new Map();
