@@ -12,7 +12,7 @@
     <div v-if="grantHint && !draft && page?.operation === 'task' && page.priceWen > 0" class="grant-hint">{{ grantHint }}</div>
     <p v-if="page" v-show="showIntro" id="tool-intro" class="tool-intro">{{ page.description }}</p>
     <aside v-if="draft" class="tool-draft-notice" aria-label="草稿提醒"><strong>当前为草稿。</strong>仅自己可见，不会自动发布。<span v-if="page?.schedulePersona">预览不会创建定时任务。<span v-if="dualTask(page)">立即办理会创建真实事项。</span></span><span v-else-if="page?.operation === 'task'">确认办理会创建真实事项，并按页面标价计费。</span></aside>
-    <template v-if="page && dualTask(page)">
+    <template v-if="page && dualTask(page) && !$route.query.taskId">
       <div class="execution-choice">
         <span>立即执行</span>
         <button type="button" aria-haspopup="dialog" @click="openSchedule">定时执行</button>
@@ -25,7 +25,8 @@
       </dialog>
     </template>
     <template v-if="page">
-      <CodeToolFrame v-if="page.operation === 'code'" :files="page.files" :title="page.title" />
+      <p v-if="$route.query.taskId && (page.operation !== 'task' || (page.schedulePersona && !dualTask(page)))" role="alert">当前版本无法打开这条记录，请返回工具首页查看使用记录。</p>
+      <CodeToolFrame v-else-if="page.operation === 'code'" :files="page.files" :title="page.title" />
       <ScheduleTool v-else-if="page.operation === 'task' && page.schedulePersona && !dualTask(page)" :key="JSON.stringify([code,draft,page.publicationSha,api.authorizationGeneration])" :code="code" :page="page" :draft="draft" />
       <TaskTool v-else-if="page.operation === 'task'" :key="`${code}:${draft}`" :code="code" :page="page" :draft="draft" />
     </template><p v-else role="status">{{ status }}</p>

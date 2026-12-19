@@ -12,6 +12,7 @@
 import {computed,nextTick,onBeforeUnmount,ref,watch} from 'vue'
 import { useApiStore } from '../../stores/api.js'
 import { readTaskActivity } from './taskActivityStream.js'
+import { activityFacts, activityLabel } from './toolActivity.js'
 import {catalogPage} from '../../composables/juyiting/bountyRequestCatalog.js'
 import {createApi,agentApi} from '../../composables/useHttp.js'
 import BountyExecutionOutputs from '../juyiting/BountyExecutionOutputs.vue'
@@ -22,15 +23,20 @@ const selection=useHallSelectedOutputReview({api:agentApi,review:props.review,ta
 const gallery = ref(null), entries = ref([])
 const steps = computed(() => entries.value.flatMap(e => e.request.steps).filter(s => s.kind === 'EXECUTE'))
 const ready = computed(() => steps.value.some(s => ['RESULT_COMMITTED','OUTPUT_COMMITTED','COMPLETED'].includes(s.executionState)))
-const phase=ref('CONNECTING'),reply=ref(''),receiptConfirmed=ref(false)
-const labels={CONNECTING:'正在连接事项动态',QUEUED:'已接单',RUNNING:'正在执行',WAITING_PROVIDER:'等待服务返回结果',RESULT_READY:'正在准备成果',ACCEPTING:'正在自动验收',ACCEPTED:'已验收',ACCEPT_FAILED:'自动验收失败',FAILED:'本次制作未成功',CANCELLED:'事项已取消'}
-const failed=computed(()=>['FAILED','CANCELLED'].includes(phase.value))
-const terminal=computed(()=>failed.value || phase.value==='ACCEPT_FAILED' || (items.value.length>0 && (phase.value==='RESULT_READY' || (phase.value==='ACCEPTED' && receiptConfirmed.value))))
-const progress=computed(()=>error.value || (phase.value==='ACCEPTED' && !terminal.value?'正在核对成果':phase.value==='ACCEPTED'?'已完成，可下载':phase.value==='RESULT_READY' && items.value.length?'成果已就绪':labels[phase.value] || '正在执行'))
+const snapshot = ref(null), connection = ref('connecting'), receiptConfirmed = ref(false)
+const phase = computed(() => snapshot.value?.phase)
+const facts = computed(() => activityFacts(snapshot.value, connection.value))
+const failed=computed(()=>['FAILED','CANCELLED','ACCEPT_FAILED'].includes(phase.value))
+const terminal=computed(()=>failed.value || (items.value.length>0 && (phase.value==='RESULT_READY' || (phase.value==='ACCEPTED' && receiptConfirmed.value))))
+const progress=computed(()=>error.value || (['ACCEPTED','RESULT_READY'].includes(phase.value) && !terminal.value ? '正在读取结果' : activityLabel(phase.value)))
 const emit=defineEmits(['tool-state','activity'])
-watch([progress,reply,terminal],()=>emit('activity',{taskId:props.taskId,label:progress.value,reply:!error.value && ['RUNNING','QUEUED'].includes(phase.value)?reply.value:'',terminal:terminal.value}),{immediate:true})
-watch([items,failed,ready],()=>emit('tool-state',{taskId:props.taskId,status:items.value.length?'ready':failed.value?'failed':ready.value?'reading':'running',outputs:items.value.map(x=>({outputId:x.outputId,mime:x.contentMimeType}))}),{immediate:true})
-defineExpose({saveToolOutput(id){if(!gallery.value)throw Error('未就绪');return gallery.value.saveToolOutput(id)},readToolPreview(id){if(!gallery.value)throw Error('未就绪');return gallery.value.readToolPreview(id)}})
+watch([progress, facts, terminal], () => emit('activity', {
+  taskId: props.taskId, label: progress.value, terminal: terminal.value,
+  reply: !error.value && phase.value === 'RUNNING' ? snapshot.value.reply : '',
+  ...facts.value
+}), { immediate: true })
+watch([items,failed,ready,facts],()=>emit('tool-state',{taskId:props.taskId,...facts.value,status:items.value.length?'ready':failed.value?'failed':ready.value?'reading':'running',outputs:items.value.map(x=>({outputId:x.outputId,mime:x.contentMimeType}))}),{immediate:true})
+defineExpose({reconnect,saveToolOutput(id){if(!gallery.value)throw Error('未就绪');return gallery.value.saveToolOutput(id)},readToolPreview(id){if(!gallery.value)throw Error('未就绪');return gallery.value.readToolPreview(id)}})
 const apiStore=useApiStore();let conn,timer,disposed=false,delay=500
 async function refresh(){
   const c=conn,id=conversation.value
@@ -55,7 +61,7 @@ async function refresh(){
 function stop(){clearTimeout(timer);conn?.abort();conn=null}
 function retry(c){
   if(conn!==c || disposed || document.hidden)return
-  stop();error.value='正在恢复事项动态';timer=setTimeout(connect,delay);delay=Math.min(delay*2,10000)
+  stop();connection.value='reconnecting';error.value='正在重新连接，请勿重复提交';timer=setTimeout(connect,delay);delay=Math.min(delay*2,10000)
 }
 async function connect(){
   if(disposed || document.hidden || conn)return
@@ -65,7 +71,7 @@ async function connect(){
     await readTaskActivity({apiStore,code:props.code,taskId:props.taskId,signal:c.signal,onSnapshot:x=>{
       apply=apply.then(async()=>{
         if(c.signal.aborted)return
-        phase.value=x.phase;reply.value=x.reply||'';error.value=''
+        snapshot.value=x;connection.value='connected';error.value=''
         if(['RESULT_READY','ACCEPTED'].includes(x.phase)){
           if(typeof x.conversationId!=='string' || !x.conversationId)throw Error('缺少成果来源')
           conversation.value=x.conversationId
@@ -77,10 +83,14 @@ async function connect(){
       }).catch(()=>retry(c))
     }})
     await apply
-  }catch(e){if([401,403,404].includes(e?.status)){if(conn===c){stop();error.value='无法读取此事项动态'}return}}
+  }catch(e){if([401,403,404].includes(e?.status)){if(conn===c){stop();connection.value='unavailable';error.value='无法读取进度，请核对登录账号'}return}}
   if(!terminal.value)retry(c)
 }
-function visible(){if(document.hidden)stop();else if(!terminal.value)void connect()}
+function reconnect(){
+  if(disposed || terminal.value || document.hidden) return
+  stop();connection.value='reconnecting';error.value='正在重新连接，请勿重复提交';void connect()
+}
+function visible(){if(document.hidden)stop();else if(!terminal.value)reconnect()}
 document.addEventListener('visibilitychange',visible);void connect()
 onBeforeUnmount(()=>{disposed=true;stop();document.removeEventListener('visibilitychange',visible)})
 </script>

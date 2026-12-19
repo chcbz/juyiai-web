@@ -2,12 +2,14 @@
   <section class="tools-home" aria-labelledby="quick-tools-title">
     <header>
       <h2 id="quick-tools-title">顺手小工具</h2>
+      <button type="button" aria-haspopup="dialog" @click="history.open()">使用记录</button>
       <small v-if="grantHint">{{ grantHint }}</small>
     </header>
     <ul v-if="published.length" aria-label="可用工具" :tabindex="published.length > visibleRows ? 0 : undefined" :style="{ '--visible-rows': visibleRows }">
       <li v-for="tool in published" :key="tool.code"><RouterLink :to="publicEntryTarget(`/quick-tools/${tool.code}`, $route.query)"><span class="icon" aria-hidden="true">✦</span><strong class="copy" :title="tool.title">{{ tool.title }}</strong><i aria-hidden="true" /></RouterLink></li>
     </ul>
     <p v-if="notice" role="status">{{ notice }}</p>
+    <ToolHistory ref="history" />
   </section>
 </template>
 <script setup>
@@ -15,6 +17,8 @@ import { publicEntryTarget } from '../../utils/publicEntryNavigation.js'
 import { inject, ref, onMounted, onBeforeUnmount } from 'vue'
 import { agentApi } from '../../composables/useHttp.js'
 import { validCode } from './madeTool.js'
+import ToolHistory from './ToolHistory.vue'
+const history = ref(null)
 const grantHint = inject('loginGrantHint', '')
 const visibleRows = 4
 const published=ref([]), notice=ref('正在读取工具…'), cancel=new AbortController()
@@ -28,6 +32,7 @@ onBeforeUnmount(() => cancel.abort())
 .tools-home { box-sizing:border-box; min-width:0; padding:22px; border-radius:20px; background:#f7f4ed; color:#302c28; }
 header { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:18px; }
 small { font-size:13px; color:#895022; }
+header button { font:inherit; font-size:14px; color:#214b40; background:transparent; border:0; min-height:44px; padding:0 4px; cursor:pointer; text-decoration:underline; text-underline-offset:4px; }
 h2 { margin:0; font-size:24px; line-height:1.4; }
 ul {
   --tool-row-height: 73px;

@@ -1,9 +1,14 @@
 <template>
   <section class="task-tool-layout" aria-label="办理工具事项">
-    <CodeToolFrame :key="JSON.stringify([code,page.publicationSha,scope,api.authorizationGeneration])" :files="page.files" :title="page.title" :state="toolState" :download="requestDownload" :read-preview="readPreview" :submit="submitFromTool" :retry-original="retryOriginal" :new-round="newRound" :pick="pickMaterials" :selection="selection" :read-thumbnail="readThumbnail" />
+    <CodeToolFrame v-if="!taskId || sameVersion || justCreated === taskId" :key="JSON.stringify([code,page.publicationSha,scope,api.authorizationGeneration])" :files="page.files" :title="page.title" :state="toolState" :download="requestDownload" :read-preview="readPreview" :submit="submitFromTool" :retry-original="retryOriginal" :new-round="newRound" :pick="pickMaterials" :selection="selection" :read-thumbnail="readThumbnail" />
+    <div v-else class="restore" role="status">
+      <p>{{ !scope ? '请登录原账号查看这条使用记录。' : restoreError || '正在核对使用记录…' }}</p>
+      <button v-if="!scope" type="button" class="tool-primary" @click="login">登录</button>
+      <button v-else-if="restoreError" type="button" class="tool-primary" @click="reload++">重新读取</button>
+    </div>
     <HallMaterialPicker v-if="scope && !taskId" ref="picker" dialog-only v-model="materials" :identity-scope="scope" :identity-epoch="api.authorizationGeneration" :wechat-context="materialContext" />
     <p v-if="pageReturn.error.value" role="alert">{{ pageReturn.error.value }}</p>
-    <ToolActivityFloat v-if="notice" :key="JSON.stringify([scope,code,page.publicationSha,taskId,api.authorizationGeneration])" :notice="notice" />
+    <ToolActivityFloat v-if="notice" :key="JSON.stringify([scope,code,page.publicationSha,taskId,api.authorizationGeneration])" :notice="notice" :history-target="historyTarget" @retry="results?.reconnect()" />
     <TaskToolResults v-if="sameVersion" :code="code" :confirm-receipt="confirmReceipt" hidden ref="results" @tool-state="resultState=$event" @activity="activity=$event" :key="JSON.stringify([scope,taskId,api.authorizationGeneration])" :identity="scope" :task-id="taskId" :generation="api.authorizationGeneration" :review="review" />
   </section>
 </template>
@@ -18,6 +23,7 @@ import { useUtilStore } from '../../stores/util.js'
 import { useHallDeliveryReview } from '../../composables/juyiting/useHallDeliveryReview.js'
 import { materialThumbnail,selectionHandles } from './materialThumbnails.js'
 import { toolUuid } from './toolUuid.js'
+import { publicEntryTarget } from '../../utils/publicEntryNavigation.js'
 import CodeToolFrame from './CodeToolFrame.vue'
 import {queueBusy,submitWithBackoff} from './toolSubmission.js'
 import {orderDownloadState} from './orderDownloadState.js'
@@ -33,6 +39,8 @@ const api=useApiStore(), global=useGlobalStore(), route=useRoute(),router=useRou
 const scope=computed(()=>createHydratedIdentityScope(global.user,api.oauthClientId)), taskId=computed(()=>typeof route.query.taskId==='string'?route.query.taskId:'')
 const text=ref(''),receipt=ref(null),intent=ref(null),busy=ref(false),message=ref('');let generation=0
 const restored=ref(false)
+const reload = ref(0), restoreError = ref(''), justCreated = ref('')
+const historyTarget = computed(() => publicEntryTarget('/quick-tools', route.query, { history: '1' }))
 const materials=ref([])
 const handles=computed(()=>selectionHandles(scope.value && !taskId.value ? materials.value : []))
 const selection=computed(()=>Array.from(handles.value.keys(),id=>({id})))
@@ -54,22 +62,30 @@ const pageReturn=useHallPageReturn({owner:()=>scope.value,epoch:()=>api.authoriz
 }})
 useHallReturnReceiver({coordinator:pageReturn,context:()=>materialContext.value,scene:()=>returnSnapshot(materialContext.value,scope.value,materials.value,materials.value),apply:scene=>{text.value=scene.draft;materials.value=scene.committedSelection},ready:()=>!!scope.value&&!taskId.value&&!intent.value})
 watch([scope,()=>props.page.publicationSha,()=>props.code,()=>api.authorizationGeneration],()=>{if(scope.value&&hasWechatImportReturn(window))void pageReturn.start()},{immediate:true,flush:'post'})
-const owned=computed(()=>Boolean(scope.value && receipt.value?.taskId && receipt.value.taskId===taskId.value))
+const owned=computed(()=>Boolean(scope.value && receipt.value?.code === props.code && receipt.value.taskId && receipt.value.taskId===taskId.value))
 const results=ref(null),resultState=ref(null)
 const sameVersion=computed(()=>owned.value && receipt.value.publicationSha===props.page.publicationSha)
 const activity=ref(null)
 const capacityMessage='当前办理人数较多，未创建事项，请稍后再试。'
-const notice=computed(()=>busy.value?{label:'正在提交事项',terminal:false}:message.value===capacityMessage?{label:capacityMessage,terminal:true}:sameVersion.value && activity.value?.taskId===taskId.value?activity.value:null)
+const notice = computed(() => {
+  if (busy.value) return { label: '正在提交，请勿重复操作' }
+  if (message.value === capacityMessage) return { label: capacityMessage, terminal: true }
+  if (intent.value && !taskId.value) return { label: '上次提交结果未确认，请勿重复创建任务。', terminal: true }
+  if (justCreated.value && !sameVersion.value) return { label: '已提交，正在核对记录' }
+  const value = activity.value
+  if (!sameVersion.value || value?.taskId !== taskId.value) return null
+  return { ...value, canLeave: !props.draft && value.canLeave, retry: ['unavailable','reconnecting'].includes(value.connection) }
+})
 const toolState=computed(()=>{
-  const state=sameVersion.value && resultState.value?.taskId===taskId.value ? resultState.value : {status:'idle',outputs:[]}
+  const state=sameVersion.value && resultState.value?.taskId===taskId.value ? resultState.value : {status:taskId.value?'running':'idle',outputs:[]}
   if(restored.value && intent.value && !taskId.value)return {...state,retryMode:intent.value.sha===props.page.publicationSha?'SAME_REQUEST':'NONE'}
-  return {...state,...orderDownloadState(state.outputs||[],receipt.value,props.page.acceptanceMode)}
+  return {...state,canLeave:!props.draft && state.canLeave === true,...orderDownloadState(state.outputs||[],receipt.value,props.page.acceptanceMode)}
 })
 // An acceptance notice is a hint, never download authorization.
 async function confirmReceipt(id, signal){
   const current=generation
   const r=await agentApi.get(`/tool-orders/${encodeURIComponent(props.code)}/${encodeURIComponent(id)}`,{},{signal})
-  if(signal.aborted || current!==generation || taskId.value!==id || r.taskId!==id || r.publicationSha!==props.page.publicationSha)throw Error('事项已切换')
+  if(signal.aborted || current!==generation || taskId.value!==id || r.code!==props.code || r.taskId!==id || r.publicationSha!==props.page.publicationSha)throw Error('事项已切换')
   receipt.value=r
   return r
 }
@@ -109,15 +125,30 @@ async function newRound(){
   previousInputs=null
   return true
 }
-watch([scope,taskId,()=>props.draft,()=>props.code,()=>props.page.publicationSha,()=>api.authorizationGeneration],async()=>{
+watch([scope,taskId,()=>props.draft,()=>props.code,()=>props.page.publicationSha,()=>api.authorizationGeneration,reload],async(_,__,cleanup)=>{
   if(previousInputs && (previousInputs.owner!==roundScope() || (taskId.value && previousInputs.task!==taskId.value)))previousInputs=null
+  if(!previousInputs || previousInputs.task !== taskId.value) justCreated.value = ''
+  restoreError.value = ''
   const ticket=++generation;restored.value=false;activity.value=null;resultState.value=null;materials.value=[];receipt.value=null;intent.value=null;busy.value=false;text.value='';message.value=''
   if(!scope.value)return
   try {
-    if(taskId.value){const r=await agentApi.get(`/tool-orders/${props.code}/${encodeURIComponent(taskId.value)}`);if(ticket===generation){receipt.value=r;message.value=`事项 ${r.taskId} · 本次约定 ${r.priceWen} 文`};return}
+    if(taskId.value){
+      const read = new AbortController()
+      cleanup(() => read.abort())
+      const r=await agentApi.get(`/tool-orders/${props.code}/${encodeURIComponent(taskId.value)}`, {}, {signal:read.signal,autoLoading:false})
+      if(ticket!==generation || read.signal.aborted) return
+      if(r?.code !== props.code || r.taskId !== taskId.value || !r.publicationSha || r.publicationSha !== props.page.publicationSha){
+        justCreated.value = ''
+        restoreError.value = '工具版本或记录已变化，请返回工具首页查看使用记录。'
+        return
+      }
+      receipt.value=r
+      justCreated.value = ''
+      return
+    }
     const saved=JSON.parse(sessionStorage.getItem(pendingKey())||'null');if(saved){intent.value=saved;text.value=saved.text;materials.value=saved.attachments||[];message.value='提交结果未确认，重试可能完成下单。';restored.value=true;return}
     const loginDraft=JSON.parse(sessionStorage.getItem(loginKey())||'null');sessionStorage.removeItem(loginKey());if(loginDraft?.sha===props.page.publicationSha && loginDraft.expires>Date.now())text.value=loginDraft.text
-  }catch{if(ticket===generation)message.value='无法读取当前账号的办理记录。'}
+  }catch{if(ticket===generation){justCreated.value='';restoreError.value='无法读取当前账号的使用记录，请稍后再试。'}}
 },{immediate:true,flush:'sync'})
 onBeforeUnmount(()=>{generation++})
 function submissionError(message,code,outcome,retryMode){
@@ -147,6 +178,7 @@ async function submitFromTool(input){
     if(ticket!==generation)throw Error('办理现场已切换')
     if(r?.code!==props.code || !r.taskId || r.publicationSha!==i.sha)throw Error('invalid receipt')
     previousInputs={owner:roundScope(),task:r.taskId,text:i.text,materials:materials.value.map(m=>({...m}))}
+    justCreated.value = r.taskId
     await router.replace({path:route.path,query:{...Object.fromEntries(Object.entries(route.query).filter(([k])=>!['wechatImport','wechatFiles','wechatState'].includes(k))),taskId:r.taskId}});sessionStorage.removeItem(storage);return {taskId:r.taskId}
   }catch(e){
     if(ticket!==generation)throw Error('办理现场已切换')
@@ -166,3 +198,6 @@ async function submitFromTool(input){
   finally{if(ticket===generation)busy.value=false}
 }
 </script>
+<style scoped>
+.restore{margin:auto;padding:16px;text-align:center;overflow:auto}
+</style>

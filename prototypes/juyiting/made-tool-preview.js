@@ -1,8 +1,63 @@
+// Offline host fixtures only. The tool owns its form and result presentation.
+function demoToolOrders() {
+  const key = 'prototype:tool-ux-20261219:created'
+  let created = Date.now() - 36000
+  try {
+    created = Number(sessionStorage.getItem(key)) || created
+    sessionStorage.setItem(key, String(created))
+  } catch { /* The offline demo can still run without storage. */ }
+  return [
+    { id:'active', title:'读书计划', status:'处理中', created },
+    { id:'done', title:'会议纪要', status:'已完成', created:created - 720000 },
+    { id:'failed', title:'行程整理', status:'未完成', created:created - 4500000 }
+  ]
+}
+function demoToolClock(timer, created) {
+  const tick = () => {
+    const seconds = Math.max(0, Math.floor((Date.now() - created) / 1000))
+    timer.textContent = `已用 ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2,'0')}`
+  }
+  tick()
+  const clock = setInterval(tick, 1000)
+  return clock
+}
+function mountDemoHistory(root) {
+  root.addEventListener('click', event => event.stopPropagation())
+  const query = new URLSearchParams(location.search)
+  const signed = query.get('signed') === '1'
+  const orders = signed ? demoToolOrders() : []
+  const state = query.get('records') || 'ready'
+  const row = (order, withTime) => {
+    const time = new Date(order.created).toLocaleString('zh-CN', {month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})
+    return `<a href="?signed=1&record=${order.id}#task-tool-progress"><span>${order.title}${withTime ? `<small>${time}</small>` : ''}</span><strong>${order.status}</strong><span aria-hidden="true">›</span></a>`
+  }
+  root.querySelector('header').insertAdjacentHTML('beforeend','<button id="tool-history-open" aria-haspopup="dialog">使用记录</button>')
+  root.insertAdjacentHTML('beforeend',`<dialog id="tool-history" aria-labelledby="tool-history-title"><header><h2 id="tool-history-title">使用记录</h2><button aria-label="关闭使用记录">关闭</button></header><div class="tool-records"></div></dialog>`)
+  const dialog = root.querySelector('#tool-history'), list = dialog.querySelector('.tool-records')
+  function show(mode) {
+    if (!signed) list.innerHTML = '<p role="status">登录后可查看自己的使用记录。</p>'
+    else if (mode === 'loading') list.innerHTML = '<p role="status">正在读取使用记录…</p>'
+    else if (mode === 'empty') list.innerHTML = '<p role="status">暂无使用记录。</p>'
+    else if (mode === 'failed') {
+      list.innerHTML = '<p role="alert">暂时无法读取使用记录。</p><button>重新加载</button>'
+      list.querySelector('button').onclick = () => { show('loading'); setTimeout(() => show('ready'), 450) }
+    } else {
+      list.innerHTML = orders.map(order => row(order, true)).join('')
+      if (!root.querySelector('.tool-recent')) root.querySelector('ul').insertAdjacentHTML('afterend',`<section class="tool-recent" aria-label="最近使用">${orders.slice(0,2).map(order => row(order, false)).join('')}</section>`)
+    }
+  }
+  show(state)
+  const open = () => dialog.showModal()
+  root.querySelector('#tool-history-open').onclick = open
+  dialog.querySelector('button').onclick = () => dialog.close()
+  if (query.has('history')) open()
+}
 if (location.hash === '#tool-home') addEventListener('load', () => {
   const entries = [['报名费均摊器（示例）','#made-tool'],['图片生成','#task-tool'],['图片编辑','#task-tool'],['图片转 PDF','#made-tool'],['PDF 抽页','#made-tool'],['数字华容道','#made-tool']]
   document.body.innerHTML = `<main style="box-sizing:border-box;max-width:544px;margin:0 auto;padding:20px;color:#302c28"><header style="background:#173936;color:white;padding:18px;border-radius:16px"><strong>聚义</strong><small> · AI 协作工作台</small></header><h2 style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:space-between">顺手小工具${location.search.includes('signed=1')?'':'<small style="font:13px system-ui;color:#895022">登录领 20 文 · 限领一次</small>'}</h2><ul tabindex="0" aria-label="可用工具" style="box-sizing:border-box;max-block-size:calc(4 * 73px + 2px);overflow-y:auto;list-style:none;margin:0;padding:0 14px;border:1px solid #dedbd5;border-radius:16px;background:white">${entries.map(([name,hash], i) => `<li style="box-sizing:border-box;block-size:73px;border-block-end:1px solid ${i===entries.length-1?'transparent':'#eeeae4'}"><a href="${hash}" style="display:flex;align-items:center;gap:12px;height:100%;color:inherit;text-decoration:none;outline-offset:-2px"><span aria-hidden="true" style="display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:12px;background:#f6ece2;color:#794721">✦</span><strong style="flex:1">${name}</strong><span aria-hidden="true">›</span></a></li>`).join('')}</ul><button style="margin-top:20px">进入工作台 →</button><p role="status"></p></main>`
   document.querySelectorAll('main a').forEach(a=>a.onclick=()=>{location.hash=a.hash;location.reload()})
   document.querySelector('button').onclick = () => { document.querySelector('[role=status]').textContent = '工作台入口（离线示例）' }
+  mountDemoHistory(document.querySelector('main'))
 })
 if (location.hash === '#made-tool') addEventListener('load', () => {
   document.body.innerHTML = `<main style="max-width:560px;margin:auto;padding:24px"><small>顺手小工具 · 离线示例</small><h1>报名费均摊器</h1><label>总费用 <input type="number"></label><label>人数 <input type="number"></label><p role="status">请填写两项数值</p><details><summary>转为事项草稿</summary>确认后只保存草稿，不扣费。</details><a href="#tool-home">工具首页</a></main>`
@@ -27,14 +82,10 @@ if (location.hash === '#task-tool') addEventListener('load', () => {
   mountToolHeader(document.querySelector('main'), {title:'图片生成',description:'描述你想看到的画面，在这里查看和下载生成的图片。',price:1});
   const input = document.querySelector('textarea'), button = document.querySelector('.tool-primary'), bar = document.querySelector('.activity-bar');
   const message=bar.querySelector('[role=status]'),timer=bar.querySelector('[role=timer]');
-  function startClock(offset=0){
-    const start=performance.now()-offset;
-    const tick=()=>{const sec=Math.floor((performance.now()-start)/1000);timer.textContent=`${Math.floor(sec/60)}:${String(sec%60).padStart(2,'0')}`};
-    tick();return setInterval(tick,1000);
-  }
+  const startClock = (offset=0) => demoToolClock(timer, Date.now() - offset)
   if(new URLSearchParams(location.search).get('preview')==='processing'){
     input.value='一只停在树枝上的蓝色小鸟';input.readOnly=true;bar.hidden=false;
-    message.textContent='已收到描述，正在生成图片。';startClock(2000);return;
+    message.textContent='处理中';demoToolClock(timer, demoToolOrders()[0].created);return;
   }
   if(new URLSearchParams(location.search).get("preview")==="busy"){
     input.value="一只停在树枝上的蓝色小鸟";input.readOnly=true;bar.hidden=false;
@@ -42,7 +93,6 @@ if (location.hash === '#task-tool') addEventListener('load', () => {
     setTimeout(()=>{
       clearInterval(clock);timer.hidden=true;input.readOnly=false;button.disabled=false;
       message.textContent='当前办理人数较多，未创建事项，请稍后再试。';
-      setTimeout(()=>{if(!input.readOnly)bar.hidden=true},6000);
     },2700);
   }
   if(location.search.includes('preview=retry')){input.value='一只停在树枝上的蓝色小鸟';input.readOnly=true;button.disabled=false;button.textContent='重试原请求';bar.hidden=false;timer.hidden=true;message.textContent='提交结果未确认，重试将继续原请求，可能完成下单。'}
@@ -53,15 +103,33 @@ if (location.hash === '#task-tool') addEventListener('load', () => {
     const art=document.createElement('div');art.className='round-art';art.textContent='正在渲染…';button.after(art);const motion=!matchMedia('(prefers-reduced-motion: reduce)').matches && art.animate([{opacity:.35},{opacity:1}],{duration:900,iterations:Infinity,direction:'alternate'});
     const clock=startClock();message.textContent='正在提交…';
     setTimeout(()=>{message.textContent='正在办理…'},400);
-    setTimeout(()=>{message.textContent='已收到描述，正在生成图片。'},1600);
+    setTimeout(()=>{message.textContent='处理中'},1600);
     setTimeout(()=>{clearInterval(clock);timer.hidden=true;message.textContent='成果已就绪';if(motion)motion.cancel();const link=document.createElement('a');link.href='assets/bird-v2.svg';link.download='bird.svg';link.textContent='下载';art.append(link);
       setTimeout(()=>{if(art.isConnected)art.replaceChildren(location.search.includes('preview=error')?'暂时无法预览，不影响下载。':Object.assign(new Image(),{src:link.href,alt:'示例成果'}),link)},1800);button.disabled=false;button.dataset.done='1';button.textContent='再做一张'},4500);
     setTimeout(()=>{bar.hidden=true},10500);
   };
 })
 if (location.hash === '#task-tool-progress') addEventListener('load', () => {
-  document.body.innerHTML = `<main class="tool-sheet"><section class="tool-panel"><h2>制作进度</h2><p class="tool-progress" role="status">正在制作 · 完成后会自动显示</p><small>无需刷新或重复提交。</small></section></main>`
-  mountToolHeader(document.querySelector('main'), {title:'图片生成',description:'描述你想看到的画面，在这里查看和下载生成的图片。',price:1});
+  const query = new URLSearchParams(location.search)
+  const order = demoToolOrders().find(item => item.id === (query.get('record') || 'active'))
+  document.body.innerHTML = `<main class="tool-sheet task-demo"><section class="tool-panel"><small>离线示例 · 工具内容区</small><h2></h2><p></p></section><footer class="activity-bar" aria-label="事项动态"><span role="status"></span><small role="timer" aria-live="off"></small></footer></main>`
+  const root = document.querySelector('main'), bar = root.querySelector('footer')
+  root.addEventListener('click', event => event.stopPropagation())
+  mountToolHeader(root, {title:order?.title || '使用记录',description:'此处由对应工具展示原任务。'})
+  const back = root.querySelector('.tool-back')
+  back.onclick = null; back.href = '?signed=1#tool-home'
+  const status = bar.querySelector('[role=status]'), timer = bar.querySelector('[role=timer]')
+  root.querySelector('h2').textContent = order?.title || '无法打开记录'
+  root.querySelector('section p').textContent = !order ? '请返回首页核对使用记录。' : order.id === 'done' ? '已回到原工具，可查看本次结果。' : order.id === 'failed' ? '本次未完成，请在原工具中查看原因。' : '无需重复提交。'
+  status.textContent = order?.status || '记录不可用'
+  timer.hidden = order?.id !== 'active' || query.has('noTime')
+  if (!timer.hidden) demoToolClock(timer, order.created)
+  if (order && !query.has('noReturn')) bar.insertAdjacentHTML('beforeend',`<a href="?signed=1&history=1#tool-home">${order.id === 'active' ? '稍后可从「使用记录」找回' : '返回使用记录'}</a>`)
+  if (query.has('offline') && order) {
+    status.textContent = '暂时无法更新进度，请勿重复提交。'
+    bar.insertAdjacentHTML('beforeend','<button>重新连接</button>')
+    bar.querySelector('button').onclick = event => { status.textContent = order.status; event.currentTarget.remove() }
+  }
 })
 if (location.hash === '#armory') location.replace('armory.html')
 

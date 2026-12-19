@@ -30,3 +30,22 @@
 .task-demo > :is(.tool-nav,.tool-intro,.activity-bar){flex:none}
 html:has(.task-demo),body:has(.task-demo){margin:0;overflow:hidden;overscroll-behavior-y:none}
 .studio-embedded .tool-nav,.studio-embedded a[href="armory.html"]{display:none}
+
+/* Shared host controls. Tool content and forms own their own presentation. */
+body:has(#tool-history){margin:0;overflow-y:auto;height:auto}
+main:has(#tool-history) > header{display:flex;align-items:center;flex-wrap:wrap;gap:4px}
+#tool-history-open,#tool-history button,.activity-bar button{background:none;color:#21604d;border:0;font:600 14px system-ui;cursor:pointer;min-height:44px;padding:0 6px}
+#tool-history-open{margin-left:auto;color:white;text-decoration:underline;text-underline-offset:4px}
+#tool-history{box-sizing:border-box;margin:auto;width:min(440px,calc(100% - 24px));max-height:80vh;border:1px solid #dedbd5;border-radius:16px;padding:0 16px 16px;background:#fffefa;color:#242e2b}
+#tool-history::backdrop{background:#172e2859}
+#tool-history header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #dedbd5}
+#tool-history-title{font-size:18px}
+.tool-recent{margin-top:12px;padding:0 12px;border-radius:12px;background:#eaf1eb}
+:is(.tool-recent,.tool-records) a{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:10px;min-height:44px;color:#242e2b;font:15px/1.5 system-ui;overflow-wrap:anywhere;text-decoration:none}
+:is(.tool-recent,.tool-records) a + a{border-top:1px solid #d9e1dc}
+:is(.tool-recent,.tool-records) strong{color:#21604d;font-size:13px}
+.tool-records a{padding:10px 0}
+.tool-records small{display:block;color:#68716b;font-variant-numeric:tabular-nums}
+.activity-bar a{display:flex;align-items:center;color:#21604d;min-height:44px;text-underline-offset:3px;grid-column:1}
+.activity-bar:has(a){gap:0 8px;padding-bottom:env(safe-area-inset-bottom,0px)}
+.activity-bar:has(button) [role=status]{display:block;overflow:visible}
