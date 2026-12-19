@@ -5,6 +5,7 @@ import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { createMiniRuntimeLoader } from './helpers/miniProgramRuntime.js'
 import { createRouter, createMemoryHistory } from 'vue-router'
+import { createPinia } from 'pinia'
 import { publicEntryTarget } from '../src/utils/publicEntryNavigation.js'
 import { nativeOrientationFromLocation } from '../src/composables/juyiting/miniProgramOrientation.js'
 
@@ -160,7 +161,7 @@ describe('public entry rendered interactions', () => {
   it('renders unambiguous home links that retain the native host marker', async () => {
     globalThis.publicToolFixture=[{code:"t_1234567890123456789012",title:"动态示例"}]
     const router = await routerAt('/?nativeOrientation=portrait&entry=direct')
-    const wrapper = mount(Home, { global: { plugins: [router], stubs: { 'var-icon': true } } })
+    const wrapper = mount(Home, { global: { plugins: [createPinia(), router], stubs: { 'var-icon': true } } })
     try {
       expect(wrapper.get('.primary-action').attributes('href')).to.equal('/demo?nativeOrientation=portrait')
       expect(wrapper.get('.secondary-action').attributes('href')).to.equal('/juyiting?nativeOrientation=portrait')
@@ -179,7 +180,7 @@ describe('public entry rendered interactions', () => {
         title: `动态工具 ${index + 1}`
       }))
       globalThis.publicToolFixture = tools
-      const wrapper = mount(Home, { global: { plugins: [router] } })
+      const wrapper = mount(Home, { global: { plugins: [createPinia(), router] } })
       try {
         await nextTick(); await nextTick()
         const list = wrapper.get('.tools-home ul')
@@ -192,7 +193,7 @@ describe('public entry rendered interactions', () => {
 
   it('shows no built-in entries for an empty public list', async () => {
     const router = await routerAt('/')
-    const wrapper = mount(Home, { global: { plugins: [router] } })
+    const wrapper = mount(Home, { global: { plugins: [createPinia(), router] } })
     try { await nextTick(); await nextTick(); expect(wrapper.findAll('.tools-home li')).to.have.length(0); expect(wrapper.text()).to.include('暂无公开工具') } finally { wrapper.unmount() }
   })
 
