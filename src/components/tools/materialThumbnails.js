@@ -1,6 +1,8 @@
+import { toolUuid } from './toolUuid.js'
+
 // Only confirmed selections have a handle. No workspace ids or original bytes cross the port.
 export function selectionHandles(items) {
-  return new Map(items.map(item => [crypto.randomUUID(),item]))
+  return new Map(items.map(item => [toolUuid(),item]))
 }
 export async function materialThumbnail(blob) {
   if (!(blob instanceof Blob) || !blob.size || blob.size>16*1024*1024) throw Error('图片过大或不可预览')

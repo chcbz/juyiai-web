@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>工具内容</title>
+</head>
+<body>
+<script>
+// Both documents must be sandboxed. Never accept script text from a window message.
+;(function () {
+  if (window === parent || window.origin !== 'null') return
+  function restrict(policy) {
+    const meta = document.createElement('meta')
+    meta.httpEquiv = 'Content-Security-Policy'
+    meta.content = policy
+    document.head.appendChild(meta)
+  }
+  const base = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; worker-src 'none'; object-src 'none'; connect-src 'none'; "
+  if (location.hash === '#content') {
+    const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('')
+    restrict(base + "frame-src 'none'; img-src data: blob:; media-src blob:; script-src 'nonce-" + nonce + "'")
+    document.documentElement.style.overscrollBehaviorY = 'contain'
+    const channel = new MessageChannel()
+    channel.port1.onmessage = function (event) {
+      channel.port1.close()
+      if (typeof event.data !== 'string') return
+      const script = document.createElement('script')
+      script.nonce = nonce
+      script.textContent = event.data
+      document.body.appendChild(script)
+    }
+    parent.postMessage({ kind: 'tool-bootstrap' }, '*', [channel.port2])
+    return
+  }
+  if (location.hash) return
+  const url = location.origin + '/tool-frame-v1.html'
+  restrict(base + 'frame-src ' + url)
+  document.documentElement.style.cssText = document.body.style.cssText = 'height:100%;margin:0;overflow:hidden'
+  const frame = document.createElement('iframe')
+  frame.title = '工具内容'
+  frame.setAttribute('sandbox', 'allow-scripts')
+  frame.referrerPolicy = 'no-referrer'
+  frame.style.cssText = 'display:block;width:100%;height:100%;border:0'
+  let started = false
+  addEventListener('message', function (event) {
+    if (event.source !== frame.contentWindow || event.origin !== 'null' || !event.data) return
+    const { kind, ticket, proof } = event.data
+    if (!started && kind === 'tool-bootstrap' && event.ports.length === 1) {
+      // Forbid subsequent frame navigations before handing over any tool data.
+      restrict("frame-src 'none'")
+      started = true
+      parent.postMessage({ kind }, location.origin, [event.ports[0]])
+    } else if (started && kind === 'tool-ready' && event.ports.length === 1) {
+      parent.postMessage({ kind, ticket, proof }, location.origin, [event.ports[0]])
+    } else if (started && (kind === 'tool-rendered' || kind === 'tool-error')) {
+      parent.postMessage({ kind, ticket }, location.origin)
+    }
+  })
+  frame.src = url + '#content'
+  document.body.appendChild(frame)
+})()
+</script>
+</body>
+</html>

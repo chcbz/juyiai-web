@@ -17,6 +17,7 @@ import { agentApi } from '../../composables/useHttp.js'
 import { useUtilStore } from '../../stores/util.js'
 import { useHallDeliveryReview } from '../../composables/juyiting/useHallDeliveryReview.js'
 import { materialThumbnail,selectionHandles } from './materialThumbnails.js'
+import { toolUuid } from './toolUuid.js'
 import CodeToolFrame from './CodeToolFrame.vue'
 import {queueBusy,submitWithBackoff} from './toolSubmission.js'
 import {orderDownloadState} from './orderDownloadState.js'
@@ -138,7 +139,7 @@ async function submitFromTool(input){
       await loginGrantReady()
       if(ticket!==generation)throw Error('办理现场已切换')
     }
-    const i=intent.value||{key:crypto.randomUUID(),sha:props.page.publicationSha,text:text.value,attachments:materials.value.map(({fileId,version})=>({fileId,version}))};sessionStorage.setItem(storage,JSON.stringify(i));intent.value=i
+    const i=intent.value||{key:toolUuid(),sha:props.page.publicationSha,text:text.value,attachments:materials.value.map(({fileId,version})=>({fileId,version}))};sessionStorage.setItem(storage,JSON.stringify(i));intent.value=i
     const path=`/tool-orders/${props.code}${props.draft?'/draft':''}`
     const body={[props.draft?'draftSha':'publicationSha']:i.sha,text:i.text,...(props.page.acceptanceMode==='auto'?{autoConsent:true}:{}),...(i.attachments?.length?{attachments:i.attachments}:{})}
     const post=()=>agentApi.post(path,body,{headers:{'Idempotency-Key':i.key}})

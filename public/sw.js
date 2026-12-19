@@ -59,6 +59,8 @@ self.addEventListener('fetch', event => {
     return
   }
 
+  // A sandbox navigation must neither replace nor fall back to the SPA shell.
+  if (url.pathname === '/tool-frame-v1.html') return
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws/') ||
       url.pathname === '/quick-tools' || url.pathname.startsWith('/quick-tools/') || url.pathname === '/sitemap.xml') {
     return

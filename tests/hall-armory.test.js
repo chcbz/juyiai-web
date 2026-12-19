@@ -1,3 +1,4 @@
+import * as toolBundle from '../src/components/tools/toolBundle.js'
 import * as submission from '../src/components/tools/toolSubmission.js'
 import * as materialThumbs from '../src/components/tools/materialThumbnails.js'
 import {orderDownloadState} from '../src/components/tools/orderDownloadState.js'
@@ -303,7 +304,7 @@ describe('兵工坊',()=>{
   })
   it('keeps one intent across busy retries and protects unknown receipts',async()=>{
     const writes=[],navigation=[],route={path:`/quick-tools/${code}/draft`,query:{}};const sha='f'.repeat(64);
-    const component=compile('src/components/tools/TaskTool.vue','trial',{'./toolSubmission.js':{...submission,submitWithBackoff:(post,current)=>submission.submitWithBackoff(post,current,async()=>{})},'./materialThumbnails.js':materialThumbs,'./orderDownloadState.js':{orderDownloadState},'./CodeToolFrame.vue':{name:'CodeToolFrame',props:['submit','retryOriginal','selection','readThumbnail'],render:()=>null},'../../composables/juyiting/useHallPageReturn.js':pageReturn,'../../utils/pageReturnState.js':returnState,'../../utils/miniProgramMaterialBridge.js':materialBridge,'../juyiting/HallMaterialPicker.vue':{name:'Picker',render:()=>null},'./ToolActivityFloat.vue':{props:['notice'],render:()=>null},'vue-router':{useRoute:()=>route,useRouter:()=>({replace:r=>navigation.push(r)})},'../../stores/api.js':{useApiStore:()=>({})},'../../stores/global.js':{useGlobalStore:()=>({})},'../../stores/util.js':{useUtilStore:()=>({})},'../../utils/identityScope.js':{createHydratedIdentityScope:()=>'owner'},'../../composables/juyiting/useHallDeliveryReview.js':{useHallDeliveryReview:()=>({})},'./TaskToolResults.vue':{},'../outputs/OutputList.vue':{},'../../composables/useHttp.js':{agentApi:{post:async(...args)=>{writes.push(args);if(writes.length<=3 || writes.length===5)throw Object.assign(Error(),{status:429,code:'TOOL_QUEUE_BUSY'});if(writes.length===4)throw Object.assign(Error(),{status:429,code:'OTHER'});return {code,taskId:'trial-1',publicationSha:sha}}}}});
+    const component=compile('src/components/tools/TaskTool.vue','trial',{'./toolUuid.js':{toolUuid:()=>crypto.randomUUID()},'./toolSubmission.js':{...submission,submitWithBackoff:(post,current)=>submission.submitWithBackoff(post,current,async()=>{})},'./materialThumbnails.js':materialThumbs,'./orderDownloadState.js':{orderDownloadState},'./CodeToolFrame.vue':{name:'CodeToolFrame',props:['submit','retryOriginal','selection','readThumbnail'],render:()=>null},'../../composables/juyiting/useHallPageReturn.js':pageReturn,'../../utils/pageReturnState.js':returnState,'../../utils/miniProgramMaterialBridge.js':materialBridge,'../juyiting/HallMaterialPicker.vue':{name:'Picker',render:()=>null},'./ToolActivityFloat.vue':{props:['notice'],render:()=>null},'vue-router':{useRoute:()=>route,useRouter:()=>({replace:r=>navigation.push(r)})},'../../stores/api.js':{useApiStore:()=>({})},'../../stores/global.js':{useGlobalStore:()=>({})},'../../stores/util.js':{useUtilStore:()=>({})},'../../utils/identityScope.js':{createHydratedIdentityScope:()=>'owner'},'../../composables/juyiting/useHallDeliveryReview.js':{useHallDeliveryReview:()=>({})},'./TaskToolResults.vue':{},'../outputs/OutputList.vue':{},'../../composables/useHttp.js':{agentApi:{post:async(...args)=>{writes.push(args);if(writes.length<=3 || writes.length===5)throw Object.assign(Error(),{status:429,code:'TOOL_QUEUE_BUSY'});if(writes.length===4)throw Object.assign(Error(),{status:429,code:'OTHER'});return {code,taskId:'trial-1',publicationSha:sha}}}}});
     Object.defineProperty(document,'hidden',{value:false,configurable:true})
     let finishGrant, grants=0
     const pendingGrant = new Promise(resolve=>{finishGrant=resolve})
@@ -349,6 +350,59 @@ describe('工具下单错峰',()=>{
         else (change==='pagehide'?window:document).dispatchEvent(new window.Event(change))
       }).catch(e=>expect(e).to.equal(busy))
       expect(calls).to.equal(1)
+    }
+  })
+})
+
+
+describe('工具页加载和重新加载', () => {
+  it('uses the WeChat loader, rejects stale readiness and retries without submitting', async () => {
+    const previous = window.__wxjs_environment
+    window.__wxjs_environment = 'miniprogram'
+    const tickets = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222']
+    const component = compile('src/components/tools/CodeToolFrame.vue', 'tool-load', {
+      './toolBundle.js': toolBundle,
+      './toolUuid.js': { toolUuid: () => tickets[attempt++] }
+    })
+    let attempt = 0, submissions = 0
+    const w = mount(component, { attachTo: document.body, props: {
+      title: '生成图片', files: {'index.html': '<output>就绪</output>', 'style.css': '', 'main.js': ''},
+      submit: () => { submissions++ }
+    } })
+    const send = (source, data, ports = []) => window.dispatchEvent(new window.MessageEvent('message', {
+      source, origin: 'null', data, ports
+    }))
+    try {
+      await flushPromises()
+      const first = w.get('iframe')
+      expect(first.attributes('src')).to.equal('/tool-frame-v1.html')
+      expect(first.attributes('sandbox')).to.equal('allow-scripts')
+      expect(w.get('[role=status]').text()).to.equal('正在打开工具…')
+      const oldWindow = first.element.contentWindow
+      send(oldWindow, {kind:'tool-error', ticket:tickets[0]})
+      await flushPromises()
+      expect(w.find('iframe').exists()).to.equal(false)
+      await w.get('button').trigger('click')
+      const second = w.get('iframe')
+      expect(second.attributes('srcdoc')).to.include(tickets[1])
+      const nextWindow = second.element.contentWindow
+      send(oldWindow, {kind:'tool-rendered', ticket:tickets[1]})
+      send(nextWindow, {kind:'tool-rendered', ticket:tickets[0]})
+      await flushPromises()
+      expect(w.get('[role=status]').text()).to.equal('正在打开工具…')
+      const channel = new MessageChannel()
+      try {
+        send(nextWindow, {kind:'tool-ready', ticket:tickets[1], proof:tickets[1]}, [channel.port1])
+        send(nextWindow, {kind:'tool-rendered', ticket:tickets[1]})
+        await flushPromises()
+        expect(w.attributes('data-stage')).to.equal('ready')
+        expect(w.find('[role=status]').exists()).to.equal(false)
+        expect(submissions).to.equal(0)
+      } finally { channel.port1.close(); channel.port2.close() }
+    } finally {
+      w.unmount()
+      if (previous === undefined) delete window.__wxjs_environment
+      else window.__wxjs_environment = previous
     }
   })
 })
