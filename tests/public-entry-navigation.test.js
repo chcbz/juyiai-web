@@ -133,7 +133,7 @@ describe('public entry rendered interactions', () => {
         let target
         // The data-URL compiler crosses ESM/CJS boundaries. Supply the anonymous
         // identity explicitly; a guest must never query an authenticated endpoint.
-        if (name.endsWith('/useHttp.js')) target = 'data:text/javascript,export const agentApi={get:async path=>{globalThis.publicEntryReads.push(path);return globalThis.publicToolFixture||[]}}'
+        if (name.endsWith('/useHttp.js')) target = 'data:text/javascript,export const agentApi={get:async (path,params)=>{globalThis.publicEntryReads.push(path);return globalThis.catalogPage ? globalThis.catalogPage(params) : globalThis.publicToolFixture||[]}}'
         else if (name.endsWith('/stores/api.js')) target = 'data:text/javascript,export const useApiStore=()=>({authorizationGeneration:0,oauthClientId:"guest"})'
         else if (name.endsWith('/stores/global.js')) target = 'data:text/javascript,export const useGlobalStore=()=>({user:null})'
         else if (name.endsWith('/stores/util.js')) target = 'data:text/javascript,export const useUtilStore=()=>({getLocalStorage:()=>null})'
@@ -197,6 +197,28 @@ describe('public entry rendered interactions', () => {
         expect(list.findAll('li a').at(-1).attributes('href')).to.equal(`/quick-tools/${tools.at(-1).code}`)
       } finally { delete globalThis.publicToolFixture; wrapper.unmount() }
     }
+  })
+
+  it('finds a match on a later server page and retains the first batch after a failed continuation', async () => {
+    const router=await routerAt('/')
+    const row=i=>({code:`t_${String(i).padStart(22,'0')}`,title:`查找${i}`})
+    let fail=true
+    globalThis.catalogPage=({cursor})=>{
+      if(!cursor)return {items:Array.from({length:50},(_,i)=>row(i)),hasMore:true,nextCursor:'next'}
+      if(fail){fail=false;throw Error('offline')}
+      return {items:[row(49),row(50)],hasMore:false,nextCursor:null}
+    }
+    const w=mount(Home,{global:{plugins:[router]}})
+    try {
+      await nextTick();await nextTick()
+      await w.get('.browse').trigger('click');await w.get('.filters input').setValue('查找50')
+      await nextTick();await nextTick()
+      const retry=w.findAll('.tools-home button').find(b=>b.text()==='重新加载')
+      await retry.trigger('click');await nextTick();await nextTick()
+      expect(w.get('.tools-home li').text()).to.equal('查找50')
+      await w.get('.browse').trigger('click');expect(w.get('.browse').text()).to.include('(51)')
+      expect(w.findAll('.tools-home li')).to.have.length(20)
+    } finally { delete globalThis.catalogPage; w.unmount() }
   })
 
   it('searches beyond the first batch, resets an empty search and pages on scroll', async () => {

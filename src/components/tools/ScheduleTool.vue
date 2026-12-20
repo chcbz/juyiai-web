@@ -13,7 +13,7 @@
       <label>{{ page.inputLabel }}
         <textarea v-model="input" rows="2" maxlength="200" required />
       </label>
-      <ScheduleConfig :initial="initial.rule" :completed="Number(editing?.completed || 0)" :load-preview="loadPreview"
+      <ScheduleConfig :creating="!editing" :initial="initial.rule" :completed="Number(editing?.completed || 0)" :load-preview="loadPreview"
         @change="rule=$event" @ready="ready=$event" />
       <ToolResultFields v-if="page.resultSkill" v-model="parameters" :skill="page.resultSkill" />
       <p v-if="editing">修改只影响后续派单。{{ editing.state === 'PAUSED' ? '保存后仍为暂停状态。' : editing.state === 'ENDED' ? '保存后将重新启用。' : '' }}</p>

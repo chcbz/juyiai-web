@@ -3,7 +3,7 @@
     <header>
       <h2 id="quick-tools-title">顺手小工具</h2>
       <button type="button" aria-haspopup="dialog" @click="history.open()">使用记录</button>
-      <button v-if="published.length" class="browse" type="button" :aria-expanded="expanded" @click="toggle">{{ expanded ? '收起' : `全部工具 (${published.length})` }}</button>
+      <button v-if="published.length" class="browse" type="button" :aria-expanded="expanded" @click="toggle">{{ expanded ? '收起' : `全部工具 (${published.length}${cursor ? '+' : ''})` }}</button>
       <small v-if="grantHint">{{ grantHint }}</small>
     </header>
     <div v-if="expanded" class="filters" @keydown.esc="toggle">
@@ -12,7 +12,7 @@
         <option value="all">全部</option><option value="recent">最近用过</option><option value="often">常用</option>
       </select>
     </div>
-    <p v-if="expanded" role="status">{{ matches.length ? `找到 ${matches.length} 个工具` : '没有匹配的工具，试试其他关键词或筛选条件。' }}{{ filter === 'often' ? ' · 近期办理至少两次' : '' }}</p>
+    <p v-if="expanded" role="status">{{ matches.length ? `找到 ${matches.length} 个工具` : failed ? '暂时无法完成筛选。' : cursor ? '正在查找更多工具…' : '没有匹配的工具，试试其他关键词或筛选条件。' }}{{ filter === 'often' ? ' · 近期办理至少两次' : '' }}</p>
     <ul v-if="matches.length" ref="list" @scroll.passive="more" @focusin="focusRow" aria-label="可用工具" :tabindex="matches.length > visibleRows ? 0 : undefined" :style="{ '--visible-rows': visibleRows }">
       <li v-for="tool in matches.slice(0, limit)" :key="tool.code"><RouterLink :to="publicEntryTarget(`/quick-tools/${tool.code}`, $route.query)"><span class="icon" aria-hidden="true" :data-letter="Array.from(tool.title.trim())[0]" :style="{'--tone': hue(tool.code)}"></span><strong class="copy" :title="tool.title">{{ tool.title }}</strong><i aria-hidden="true" /></RouterLink></li>
     </ul>
@@ -34,6 +34,7 @@ const published=ref([]), notice=ref('正在读取工具…'), cancel=new AbortCo
 const expanded = ref(false), query = ref(''), filter = ref('all'), failed = ref(false)
 const search = ref(null), list = ref(null), usage = ref(new Map())
 const batch = 20, limit = ref(batch)
+const cursor = ref(null), loading = ref(false)
 const normalize = value => value.normalize('NFKC').toLowerCase().replace(/\s+/g, '')
 const hue = code => [...code].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 0)
 function updateUsage(codes) {
@@ -58,11 +59,18 @@ watch([query, filter], () => {
   limit.value = batch
   if (list.value) list.value.scrollTop = 0
 })
+function advance() {
+  limit.value += batch
+  if (cursor.value && limit.value >= matches.value.length) load()
+}
+watch([query,filter], () => {
+  if (cursor.value && (normalize(query.value) || filter.value !== 'all')) load()
+})
 function more({ currentTarget: node }) {
-  if (node.scrollTop + node.clientHeight >= node.scrollHeight - 100 && limit.value < matches.value.length) limit.value += batch
+  if (node.scrollTop + node.clientHeight >= node.scrollHeight - 100 && (cursor.value || limit.value < matches.value.length)) advance()
 }
 function focusRow(event) {
-  if (event.target.closest('li:last-child') && limit.value < matches.value.length) limit.value += batch
+  if (event.target.closest('li:last-child') && (cursor.value || limit.value < matches.value.length)) advance()
 }
 async function toggle() {
   expanded.value = !expanded.value
@@ -73,18 +81,38 @@ async function toggle() {
   else list.value?.closest('section')?.querySelector('.browse')?.focus()
 }
 async function load() {
+  if (loading.value || cancel.signal.aborted) return
+  loading.value = true
   failed.value = false
   notice.value = '正在读取工具…'
   try {
-    const rows = await agentApi.get('/public-tools', {}, { needAuth:false, signal:cancel.signal })
-    published.value = rows.filter(t => validCode(t?.code) && typeof t.title === 'string' && t.title.trim())
+    do {
+      const params = { pageSize:50, ...(cursor.value ? { cursor:cursor.value } : {}) }
+      const page = await agentApi.get('/public-tools', params, { needAuth:false, signal:cancel.signal })
+      if (cancel.signal.aborted) return
+      // Older servers ignore query parameters and return the unpaged catalog.
+      const legacy = Array.isArray(page)
+      if (legacy && cursor.value) throw Error('目录版本已切换')
+      const rows = legacy ? page : page.items
+      const next = !legacy && page.hasMore ? page.nextCursor : null
+      if (!legacy && (typeof page.hasMore !== 'boolean' || page.hasMore &&
+          (typeof next !== 'string' || !next || next === cursor.value))) throw Error('目录游标无效')
+      const seen = new Set(published.value.map(t => t.code))
+      for (const item of rows) {
+        if (validCode(item?.code) && typeof item.title === 'string' && item.title.trim() && !seen.has(item.code)) {
+          seen.add(item.code)
+          published.value.push(item)
+        }
+      }
+      cursor.value = next
+    } while (cursor.value && (normalize(query.value) || filter.value !== 'all' || published.value.length < limit.value))
     notice.value = published.value.length ? '' : '暂无公开工具。'
   } catch {
     if (!cancel.signal.aborted) {
       failed.value = true
       notice.value = '暂时无法读取工具，请稍后重试。'
     }
-  }
+  } finally { loading.value = false }
 }
 onMounted(load)
 onBeforeUnmount(() => cancel.abort())

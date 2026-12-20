@@ -24,6 +24,19 @@ function fixture (agentApi) {
 }
 
 describe('定时工具访客入口', () => {
+  it('offers a future one-off time only for new schedules and retains both entered times',async()=>{
+    for(const creating of [true,false]){
+      const initial={...rules.initialRule({}),start:'2020-01-01T00:00',zone:'UTC'}
+      const w=mount(config,{props:{creating,initial,loadPreview:async()=>({times:[]})}})
+      const time=w.get('input[type=datetime-local]'),mode=w.get('select')
+      await mode.setValue('ONCE')
+      if(creating)expect(Date.parse(time.element.value+'Z')-Date.now()).to.be.within(530000,601000)
+      else expect(time.element.value).to.equal(initial.start)
+      await time.setValue('2099-01-01T11:30');await mode.setValue('CALENDAR')
+      expect(time.element.value).to.equal(initial.start)
+      await mode.setValue('ONCE');expect(time.element.value).to.equal('2099-01-01T11:30');w.unmount()
+    }
+  })
   it('shows a login action without mounting the authenticated schedule preview', async () => {
     const w = mount(host({}), {props:{guest:true,page:tool,code:tool.code}})
     try {

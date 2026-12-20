@@ -28,11 +28,30 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { units } from './scheduleRule.js'
-const props = defineProps({ initial: { type: Object, required: true }, completed: { type: Number, default: 0 }, loadPreview: { type: Function, required: true } })
+const props = defineProps({ creating: Boolean, initial: { type: Object, required: true }, completed: { type: Number, default: 0 }, loadPreview: { type: Function, required: true } })
 const emit = defineEmits(['change', 'ready'])
 const r = props.initial
 const zones = Intl.supportedValuesOf?.('timeZone') || ['Asia/Shanghai','UTC']
-const mode = ref(r.mode), start = ref(r.start), zone = ref(r.zone || 'Asia/Shanghai'), misfire = ref(r.misfire || 'COALESCE')
+const mode = ref(r.mode), periodStart = ref(r.start), zone = ref(r.zone || 'Asia/Shanghai'), misfire = ref(r.misfire || 'COALESCE')
+// Keep the recurring anchor separate from the one-time execution instant.
+const onceStart = ref(null)
+let enteredStart = false
+watch(mode, value => {
+  if (value !== 'ONCE' || !props.creating || onceStart.value !== null || enteredStart) return
+  try {
+    const format = new Intl.DateTimeFormat('en-GB', { timeZone: zone.value, year:'numeric', month:'2-digit',
+      day:'2-digit', hour:'2-digit', minute:'2-digit', hourCycle:'h23' })
+    const parts = Object.fromEntries(format.formatToParts(Date.now()+600000).map(p => [p.type,p.value]))
+    onceStart.value = `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`
+  } catch { /* The preview still reports invalid time zones. */ }
+}, { flush:'sync' })
+const start = computed({
+  get: () => mode.value === 'ONCE' ? onceStart.value ?? periodStart.value : periodStart.value,
+  set: value => {
+    if (mode.value === 'ONCE') onceStart.value = value
+    else { enteredStart = true; periodStart.value = value }
+  }
+})
 const interval = ref(r.mode === 'INTERVAL' ? r.unit : 'MINUTES'), every = ref(r.every || 90)
 const calendar = ref(r.mode === 'CALENDAR' ? r.unit : 'DAYS'), month = ref(r.month || 1)
 const week = ref(calendar.value === 'WEEKS' ? [...r.days] : [1])

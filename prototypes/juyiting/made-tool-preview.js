@@ -186,6 +186,11 @@ if (['#dual-tool','#once-tool'].includes(location.hash)) addEventListener('load'
   document.querySelector('#immediate').onclick=e=>{e.stopPropagation();document.querySelector('#hint').textContent='预览模式，不会派单。'}
 })
 if (location.hash === '#schedule-tool') addEventListener('load', () => {
+  if (location.search.includes('signed=1')) {
+    const time=new Date(Date.now()+8*3600000+600000).toISOString().slice(0,16)
+    document.body.innerHTML=`<main class="tool-sheet"><h1>读书计划</h1><label>方式<select><option>仅一次</option></select></label><label>执行于<input type="datetime-local" value="${time}"></label><p>北京时间 · 离线示例，不创建任务。</p></main>`
+    return
+  }
   document.body.innerHTML = `<main class="tool-sheet"><h1>读书计划</h1><p>每天生成一份阅读提纲。</p><p>登录后可设置执行时间，确认前不会创建定时任务。</p><button class="tool-primary">登录后设置</button><p role="status"></p></main>`
   document.querySelector('button').onclick = e => { e.stopPropagation(); document.querySelector('main [role=status]').textContent = '离线示例：登录后返回当前工具。' }
 })
