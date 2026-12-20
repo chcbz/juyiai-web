@@ -159,7 +159,10 @@ if (location.hash === '#task-tool-progress') addEventListener('load', () => {
   status.textContent = order?.status || '记录不可用'
   timer.hidden = order?.id !== 'active' || query.has('noTime')
   if (!timer.hidden) demoToolClock(timer, order.created)
-  if (order && !query.has('noReturn')) bar.insertAdjacentHTML('beforeend','<a href="?signed=1&history=1#tool-home">使用记录</a>')
+  if (order?.id === 'failed' && !query.has('offline')) {
+    bar.insertAdjacentHTML('beforeend','<button type="button">重新填写</button>')
+    bar.querySelector('button').onclick = () => { location.href = '?fresh=1#task-tool' }
+  } else if (order && !query.has('noReturn')) bar.insertAdjacentHTML('beforeend','<a href="?signed=1&history=1#tool-home">使用记录</a>')
   if (query.has('offline') && order) {
     status.textContent = '暂时无法更新进度，请勿重复提交。'
     const history = bar.querySelector('a')
@@ -181,4 +184,8 @@ if (['#dual-tool','#once-tool'].includes(location.hash)) addEventListener('load'
   document.body.innerHTML = `<main class="pl" style="max-width:540px;margin:auto;padding:20px"><h1>读书计划</h1><p>离线预览，不创建真实事项或计划。</p><label class="tool-field">书名与阅读目标<textarea rows="5" placeholder="例如：为《论语》制定每日阅读计划"></textarea></label><div class="pl-actions"><button id="immediate" class="main">立即办理</button><button id="plan">定时执行</button></div><p id="hint"></p></main>`
   document.querySelector('#plan').onclick=e=>{e.stopPropagation();planPreview.editor(null,document.querySelector('textarea').value,'吴用','读书计划')}
   document.querySelector('#immediate').onclick=e=>{e.stopPropagation();document.querySelector('#hint').textContent='预览模式，不会派单。'}
+})
+if (location.hash === '#schedule-tool') addEventListener('load', () => {
+  document.body.innerHTML = `<main class="tool-sheet"><h1>读书计划</h1><p>每天生成一份阅读提纲。</p><p>登录后可设置执行时间，确认前不会创建定时任务。</p><button class="tool-primary">登录后设置</button><p role="status"></p></main>`
+  document.querySelector('button').onclick = e => { e.stopPropagation(); document.querySelector('main [role=status]').textContent = '离线示例：登录后返回当前工具。' }
 })

@@ -3,6 +3,10 @@
     <p v-if="draft && overflow && stage === 'ready'" class="layout-hint" role="status">预览内容超出屏幕宽度，建议调整布局后再发布。</p>
     <iframe v-if="source" :key="ticket" ref="frame" sandbox="allow-scripts" referrerpolicy="no-referrer"
       v-bind="source" :title="title" :style="{ visibility: stage === 'ready' ? 'visible' : 'hidden' }" />
+    <div v-if="canRestart" class="restart">
+      <span v-if="restartError" role="alert">{{ restartError }}</span>
+      <button type="button" :disabled="resetting" @click="restart">重新填写</button>
+    </div>
     <div v-if="stage !== 'ready'" class="tool-message">
       <p role="status">{{ failed ? '工具暂时无法显示，请重新加载。' : '正在打开工具…' }}</p>
       <button v-if="failed" class="tool-primary" type="button" @click="start(!usePage)">重新加载</button>
@@ -19,7 +23,25 @@ const frame = ref(null), source = shallowRef(null), stage = ref('loading')
 const scoped = computed(() => Boolean(props.submit || props.schedule))
 const failed = computed(() => stage.value.startsWith('failed-'))
 let ticket, port, timer, bootstrap, usePage, disposed = false
+const noActions = ref(false), resetting = ref(false), restartError = ref('')
+const canRestart = computed(() => noActions.value && stage.value === 'ready' && props.newRound &&
+  props.state?.status === 'failed' && props.state.connection === 'connected' &&
+  ['FAILED', 'CANCELLED', 'ACCEPT_FAILED'].includes(props.state.phase))
+watch(() => props.state?.status, () => { noActions.value = false; restartError.value = '' }, { flush:'sync' })
+async function restart() {
+  if (!canRestart.value || resetting.value) return
+  const current = port
+  resetting.value = true
+  try {
+    await props.newRound()
+    if (!disposed && current === port) start(usePage)
+  } catch {
+    if (current === port) restartError.value = '无法返回填写页，请刷新后核对记录。'
+  } finally { resetting.value = false }
+}
 function stop() {
+  noActions.value = false
+  restartError.value = ''
   clearTimeout(timer)
   port?.close()
   port = null
@@ -75,6 +97,10 @@ function connect(e){
   current.onmessage=async({data})=>{
     if(disposed || current !== port) return
     if(data?.proof!==proof)return
+    if (data.event === 'failedActions') {
+      noActions.value = props.state?.status === 'failed' && data.available === false
+      return
+    }
     const {id,method,args}=data||{};if(!Number.isSafeInteger(id)||id<=lastId)return;lastId=id
     if(method==='materials.readThumbnail'){
       if(reading || typeof args?.id!=='string' || !props.readThumbnail){port.postMessage({id,ok:false,reason:'缩略图不可用'});return}
@@ -111,6 +137,8 @@ onMounted(() => {
 onBeforeUnmount(() => { disposed = true; window.removeEventListener('message', connect); stop() })
 </script>
 <style scoped>
+.restart{display:flex;align-items:center;justify-content:center;gap:8px;padding:6px}
+.restart button{border:0;border-radius:10px;padding:0 18px;min-height:44px;white-space:nowrap;background:#214b40;color:#fff;cursor:pointer}
 .layout-hint{margin:0;padding:6px 12px;background:#fff4db;color:#724214;font-size:13px}
 .tool-frame{display:flex;flex-direction:column;position:relative;flex:1 1 auto;height:calc(100vh - 64px);height:calc(100svh - 64px);min-height:0}
 iframe{flex:1;min-height:0;display:block;width:100%;height:100%;border:0}

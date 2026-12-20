@@ -22,6 +22,19 @@ function fixture (agentApi) {
   return wrapper
 }
 
+describe('定时工具访客入口', () => {
+  it('shows a login action without mounting the authenticated schedule preview', async () => {
+    const w = mount(host({}), {props:{guest:true,page:tool,code:tool.code}})
+    try {
+      await flushPromises()
+      expect(w.find('form').exists()).to.equal(false)
+      expect(w.emitted('login')).to.equal(undefined)
+      await w.get('button').trigger('click')
+      expect(w.emitted('login')).to.have.length(1)
+    } finally { w.unmount() }
+  })
+})
+
 describe('个人定时任务', () => {
   it('loads scoped occurrences on demand, pages without duplicates and opens only linked matters', async () => {
     const pages = [], item = { ...tool, ...fields, id: 'a', state: 'PAUSED' }

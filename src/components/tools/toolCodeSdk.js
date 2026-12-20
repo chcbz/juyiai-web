@@ -50,6 +50,17 @@ export function installToolSdk(ticket, createUuid) {
       if (data.value?.schedule) { restoreSchedule(data.value.schedule); return }
       snapshot = data.value
       for(const listener of [...listeners]){try{listener(snapshot)}catch{/* One callback cannot block the others. */}}
+      // Legacy tools may leave a failed order with no way back to the form.
+      // This is a display hint only; the host checks its own state and requires a click.
+      if (snapshot?.status === 'failed') {
+        const current = snapshot
+        requestAnimationFrame(() => {
+          if (snapshot !== current) return
+          const controls = document.querySelectorAll('button:enabled, input[type="submit"]:enabled, input[type="button"]:enabled, [role="button"]:not([aria-disabled="true"])')
+          const available = Array.from(controls).some(el => el.getClientRects().length && getComputedStyle(el).visibility === 'visible')
+          send({ event:'failedActions', available, proof })
+        })
+      }
       return
     }
     const p = pending.get(data?.id)

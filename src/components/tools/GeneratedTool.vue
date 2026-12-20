@@ -21,18 +21,19 @@
         :key="JSON.stringify([code,draft,page.publicationSha,api.authorizationGeneration])">
         <header><strong>定时执行 · {{ page.title }}</strong><button type="button" @click="scheduleDialog.close()">关闭</button></header>
         <p>请单独填写每期的要求，不会读取当前页面的输入或附件。</p>
-        <ScheduleTool v-if="scheduleOpened" :code="code" :page="page" :draft="draft" />
+        <ScheduleTool v-if="scheduleOpened" :guest="scheduleGuest()" @login="api.beginAuthorization()" :code="code" :page="page" :draft="draft" />
       </dialog>
     </template>
     <template v-if="page">
       <p v-if="$route.query.taskId && (page.operation !== 'task' || (page.schedulePersona && !dualTask(page)))" role="alert">当前版本无法打开这条记录，请返回工具首页查看使用记录。</p>
       <CodeToolFrame :draft="draft" v-else-if="page.operation === 'code'" :files="page.files" :title="page.title" />
-      <ScheduleTool v-else-if="page.operation === 'task' && page.schedulePersona && !dualTask(page)" :key="JSON.stringify([code,draft,page.publicationSha,api.authorizationGeneration])" :code="code" :page="page" :draft="draft" />
+      <ScheduleTool v-else-if="page.operation === 'task' && page.schedulePersona && !dualTask(page)" :guest="scheduleGuest()" @login="api.beginAuthorization()" :key="JSON.stringify([code,draft,page.publicationSha,api.authorizationGeneration])" :code="code" :page="page" :draft="draft" />
       <TaskTool v-else-if="page.operation === 'task'" :key="`${code}:${draft}`" :code="code" :page="page" :draft="draft" />
     </template><p v-else role="status">{{ status }}</p>
   </main>
 </template>
 <script setup>
+import { useUtilStore } from '../../stores/util.js'
 import { useApiStore } from '../../stores/api.js'
 import CodeToolFrame from './CodeToolFrame.vue'
 import ScheduleTool from './ScheduleTool.vue'
@@ -43,7 +44,11 @@ import { publicEntryTarget } from '../../utils/publicEntryNavigation.js'
 import { validCode, dualTask, allowsScheduleChoice } from './madeTool.js'
 const props = defineProps({ code: { type:String, required:true }, draft:Boolean })
 const grantHint = inject('loginGrantHint', '')
-const api=useApiStore()
+const api=useApiStore(), util=useUtilStore()
+// Schedule previews require authentication. Do not start OAuth just by viewing a public page.
+function scheduleGuest() {
+  return !props.draft && !util.getLocalStorage('api_token')
+}
 const scheduleDialog = ref(null), scheduleOpened = ref(false)
 function openSchedule () {
   scheduleDialog.value.showModal()

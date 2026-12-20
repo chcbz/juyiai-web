@@ -214,7 +214,8 @@ describe('兵工坊',()=>{
   it('opens the scheduled form separately without replacing the immediate tool and rejects unknown modes',async()=>{
     for(const page of [eligible, both, {...eligible,schedulePersona:'reader'}, {...both,executionModes:['other']}]) {
       const component=compile('src/components/tools/GeneratedTool.vue','modes',{
-        './TaskTool.vue':{name:'TaskTool',render:()=>null}, './ScheduleTool.vue':{name:'ScheduleTool',render:()=>null},
+        '../../stores/util.js':{useUtilStore:()=>({getLocalStorage:()=>null})},
+        './TaskTool.vue':{name:'TaskTool',render:()=>null}, './ScheduleTool.vue':{name:'ScheduleTool',props:['guest'],render:()=>null},
         '../../stores/api.js':{useApiStore:()=>({})},'../../utils/publicEntryNavigation.js':{publicEntryTarget},
         './madeTool.js':madeTool,'../../composables/useHttp.js':{agentApi:{get:async()=>page}}})
       const w=mount(component,{props:{code},global:{stubs:{RouterLink:true},mocks:{$route:{query:{}}}}})
@@ -228,7 +229,7 @@ describe('兵工坊',()=>{
           const modal=w.get('dialog').element; modal.showModal=()=>{modal.open=true}
           await w.get('.execution-choice button').trigger('click')
           expect(modal.open).to.equal(true)
-          expect(w.findComponent({name:'ScheduleTool'}).exists()).to.equal(true)
+          expect(w.getComponent({name:'ScheduleTool'}).props('guest')).to.equal(true)
           expect(w.findComponent({name:'TaskTool'}).vm).to.equal(immediate.vm)
         }
       } finally { w.unmount() }
@@ -309,7 +310,7 @@ describe('兵工坊',()=>{
     } finally { w.unmount() }
   })
   for(const task of [true,false]) it(`loads the actual ${task?'task':'calculation'} page from the owner-only draft endpoint`,async()=>{
-    const reads=[];const files={'index.html':'<p>hi</p>','style.css':'','main.js':''};const document=task?{operation:'task',files,inputLabel:'提示',priceWen:12,delivery:'仅供承办者的执行约束'}:{operation:'code',files};const component=compile('src/components/tools/GeneratedTool.vue','draft',{'./TaskTool.vue':{name:'TaskTool',props:['draft','page'],render:()=>null},'./CodeToolFrame.vue':{name:'CodeToolFrame',props:['files'],render:()=>null},'../../stores/api.js':{useApiStore:()=>({})},'../../utils/publicEntryNavigation.js':{publicEntryTarget},'./madeTool.js':madeTool,'../../composables/useHttp.js':{agentApi:{get:async(path,_,options)=>{reads.push([path,options.needAuth]);return {document:{title:'测试工具',description:'工具简介示例',...document},draftSha:'fixture-sha'}}}}});
+    const reads=[];const files={'index.html':'<p>hi</p>','style.css':'','main.js':''};const document=task?{operation:'task',files,inputLabel:'提示',priceWen:12,delivery:'仅供承办者的执行约束'}:{operation:'code',files};const component=compile('src/components/tools/GeneratedTool.vue','draft',{'../../stores/util.js':{useUtilStore:()=>({getLocalStorage:()=>null})},'./TaskTool.vue':{name:'TaskTool',props:['draft','page'],render:()=>null},'./CodeToolFrame.vue':{name:'CodeToolFrame',props:['files'],render:()=>null},'../../stores/api.js':{useApiStore:()=>({})},'../../utils/publicEntryNavigation.js':{publicEntryTarget},'./madeTool.js':madeTool,'../../composables/useHttp.js':{agentApi:{get:async(path,_,options)=>{reads.push([path,options.needAuth]);return {document:{title:'测试工具',description:'工具简介示例',...document},draftSha:'fixture-sha'}}}}});
     const w=mount(component,{props:{draft:true,code},global:{stubs:{RouterLink:true},mocks:{$route:{query:{}}}}});try{await flushPromises();expect(reads).to.deep.equal([[`/my-tools/${code}/draft`,true]]);expect(w.get('aside').text().includes('按页面标价计费')).to.equal(task);expect(w.find('.tool-meta').exists()).to.equal(task);expect((w.get('#tool-intro').element.style.display!=='none')).to.equal(false);await w.get('.tool-name').trigger('click');expect(w.get('#tool-intro').text()).to.equal('工具简介示例');expect((w.get('#tool-intro').element.style.display!=='none')).to.equal(true);await w.get('.tool-name').trigger('click');expect((w.get('#tool-intro').element.style.display!=='none')).to.equal(false);expect(w.text()).not.to.include('仅供承办者的执行约束');if(task)expect(w.get('.tool-meta').text()).to.equal('每次 12 文');if(task){expect(w.getComponent({name:'TaskTool'}).props('draft')).to.equal(true);expect(w.getComponent({name:'TaskTool'}).props('page').publicationSha).to.equal('fixture-sha')}else{expect(w.getComponent({name:'CodeToolFrame'}).props('files')).to.deep.equal(files)}}finally{w.unmount()}
   })
   it('keeps one intent across busy retries and protects unknown receipts',async()=>{
@@ -374,9 +375,10 @@ describe('工具页加载和重新加载', () => {
       './toolBundle.js': toolBundle,
       './toolUuid.js': { toolUuid: () => tickets[attempt++] }
     })
-    let attempt = 0, submissions = 0
+    let attempt = 0, submissions = 0, resets = 0
     const w = mount(component, { attachTo: document.body, props: {
       title: '生成图片', files: {'index.html': '<output>就绪</output>', 'style.css': '', 'main.js': ''},
+      newRound: async () => { resets++; throw Error('unavailable') },
       submit: () => { submissions++ }
     } })
     const send = (source, data, ports = []) => window.dispatchEvent(new window.MessageEvent('message', {
@@ -409,6 +411,22 @@ describe('工具页加载和重新加载', () => {
         expect(w.find('[role=status]').exists()).to.equal(false)
         await w.setProps({draft:true})
         expect(w.get('.layout-hint').text()).to.include('超出屏幕宽度')
+        const hint = async available => {
+          channel.port2.postMessage({proof:tickets[1],event:'failedActions',available})
+          await new Promise(resolve=>setTimeout(resolve,15))
+        }
+        await hint(false)
+        expect(w.find('.restart').exists()).to.equal(false)
+        const state = {status:'failed',phase:'FAILED',connection:'reconnecting'}
+        await w.setProps({state}); await hint(false)
+        expect(w.find('.restart').exists()).to.equal(false)
+        await w.setProps({state:{...state,connection:'connected'}}); await hint(true)
+        expect(w.find('.restart').exists()).to.equal(false)
+        await hint(false)
+        expect(resets).to.equal(0)
+        await w.get('.restart button').trigger('click'); await flushPromises()
+        expect(resets).to.equal(1)
+        expect(w.get('[role=alert]').text()).to.include('请刷新')
         expect(submissions).to.equal(0)
       } finally { channel.port1.close(); channel.port2.close() }
     } finally {

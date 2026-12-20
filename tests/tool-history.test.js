@@ -41,6 +41,15 @@ describe('个人工具记录', () => {
     const {w} = fixture(async (...args)=>calls.push(args),null)
     try { await flushPromises(); expect(calls).to.be.empty; expect(w.text()).to.include('登录后') } finally { w.unmount() }
   })
+  it('exposes only tool codes to the catalog and clears them on logout', async () => {
+    const {w,store} = fixture(async()=>({items:[row,{...row,taskId:'102'}]}))
+    try {
+      await flushPromises()
+      expect(w.emitted('usage').at(-1)).to.deep.equal([[row.code,row.code]])
+      store.user = null
+      expect(w.emitted('usage').at(-1)).to.deep.equal([[]])
+    } finally { w.unmount() }
+  })
   it('routes historical results away from executable tool pages', async () => {
     const {w,streams} = fixture(async()=>({items:[{...row,phase:'ACCEPTED',readOnly:true}]}))
     try {

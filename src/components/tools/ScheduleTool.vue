@@ -1,5 +1,10 @@
 <template>
-  <p v-if="!initial" role="alert">任务参数无法读取，请刷新核对。</p>
+  <section v-if="guest" class="schedule-form">
+    <p v-if="page.description">{{ page.description }}</p>
+    <p>登录后可设置执行时间，确认前不会创建定时任务。</p>
+    <button type="button" class="tool-primary" @click="emit('login')">登录后设置</button>
+  </section>
+  <p v-else-if="!initial" role="alert">任务参数无法读取，请刷新核对。</p>
   <p v-else-if="created" role="status">已创建，请到「我的 → 定时任务」查看关联事项。</p>
   <form v-else class="schedule-form" @submit.prevent="confirm">
     <fieldset :disabled="busy" class="schedule-body">
@@ -25,8 +30,8 @@ import ScheduleConfig from './ScheduleConfig.vue'
 import { initialRule } from './scheduleRule.js'
 import ToolResultFields from './ToolResultFields.vue'
 import { resultParameters } from './resultParameters.js'
-const props = defineProps({ page:Object, code:String, draft:Boolean, editing:Object })
-const emit = defineEmits(['saved'])
+const props = defineProps({ page:Object, code:String, draft:Boolean, editing:Object, guest:Boolean })
+const emit = defineEmits(['saved','login'])
 // The published task contract has one text input and optional result-skill arguments.
 // Keep credentials and timing outside author scripts, including for older publications.
 function readInitial () {
