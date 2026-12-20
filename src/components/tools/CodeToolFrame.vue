@@ -41,6 +41,7 @@ async function restart() {
 }
 function stop() {
   noActions.value = false
+  overflow.value = false
   restartError.value = ''
   clearTimeout(timer)
   port?.close()
@@ -59,10 +60,10 @@ function start(page) {
   try {
     ticket = toolUuid()
     if (page) {
-      bootstrap = toolBootstrap(props.files, ticket, scoped.value)
+      bootstrap = toolBootstrap(props.files, ticket, scoped.value, props.draft)
       source.value = { src: '/tool-frame-v1.html' }
     } else {
-      source.value = { srcdoc: buildToolDocument(props.files, ticket, scoped.value) }
+      source.value = { srcdoc: buildToolDocument(props.files, ticket, scoped.value, props.draft) }
     }
     // Both documents are local once bootstrapped. Never replay a task on timeout.
     timer = setTimeout(() => fail(stage.value), 15000)
@@ -81,12 +82,15 @@ function connect(e){
     stage.value = 'rendering'
     return
   }
-  if(e.data.ticket !== ticket || stage.value === 'ready') return
+  if(e.data.ticket !== ticket) return
+  if (stage.value === 'ready') {
+    if (props.draft && e.data.kind === 'tool-layout') overflow.value = e.data.overflow === true
+    return
+  }
   if(e.data.kind === 'tool-error') return fail('script')
   if(e.data.kind === 'tool-rendered') {
     if(scoped.value && !port) return fail('connection')
     clearTimeout(timer)
-    overflow.value = e.data.overflow === true
     stage.value = 'ready'
     return
   }

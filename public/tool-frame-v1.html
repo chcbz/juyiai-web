@@ -55,6 +55,8 @@
     } else if (started && kind === 'tool-ready' && event.ports.length === 1) {
       parent.postMessage({ kind, ticket, proof }, location.origin, [event.ports[0]])
     } else if (started && (kind === 'tool-rendered' || kind === 'tool-error')) {
+      parent.postMessage({ kind, ticket }, location.origin)
+    } else if (started && kind === 'tool-layout') {
       parent.postMessage({ kind, ticket, overflow: event.data.overflow === true }, location.origin)
     }
   })
