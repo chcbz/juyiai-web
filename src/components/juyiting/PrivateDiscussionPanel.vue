@@ -29,6 +29,7 @@
       @update:material-refs="$emit('update:material-refs', $event)"
       @voice-apply="$emit('voice-apply', $event)"
     >
+      <template v-if="$slots.empty" #empty="state"><slot name="empty" v-bind="state" /></template>
       <template #draft-reference><slot name="draft-reference" /></template>
     </ChatPanel>
   </section>

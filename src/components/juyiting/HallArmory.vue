@@ -37,11 +37,12 @@
             <button :disabled="busy" @click="inspect(tool,'idea')">编辑想法</button>
           </template>
           <template v-else>
-          <button :disabled="busy" @click="choose(tool)">功能优化</button>
-          <button :disabled="busy" @click="$router.push(publicEntryTarget(`/quick-tools/${encodeURIComponent(tool.code)}/draft`, $route.query))">预览</button>
-          <button class="publish" :class="{ changed: tool.changed }" :aria-label="tool.changed ? '发布，有未发布的改动' : '发布'" :title="tool.changed ? '有未发布的改动' : undefined" :disabled="busy" @click="inspect(tool,'publish')">发布</button>
+          <button :class="{ primary: tool.published && !tool.changed }" :disabled="busy" @click="choose(tool)">功能优化</button>
+          <button :class="{ primary: !tool.published }" :disabled="busy" @click="$router.push(publicEntryTarget(`/quick-tools/${encodeURIComponent(tool.code)}/draft`, $route.query))">预览</button>
+          <button v-if="!tool.published || tool.changed" class="publish" :class="{ changed: tool.published && tool.changed, primary: tool.published }" :disabled="busy" @click="inspect(tool,'publish')">{{ tool.published ? '发布更新' : '发布' }}</button>
           <details class="more">
             <summary>更多</summary>
+            <button v-if="tool.published && !tool.changed" :disabled="busy" @click="inspect(tool,'publish')">发布范围</button>
             <button :disabled="busy" @click="inspect(tool,'basics')">基本信息</button>
             <button v-if="tool.published" :disabled="busy" @click="download(tool)">小程序码</button>
             <button v-if="tool.published" :disabled="busy" @click="share(tool)">分享图</button>
@@ -409,7 +410,7 @@ function share(tool) {
 .armory header{border-left:3px solid #97784f;padding-left:14px;margin:16px 0;display:grid;grid-template-columns:1fr auto;align-items:center}.armory header p{grid-column:1/-1;margin:2px 0}.card-head,.actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.card-head{justify-content:space-between;margin-bottom:12px}.card-head strong{font-size:18px}.card-head small{background:#f0ece6;border-radius:16px;padding:4px 10px}.card-head .live{color:#255643;background:#e8f2ea}.armory button,.armory select{margin:0;min-height:44px}.detail,.armory form{margin-top:14px;border-top:1px solid #e5ddd2;padding-top:14px}.detail h3{font-size:16px;margin:0 0 10px}.detail label{display:block;margin:10px 0}.detail :is(input,textarea,select){display:block;width:100%;box-sizing:border-box;max-width:100%;padding:8px;font:inherit}.detail button+button{margin-left:8px}
 .publish.changed{position:relative}.publish.changed::after{content:"";position:absolute;right:-3px;top:-3px;width:9px;height:9px;background:#bc342f;border:2px solid #fffefa;border-radius:50%;box-sizing:content-box}
 .armory .idea{background:#fffefa;border:1px solid #e3e5dc;border-radius:12px;padding:16px}
-.armory .primary,.armory .publish{color:white;background:#923f30;border-color:#923f30}
+.armory .primary{color:white;background:#923f30;border-color:#923f30}
 .armory .detail .actions button+button{margin-left:0}
 .armory summary{cursor:pointer;padding:10px 0}
 .armory :is(input,textarea,select){max-width:100%;color:#242e2b;border:1px solid #cbd1c5;border-radius:8px}

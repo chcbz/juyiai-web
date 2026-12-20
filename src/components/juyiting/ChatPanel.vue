@@ -227,7 +227,9 @@
           <p>{{ pendingLabel }}</p>
         </div>
       </div>
-      <div v-if="!messages.length && !messageWindows.length" class="empty-list">{{ emptyText }}</div>
+      <div v-if="!messages.length && !messageWindows.length" class="empty-list">
+        <slot name="empty" :locked="conversationBusy || privateSendBlocked || voice?.voiceInteractionLocked || isStreaming || isAwaitingReply">{{ emptyText }}</slot>
+      </div>
 
 
     </div>

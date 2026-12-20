@@ -95,6 +95,15 @@
           @new-conversation="session.start" @select-conversation="session.select" @delete-conversation="removeThread"
           @load-messages="session.refresh" @retry-conversation="session.refresh" @send-message="sendChecked"
           @open-workspace="navigate('workspace')">
+          <template v-if="chat.draftReference && !conflict && !readFailed" #empty="{ locked }">
+            <div class="pm-suggestions">
+              <p>{{ chat.draftReference.idea ? `想让「${chat.draftReference.title}」帮你解决什么问题？` : `你想改进「${chat.draftReference.title}」的哪个地方？` }}</p>
+              <template v-if="!note">
+                <button v-for="action in chat.draftReference.idea ? ['梳理需求','设计操作步骤'] : ['优化操作体验','增加功能','检查现有问题']"
+                  :key="action" type="button" :disabled="locked" @click="!note && !locked && updateNote(`请帮我${action}，先给建议。`)">{{ action }}</button>
+              </template>
+            </div>
+          </template>
           <template #draft-reference>
             <div v-if="chat.draftReference" :key="chat.draftReference.text" class="pm-tool-card">
               <details>
@@ -561,4 +570,7 @@ p button, small, [aria-pressed=true], header button:hover { color: #a33724; }
   .pm-sheet :deep(.private-discussion-panel) { flex-shrink:0; min-height:225px; }
 }
 .pm-sheet.full { padding-top:env(safe-area-inset-top); inset: 0; box-sizing: border-box; height: 100%; width: 100%; border-radius: 0; }
+.pm-suggestions { overflow-wrap:anywhere; text-align:center; color:#674832; }
+.pm-suggestions button { margin:3px; border:1px solid #dacbb9; border-radius:22px; padding:8px 12px; min-height:40px; background:#fffefa; color:#824327; cursor:pointer; font:inherit; }
+.pm-suggestions button:disabled { opacity:.55; cursor:default; }
 </style>

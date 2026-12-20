@@ -199,6 +199,29 @@ describe('public entry rendered interactions', () => {
     }
   })
 
+  it('searches beyond the first batch, resets an empty search and pages on scroll', async () => {
+    const router = await routerAt('/')
+    globalThis.publicToolFixture = Array.from({length:42}, (_,i) => ({
+      code: `t_${String(i).padStart(22,'0')}`, title: `示例 PDF ${i}`
+    }))
+    const w = mount(Home, { global:{plugins:[router]} })
+    try {
+      await nextTick(); await nextTick()
+      const rows = () => w.findAll('.tools-home li')
+      expect(rows()).to.have.length(20)
+      await w.get('.tools-home ul').trigger('scroll')
+      expect(rows()).to.have.length(40)
+      await w.get('.browse').trigger('click')
+      await w.get('.filters input').setValue('ｐｄｆ41')
+      expect(rows().map(row => row.text())).to.deep.equal(['示例 PDF 41'])
+      await w.get('.filters input').setValue('无匹配')
+      expect(w.text()).to.include('没有匹配')
+      await w.get('.browse').trigger('click')
+      expect(rows()).to.have.length(20)
+      expect(globalThis.publicEntryReads).to.deep.equal(['/public-tools'])
+    } finally { delete globalThis.publicToolFixture; w.unmount() }
+  })
+
   it('shows no built-in entries for an empty public list', async () => {
     const router = await routerAt('/')
     const wrapper = mount(Home, { global: { plugins: [router] } })

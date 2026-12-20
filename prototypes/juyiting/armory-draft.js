@@ -23,3 +23,5 @@ if(entries[Number(key)]&&configs[Number(key)]?.operation==='task'){
   button.onclick=()=>{input.readOnly=true;button.disabled=true;button.textContent='正在办理…';const result=document.createElement('section');result.setAttribute('role','status');result.textContent='正在准备示例交付…';panel.append(result);
     setTimeout(()=>{if(configs[Number(key)].output==='file')result.textContent='已完成示例文件交付（离线演示）。';else result.innerHTML='<h2>办理结果</h2><p>离线示例图片，不是根据输入生成的真实图片。</p><img width="240" src="assets/bird-v2.svg" alt="办理示例：一只鸟"><p><a href="assets/bird-v2.svg" download="办理示例.svg">下载示例图片</a> · <a href="armory.html">返回兵工坊</a></p>';button.textContent='办理结束'},450)};
 }
+
+if(location.search.includes('overflow=1'))document.querySelector('main').insertAdjacentHTML('afterbegin','<p role="status">预览内容超出屏幕宽度，建议调整布局后再发布。</p>')

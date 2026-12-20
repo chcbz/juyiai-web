@@ -199,6 +199,13 @@ function renderChat(){
  renderHistoryWindowPrototype();
  $('.pm-tool-card')?.remove();
  if(ctx.toolCard){
+   if(!ctx.messages.length && !ctx.pending){
+     const idea=ctx.toolCard.idea;
+     messages.textContent=idea?'想让「'+ctx.toolCard.title+'」帮你解决什么问题？':'你想改进「'+ctx.toolCard.title+'」的哪个地方？';
+     if(!ctx.chatDraft) for(const text of idea?['梳理需求','设计操作步骤']:['优化操作体验','增加功能','检查现有问题']){
+       const action=document.createElement('button');action.textContent=text;action.style.cssText='margin:4px;padding:8px;border:1px solid #dacbb9;border-radius:20px;background:white;color:#824327';action.onclick=()=>{if(!input.value){input.value='请帮我'+text+'，先给建议。';input.dispatchEvent(new Event('input',{bubbles:true}));input.focus()}};messages.append(action)
+     }
+   }
    const card=document.createElement('div');card.className='pm-tool-card';
    card.innerHTML=`<details><summary><b>${esc(ctx.toolCard.title)}</b><small>工具草稿 · 第 ${esc(ctx.toolCard.revision)} 版 · 查看发送说明</small></summary><div>${esc(ctx.toolCard.text)}</div></details><button type="button" aria-label="移除工具草稿">×</button>`;
    $('button',card).onclick=e=>{e.stopPropagation();delete ctx.toolCard;renderChat();persist()};input.before(card);input.placeholder='补充你的要求（选填）';

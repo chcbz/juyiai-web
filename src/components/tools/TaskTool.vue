@@ -1,6 +1,6 @@
 <template>
   <section class="task-tool-layout" aria-label="办理工具事项">
-    <CodeToolFrame v-if="!taskId || sameVersion || justCreated === taskId" :key="JSON.stringify([code,page.publicationSha,scope,api.authorizationGeneration])" :files="page.files" :title="page.title" :state="toolState" :download="requestDownload" :read-preview="readPreview" :submit="submitFromTool" :retry-original="retryOriginal" :new-round="newRound" :pick="pickMaterials" :selection="selection" :read-thumbnail="readThumbnail" />
+    <CodeToolFrame :draft="draft" v-if="!taskId || sameVersion || justCreated === taskId" :key="JSON.stringify([code,page.publicationSha,scope,api.authorizationGeneration])" :files="page.files" :title="page.title" :state="toolState" :download="requestDownload" :read-preview="readPreview" :submit="submitFromTool" :retry-original="retryOriginal" :new-round="newRound" :pick="pickMaterials" :selection="selection" :read-thumbnail="readThumbnail" />
     <div v-else class="restore" role="status">
       <p>{{ !scope ? '请登录原账号查看这条使用记录。' : restoreError || '正在核对使用记录…' }}</p>
       <button v-if="!scope" type="button" class="tool-primary" @click="login">登录</button>

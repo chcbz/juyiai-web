@@ -62,6 +62,10 @@ describe('Hall private dock', () => {
       await flushPromises(); await w.vm.prefillTool('a0', f.ref.text, undefined, f.ref); await flushPromises()
       expect(w.find('.pm-linked').exists()).to.equal(false)
       expect(w.get('.pm-tool-card').text()).to.include('出游助手')
+      await w.get('.pm-suggestions button').trigger('click')
+      expect(w.get('textarea').element.value).to.include('梳理需求')
+      expect(w.find('.pm-suggestions button').exists()).to.equal(false)
+      expect(sends).to.be.empty
       const note = '请加上周末出发提醒'
       await w.get('textarea').setValue(note); expect(sends).to.be.empty
       await w.get('.probe-send').trigger('click'); await flushPromises()

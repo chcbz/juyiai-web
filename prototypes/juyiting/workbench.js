@@ -229,7 +229,7 @@ function receiveToolDraft() {
       ? `请帮我完善这份想法，一次只问一个必要的问题。确认需求后，请用 edit 提交完整工具，沿用同一工具码和核对过的版本，不新建、不发布。\n工具名称：${tool.title}${tool.goal ? '\n我的想法：' + tool.goal : ''}`
       : '和我讨论如何优化。只修改这份草稿，不发布。')
   if (tool.card) {
-    ctx.toolCard = { title: tool.title, revision: tool.revision || 1, text: ctx.chatDraft }
+    ctx.toolCard = { idea: tool.mode === '密议完善', title: tool.title, revision: tool.revision || 1, text: ctx.chatDraft }
     ctx.chatDraft = ''
     delete ctx.tool
   }

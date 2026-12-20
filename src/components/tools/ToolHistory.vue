@@ -46,6 +46,9 @@ const api = useApiStore(), global = useGlobalStore(), util = useUtilStore()
 const route = useRoute(), router = useRouter()
 const owner = computed(() => createHydratedIdentityScope(global.user, api.oauthClientId))
 const dialog = ref(null), items = ref([]), cursor = ref(null), loading = ref(false), failed = ref(null)
+const emit = defineEmits(['usage'])
+// Share only tool codes, never task details, and clear synchronously on account change.
+watch(items, rows => emit('usage', rows.map(row => row.code)), { flush: 'sync' })
 const visible = ref(!document.hidden)
 const lastFinished = ref(null)
 const recent = computed(() => {

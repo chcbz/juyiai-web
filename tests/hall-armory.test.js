@@ -245,7 +245,7 @@ describe('兵工坊',()=>{
   })
   it('previews the current calculation locally, confirms the visibility and withdraws only after confirmation',async()=>{
     const {w,click,writes,navigations}=fixture({title:'分摊',operation:'divide',digits:2,leftLabel:'总额',rightLabel:'人数'});try{
-      await flushPromises();await click('预览');expect(navigations).to.deep.equal([{path:`/quick-tools/${code}/draft`,query:{nativeOrientation:'portrait'}}]);expect(w.find('input').exists()).to.equal(false);await click('发布');expect(writes).to.be.empty
+      await flushPromises();expect(w.get('article .primary').text()).to.equal('预览');await click('预览');expect(navigations).to.deep.equal([{path:`/quick-tools/${code}/draft`,query:{nativeOrientation:'portrait'}}]);expect(w.find('input').exists()).to.equal(false);await click('发布');expect(writes).to.be.empty
       await w.get('.detail select').setValue('false');await click('确认发布');expect(writes[0]).to.deep.equal([`/my-tools/${code}/publish`,{revision:2,listed:false}]);expect(w.text()).to.contain('凭码访问');await click('下架');await click('取消');expect(writes).to.have.length(1);await click('下架');await click('确认下架');expect(writes[1]).to.deep.equal([`/my-tools/${code}/withdraw`,{revision:3}]);for (const label of ['小程序码','分享图']) expect(w.findAll('button').map(b=>b.text())).not.to.include(label)
     }finally{w.unmount()}
   })
@@ -296,7 +296,17 @@ describe('兵工坊',()=>{
     }finally{w.unmount()}
   })
   it('keeps one publish action and clears its change dot only on successful publication',async()=>{
-    const {w,click}=fixture({title:'草稿',operation:'none'},{published:true,changed:true});try{await flushPromises();expect(w.get('button.publish.changed').text()).to.equal('发布');await click('发布');await click('取消');expect(w.find('button.publish.changed').exists()).to.equal(true);await click('发布');await click('确认发布');expect(w.find('button.publish.changed').exists()).to.equal(false);expect(w.get('button.publish').text()).to.equal('发布')}finally{w.unmount()}
+    const {w,click}=fixture({title:'草稿',operation:'none'},{published:true,changed:true})
+    try {
+      await flushPromises()
+      expect(w.get('button.publish.changed.primary').text()).to.equal('发布更新')
+      await click('发布更新'); await click('取消')
+      expect(w.find('button.publish.changed').exists()).to.equal(true)
+      await click('发布更新'); await click('确认发布')
+      expect(w.find('button.publish').exists()).to.equal(false)
+      expect(w.get('article .primary').text()).to.equal('功能优化')
+      expect(w.get('details.more').text()).to.include('发布范围')
+    } finally { w.unmount() }
   })
   for(const task of [true,false]) it(`loads the actual ${task?'task':'calculation'} page from the owner-only draft endpoint`,async()=>{
     const reads=[];const files={'index.html':'<p>hi</p>','style.css':'','main.js':''};const document=task?{operation:'task',files,inputLabel:'提示',priceWen:12,delivery:'仅供承办者的执行约束'}:{operation:'code',files};const component=compile('src/components/tools/GeneratedTool.vue','draft',{'./TaskTool.vue':{name:'TaskTool',props:['draft','page'],render:()=>null},'./CodeToolFrame.vue':{name:'CodeToolFrame',props:['files'],render:()=>null},'../../stores/api.js':{useApiStore:()=>({})},'../../utils/publicEntryNavigation.js':{publicEntryTarget},'./madeTool.js':madeTool,'../../composables/useHttp.js':{agentApi:{get:async(path,_,options)=>{reads.push([path,options.needAuth]);return {document:{title:'测试工具',description:'工具简介示例',...document},draftSha:'fixture-sha'}}}}});
@@ -393,10 +403,12 @@ describe('工具页加载和重新加载', () => {
       const channel = new MessageChannel()
       try {
         send(nextWindow, {kind:'tool-ready', ticket:tickets[1], proof:tickets[1]}, [channel.port1])
-        send(nextWindow, {kind:'tool-rendered', ticket:tickets[1]})
+        send(nextWindow, {kind:'tool-rendered', ticket:tickets[1], overflow:true})
         await flushPromises()
         expect(w.attributes('data-stage')).to.equal('ready')
         expect(w.find('[role=status]').exists()).to.equal(false)
+        await w.setProps({draft:true})
+        expect(w.get('.layout-hint').text()).to.include('超出屏幕宽度')
         expect(submissions).to.equal(0)
       } finally { channel.port1.close(); channel.port2.close() }
     } finally {

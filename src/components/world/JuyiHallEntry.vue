@@ -38,6 +38,8 @@ const route = useRoute()
 const router = useRouter()
 const globalStore = useGlobalStore()
 const apiStore = useApiStore()
+// A direct panel visit should not be interrupted by the home tour. Manual help remains available.
+const directPanel = Boolean(route.query?.panel)
 const returnActive = ref(false)
 const authReady = ref(false)
 const handoffReady = ref(false)
@@ -58,7 +60,7 @@ const browserStorage = name => {
 }
 
 const syncOnboarding = (explicit = false) => {
-  if (!authReady.value || !handoffReady.value || (returnActive.value && !explicit)) return
+  if (!authReady.value || !handoffReady.value || ((returnActive.value || directPanel) && !explicit)) return
   onboarding = createHallOnboarding({
     subject: currentSubject.value,
     localStorage: browserStorage('localStorage'),

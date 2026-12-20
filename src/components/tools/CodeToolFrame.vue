@@ -1,5 +1,6 @@
 <template>
   <div class="tool-frame" :data-stage="stage">
+    <p v-if="draft && overflow && stage === 'ready'" class="layout-hint" role="status">预览内容超出屏幕宽度，建议调整布局后再发布。</p>
     <iframe v-if="source" :key="ticket" ref="frame" sandbox="allow-scripts" referrerpolicy="no-referrer"
       v-bind="source" :title="title" :style="{ visibility: stage === 'ready' ? 'visible' : 'hidden' }" />
     <div v-if="stage !== 'ready'" class="tool-message">
@@ -12,7 +13,8 @@
 import { computed,onMounted,onBeforeUnmount,ref,shallowRef,watch } from 'vue'
 import { buildToolDocument, toolBootstrap } from './toolBundle.js'
 import { toolUuid } from './toolUuid.js'
-const props = defineProps({ files:Object, title:String,schedule:Function,submit:Function,retryOriginal:Function,newRound:Function,readPreview:Function,download:Function,pick:Function,selection:Array,readThumbnail:Function,state:Object })
+const props = defineProps({ draft:Boolean, files:Object, title:String,schedule:Function,submit:Function,retryOriginal:Function,newRound:Function,readPreview:Function,download:Function,pick:Function,selection:Array,readThumbnail:Function,state:Object })
+const overflow = ref(false)
 const frame = ref(null), source = shallowRef(null), stage = ref('loading')
 const scoped = computed(() => Boolean(props.submit || props.schedule))
 const failed = computed(() => stage.value.startsWith('failed-'))
@@ -62,6 +64,7 @@ function connect(e){
   if(e.data.kind === 'tool-rendered') {
     if(scoped.value && !port) return fail('connection')
     clearTimeout(timer)
+    overflow.value = e.data.overflow === true
     stage.value = 'ready'
     return
   }
@@ -108,7 +111,8 @@ onMounted(() => {
 onBeforeUnmount(() => { disposed = true; window.removeEventListener('message', connect); stop() })
 </script>
 <style scoped>
-.tool-frame{position:relative;flex:1 1 auto;height:calc(100vh - 64px);height:calc(100svh - 64px);min-height:0}
-iframe{display:block;width:100%;height:100%;border:0}
+.layout-hint{margin:0;padding:6px 12px;background:#fff4db;color:#724214;font-size:13px}
+.tool-frame{display:flex;flex-direction:column;position:relative;flex:1 1 auto;height:calc(100vh - 64px);height:calc(100svh - 64px);min-height:0}
+iframe{flex:1;min-height:0;display:block;width:100%;height:100%;border:0}
 .tool-message{position:absolute;inset:0;overflow:auto;text-align:center;padding:48px 12px}
 </style>

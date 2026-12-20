@@ -55,7 +55,7 @@ function filterTools(){
 }
 search.oninput=state.onchange=()=>{limit=20;listRoot.scrollTop=0;filterTools()}
 more.onclick=()=>{limit+=20;filterTools()}
-function render(){cards.innerHTML=tools.map((t,i)=>t.deleted?'':`<article data-i="${i}"><div class="head"><h2>${escapeText(t.title)}</h2><b class="${t.status?'live':''}">${states[t.status]}</b></div><div class="actions">${btn('optimize','功能优化')}${btn('preview','预览')}${btn('publish','发布',true,t.changed)}<details><summary>更多</summary>${btn('basics','基本信息')}${t.status?btn('withdraw','下架'):btn('delete','删除')}${t.status?btn('download','小程序码')+btn('share','分享图'):''}</details></div>${detail(i,t)}</article>`).join('');filterTools()}
+function render(){cards.innerHTML=tools.map((t,i)=>t.deleted?'':`<article data-i="${i}"><div class="head"><h2>${escapeText(t.title)}</h2><b class="${t.status?'live':''}">${states[t.status]}</b></div><div class="actions">${btn('optimize','功能优化',t.status&&!t.changed)}${btn('preview','预览',!t.status)}${!t.status?btn('publish','发布'):t.changed?btn('publish','发布更新',true,true):''}<details><summary>更多</summary>${t.status&&!t.changed?btn('publish','发布范围'):''}${btn('basics','基本信息')}${t.status?btn('withdraw','下架'):btn('delete','删除')}${t.status?btn('download','小程序码')+btn('share','分享图'):''}</details></div>${detail(i,t)}</article>`).join('');filterTools()}
 function downloadShareSample(t){
  const [title,desc]=t.live??[t.title,t.desc],canvas=document.createElement('canvas');canvas.width=640;canvas.height=740;
  const c=canvas.getContext('2d');c.fillStyle='#EAF8FA';c.fillRect(0,0,640,740);

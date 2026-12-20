@@ -26,7 +26,7 @@
     </template>
     <template v-if="page">
       <p v-if="$route.query.taskId && (page.operation !== 'task' || (page.schedulePersona && !dualTask(page)))" role="alert">当前版本无法打开这条记录，请返回工具首页查看使用记录。</p>
-      <CodeToolFrame v-else-if="page.operation === 'code'" :files="page.files" :title="page.title" />
+      <CodeToolFrame :draft="draft" v-else-if="page.operation === 'code'" :files="page.files" :title="page.title" />
       <ScheduleTool v-else-if="page.operation === 'task' && page.schedulePersona && !dualTask(page)" :key="JSON.stringify([code,draft,page.publicationSha,api.authorizationGeneration])" :code="code" :page="page" :draft="draft" />
       <TaskTool v-else-if="page.operation === 'task'" :key="`${code}:${draft}`" :code="code" :page="page" :draft="draft" />
     </template><p v-else role="status">{{ status }}</p>

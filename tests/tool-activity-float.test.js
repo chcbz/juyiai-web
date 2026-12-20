@@ -22,9 +22,11 @@ describe('工具页平台动态', () => {
     const w = mount(view, { global, props:{ notice, historyTarget:{path:'/quick-tools'} } })
     try {
       expect(w.get('[role=timer]').text()).to.equal('已用 2:05')
+      expect(w.text()).to.include('不用停留')
       expect(w.get('a').text()).to.equal('使用记录')
       expect(w.get('a').attributes('href')).to.equal('/quick-tools')
       await w.setProps({ notice:{ ...activityFacts(frame,'unavailable'), label:'无法读取', retry:true, reply:'旧阶段反馈', canLeave:true } })
+      expect(w.text()).not.to.include('不用停留')
       expect(w.find('a').exists()).to.equal(false)
       expect(w.get('[role=status]').text()).to.equal('无法读取')
       expect(w.get('[role=status]').classes()).not.to.include('reply')
