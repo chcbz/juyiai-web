@@ -1,3 +1,4 @@
+import { toolUuid } from '../src/components/tools/toolUuid.js'
 import { expect } from 'chai'
 import { mount, flushPromises } from '@vue/test-utils'
 import { compile } from './helpers/compile-vue-component.js'
@@ -116,10 +117,11 @@ describe('个人定时任务', () => {
   it('only dispatches schedule RPC through the current frame with a real activation',async()=>{
     const calls=[], replies=[], port={postMessage:m=>replies.push(m),close(){}}
     let ticket
-    const component=compile('src/components/tools/CodeToolFrame.vue','bridge',{'./toolBundle.js':{buildToolDocument:(_,t)=>{ticket=t;return 'tool'}}})
+    const component=compile('src/components/tools/CodeToolFrame.vue','bridge',{'./toolUuid.js':{toolUuid},'./toolBundle.js':{buildToolDocument:(_,t)=>{ticket=t;return 'tool'}}})
     const w=mount(component,{attachTo:document.body,props:{files:{},schedule:async data=>{calls.push(data);return {created:true}}}})
     const activation=Object.getOwnPropertyDescriptor(navigator,'userActivation')
     try {
+      await flushPromises()
       const proof=crypto.randomUUID(),event=new window.Event('message')
       Object.assign(event,{source:w.get('iframe').element.contentWindow,origin:'null',data:{kind:'tool-ready',ticket,proof},ports:[port]})
       window.dispatchEvent(event)
