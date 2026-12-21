@@ -155,7 +155,7 @@ describe('RB05 output directory boundary', () => {
     const query = new URL(calls[1][1].url, 'https://native.local').searchParams
     expect(query.get('requestId')).to.equal('12345678-1234-4234-8234-123456789abc')
     expect(query.get('returnUrl')).to.equal(host.location.href)
-    expect(query.get('returnLabel')).to.equal('返回聚义厅')
+    expect(query.get('returnLabel')).to.equal('返回聚义AI')
     expect(query.get('orientation')).to.equal('landscape')
     expect(calls[1][1].url).not.to.include('ZXhhY3Q')
   })

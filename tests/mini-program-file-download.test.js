@@ -13,7 +13,7 @@ const miniRoot = fileURLToPath(new URL('../miniprogram/juyiting', import.meta.ur
 const readMini = relative => readFileSync(path.join(miniRoot, relative), 'utf8')
 const runMini = createMiniRuntimeLoader(miniRoot)
 const sourceUrl = 'https://kit.chaoyoufan.cn/juyiting?view=outputs&taskId=42&nativeOrientation=portrait#result'
-const returnOptions = { returnUrl: encodeURIComponent(sourceUrl), returnLabel: encodeURIComponent('返回聚义厅'), orientation: 'portrait' }
+const returnOptions = { returnUrl: encodeURIComponent(sourceUrl), returnLabel: encodeURIComponent('返回聚义AI'), orientation: 'portrait' }
 const asMessage = record => ({ protocolVersion: record.protocolVersion, requestId: record.requestId, messageType: record.messageType, data: { name: record.name, mime: record.mime, size: record.size, base64: record.base64 } })
 
 
@@ -68,7 +68,7 @@ describe('Juyi Hall mini-program file bridge', () => {
     const styles = readMini('pages/download/index.wxss')
     const css = postcss.parse(styles)
     const config = JSON.parse(readMini('pages/download/index.json'))
-    expect(config).to.include({ navigationBarTitleText: '聚义厅', navigationBarBackgroundColor: '#f6f3eb', backgroundColor: '#f6f3eb' })
+    expect(config).to.include({ navigationBarTitleText: '聚义AI', navigationBarBackgroundColor: '#f6f3eb', backgroundColor: '#f6f3eb' })
     const value = (selector, property) => {
       let result
       css.walkRules(rule => {

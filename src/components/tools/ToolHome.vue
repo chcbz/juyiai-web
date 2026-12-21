@@ -1,7 +1,7 @@
 <template>
   <section class="tools-home" aria-labelledby="quick-tools-title">
     <header>
-      <h2 id="quick-tools-title">顺手小工具</h2>
+      <h2 id="quick-tools-title">AI小工具</h2>
       <button type="button" aria-haspopup="dialog" @click="history.open()">使用记录</button>
       <button v-if="published.length" class="browse" type="button" :aria-expanded="expanded" @click="toggle">{{ expanded ? '收起' : `全部工具 (${published.length}${cursor ? '+' : ''})` }}</button>
       <small v-if="grantHint">{{ grantHint }}</small>

@@ -11,7 +11,7 @@
 - `juyiting/utils/app-config.json`：部署业务配置。集中维护应用名称、默认返回文字、临时文件命名空间、横竖屏冷启动入口映射，以及允许的 HTTPS origin、页面路径和公开 query 键。其他业务通过替换此配置接入，不修改公共模块。
 - `utils/webview-page.js`：两种屏幕方向共用的容器工厂，校验 URL 后才给 web-view 赋值；无 URL 参数时才使用配置中的冷启动入口。参数非法时展示错误，不加载默认业务页掩盖失败。
 - `utils/file-messages.js`：统一消息接收、大小限制、待处理队列与防重放。
-- `utils/download-page.js`：文件校验/写入/打开/分享/清理/参数化返回。页面脚本仅注册工厂；WXML 的品牌和返回文字来自数据，不包含聚义厅业务入口。
+- `utils/download-page.js`：文件校验/写入/打开/分享/清理/参数化返回。页面脚本仅注册工厂；WXML 的品牌和返回文字来自数据，不包含聚义AI业务入口。
 - `utils/navigation.js`：原生端 URL 策略、参数解码、方向标记替换和公共容器返回路由；不依赖小程序中未确认可用的浏览器 URL 对象。
 - `utils/application.js`：应用生命周期与严格命名空间的孤儿文件清理。
 - H5 的 `src/utils/miniProgramBridge.js` 和 `miniProgramFileBridge.js` 是公共 SDK/文件交接能力；`outputDownload.js` 仅适配业务文件名、业务配置和桌面下载。应用清单、页面导航颜色与样式仍是此部署的展示配置。
