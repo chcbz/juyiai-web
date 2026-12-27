@@ -1,0 +1,224 @@
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { agentApi, chatApi } from '../useHttp.js'
+import { assigneePage } from './hallAssigneeCandidates.js'
+import { reviewVersion } from './hallDeliveryReviewIntent.js'
+import { priced, teamErrors } from './hallTeamDelivery.js'
+import { useTaskEventStream } from './useTaskEventStream.js'
+
+const routes = {
+  PREVIEW: 'previews', CONFIRM: 'confirmations', CONTROL: 'controls', ANSWER: 'answers',
+  MANDATE: 'mandates', MANDATE_PREVIEW: 'mandate-previews', SWAP_PREVIEW: 'replacement-previews', SWAP_CONFIRM: 'replacement-confirmations'
+}
+const protocol = { 'Team-Protocol': 'team-2' }
+const unknown = '结果尚不明确，请查询原操作，不要重新提交。'
+const mark = s => [s.planId, s.generation, s.controlVersion, s.assignmentRevision].join(':')
+const invalid = () => { throw new Error('暂时无法核对分工。') }
+const enc = encodeURIComponent
+
+// Only the authenticated identity, its epoch and the visible matter own this lifetime.
+// The event cursor is NOT the team's eventVersion. Events invalidate, never mutate, the view.
+export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, storage, stream = useTaskEventStream, changed = () => {} } = {}) {
+  const options = shallowRef(null), snapshot = shallowRef(null), mandate = shallowRef(null)
+  const candidates = ref([]), more = ref(true), loadingPeople = ref(false), peopleError = ref('')
+  const busy = ref(false), reading = ref(false), pending = ref(null), notice = ref(''), stale = ref(false), disconnected = ref(false)
+  const receipt = shallowRef(null), clockOffset = ref(0)
+  const scope = computed(() => props.active && props.identityScope && props.task?.id
+    ? JSON.stringify([props.identityScope, props.task.id]) : '')
+  const locked = computed(() => busy.value || reading.value || Boolean(pending.value) || stale.value)
+  let controller, channel, timer, backoff, actor, cursor, queued, serial = 0, readToken = 0, slot, cache, taskId, base, after
+  const current = token => token === serial && !controller.signal.aborted
+  const request = (url, extra = {}, client = api) => client.execute({ url, method: 'GET', headers: protocol,
+    needAuth: true, autoLoading: false, signal: controller.signal, ...extra })
+  const verify = data => {
+    if (data?.schema !== 'team-2' || data.taskId !== taskId || !reviewVersion(data.serverTimeMs)) invalid()
+    return data
+  }
+  const read = async path => verify(await request(base + path))
+  const clearIntent = () => {
+    if (cache?.getItem(slot) === JSON.stringify(pending.value)) cache.removeItem(slot)
+    pending.value = null
+  }
+  const invalidate = () => {
+    if (busy.value || reading.value) queued = true
+    else void refresh()
+  }
+  const flush = () => {
+    if (queued && !busy.value && !reading.value) { queued = false; void refresh() }
+  }
+  const stopStream = () => { clearTimeout(timer); channel?.close(); channel = null; actor = ''; cursor = '0' }
+  function connect (id) {
+    if (actor === id && channel) return
+    stopStream()
+    if (!id) return
+    actor = id
+    const token = serial
+    const live = () => current(token) && actor === id && channel === connection
+    const open = () => connection.open({ taskId, actorAgentId: id, sinceVersion: cursor, generation: token })
+    const lost = detail => {
+      if (!live()) return
+      disconnected.value = true
+      // An explicit denial is not a reconnectable transport failure.
+      if ([400, 401, 403, 404, 503].includes(detail?.error?.status)) return
+      timer = setTimeout(() => { if (live()) open() }, backoff)
+      backoff = Math.min(backoff * 2, 60000)
+    }
+    const connection = stream({ agentApi: api, onOpen: () => {
+      if (!live()) return
+      disconnected.value = false; backoff = 1500; invalidate()
+    }, onEvent: ({ event }) => {
+      if (!live()) return
+      if (reviewVersion(event?.version)) {
+        if (BigInt(event.version) <= BigInt(cursor)) return
+        cursor = event.version
+      }
+      invalidate()
+    }, onResync: detail => { if (live()) { invalidate(); lost(detail) } }, onError: lost, onEnd: lost })
+    channel = connection
+    open()
+  }
+  async function refresh () {
+    if (!scope.value) return
+    const token = serial, sequence = ++readToken
+    const valid = () => current(token) && sequence === readToken
+    reading.value = true
+    try {
+      const o = await read('/options')
+      if (!valid()) return
+      if (typeof o.activePlan !== 'boolean' || !Array.isArray(o.templates) || !Array.isArray(o.files) || !reviewVersion(o.taskVersion) ||
+        !reviewVersion(o.requirementRevision) || !Number.isInteger(o.maxMembers)) invalid()
+      const previous = snapshot.value
+      if (previous && !o.activePlan) invalid()
+      const auth = !o.activePlan && o.activeMandateId ? await read(`/mandates/${enc(o.activeMandateId)}`) : null
+      if (!valid()) return
+      const next = o.activePlan || auth?.status === 'CONSUMED' ? await read('') : null
+      if (!valid()) return
+      if (next && (!priced(next) || !Array.isArray(next.plan?.nodes) || !Array.isArray(next.nodes) || !Array.isArray(next.allowedActions) ||
+        ![next.eventVersion, next.controlVersion, next.generation, next.taskVersion, next.assignmentRevision, next.allocationRevision].every(reviewVersion) ||
+        (previous && BigInt(next.eventVersion) < BigInt(previous.eventVersion)))) invalid()
+      if (options.value && (options.value.taskVersion !== o.taskVersion || options.value.requirementRevision !== o.requirementRevision)) {
+        candidates.value = []; more.value = true; after = null
+      }
+      options.value = o; mandate.value = next ? null : auth; snapshot.value = next
+      clockOffset.value = Number((next || o).serverTimeMs) - Date.now()
+      stale.value = false
+      if (next) {
+        const lead = next.plan.participants.find(p => p.role === 'LEAD')
+        if (next.holdState === 'HELD' && lead?.agentId) connect(lead.agentId)
+        else stopStream()
+        if (previous && mark(previous) !== mark(next)) receipt.value = null
+        if (previous && previous.assignmentRevision !== next.assignmentRevision) notice.value = '人员已调整，请核对当前名单、资料和费用。'
+        if (pending.value?.op === 'CANCEL' && ['CAPTURED', 'RELEASED'].includes(next.holdState)) { clearIntent(); notice.value = '' }
+        if (props.task.taskVersion !== next.taskVersion && previous?.taskVersion !== next.taskVersion) changed(next)
+      }
+    } catch (error) {
+      if (!valid()) return
+      stale.value = true
+      if ([401, 403, 404].includes(error.status)) {
+        snapshot.value = null; options.value = null; mandate.value = null; receipt.value = null; candidates.value = []; stopStream()
+      }
+    } finally { if (valid()) { reading.value = false; flush() } }
+  }
+  async function loadCandidates () {
+    if (!scope.value || !more.value || loadingPeople.value) return
+    const token = serial, version = options.value?.taskVersion
+    loadingPeople.value = true; peopleError.value = ''
+    try {
+      const raw = await api.get(`/tasks/${enc(taskId)}/assignee-candidates`, { pageSize: 50, ...(after ? { afterAgentId: after } : {}) },
+        { autoLoading: false, needAuth: true, signal: controller.signal })
+      if (!current(token) || version !== options.value?.taskVersion) return
+      const page = assigneePage(raw, after)
+      if (!page) invalid()
+      candidates.value = [...new Map([...candidates.value, ...page.items].map(p => [p.agentId, p])).values()]
+      after = page.nextAfterAgentId; more.value = Boolean(after)
+    } catch { if (current(token)) peopleError.value = '未能读取可接单人选，请重试。' }
+    finally { if (current(token)) loadingPeople.value = false }
+  }
+  // Store only the lookup coordinates. Never persist an instruction, a file, or a candidate list.
+  async function transact (intent, body) {
+    const token = serial, { op, key, thread } = intent
+    busy.value = true; notice.value = ''; receipt.value = null
+    const post = body !== undefined
+    try {
+      const headers = { ...protocol, 'Idempotency-Key': key }
+      const extra = post ? { method: 'POST', data: body, headers } : { headers }
+      let result
+      if (op === 'CANCEL') {
+        if (post) await request(`/tasks/${enc(taskId)}/cancel`, { method: 'POST', data: body })
+      } else if (op === 'REVISE') {
+        result = await request(`/conversations/${enc(thread)}/team-revisions${post ? '' : '/request'}`, extra, chat)
+      } else {
+        if (!post) headers['Team-Operation'] = op
+        const route = op === 'REVOKE' ? `mandates/${enc(mandate.value?.mandateId)}/revocations` : routes[op]
+        result = await request(`${base}/${post ? route : 'operations/request'}`, extra)
+      }
+      if (!current(token)) return
+      if (op !== 'CANCEL') {
+        if (verify(result).state !== 'COMMITTED' || !result.operationId) invalid()
+        clearIntent()
+        if (op.includes('PREVIEW')) {
+          if (post) receipt.value = { op, result, body }
+          else notice.value = '已查到原预览，未签约。请重新选择并预览。'
+          return result
+        }
+        notice.value = op === 'MANDATE' ? '已授权一次，等待招募，尚未预占。' : op === 'REVOKE'
+          ? (result.status === 'CONSUMED' ? '已先签约，不能撤回。' : '授权已失效。') : '操作已受理，进度以最新事项为准。'
+      }
+      await refresh()
+      if (current(token) && snapshot.value) changed(snapshot.value)
+      return result
+    } catch (error) {
+      if (!current(token)) return
+      if (post && Object.hasOwn(teamErrors, error.code) && [400, 409, 429].includes(error.status)) {
+        clearIntent(); notice.value = teamErrors[error.code]
+      } else notice.value = unknown
+      await refresh()
+    } finally { if (current(token)) { busy.value = false; flush() } }
+  }
+  function submit (op, body) {
+    if (!scope.value || locked.value || !body || (op === 'REVISE' && !props.thread)) return
+    let intent
+    try {
+      intent = { op, key: globalThis.crypto.randomUUID(), ...(op === 'REVISE' ? { thread: props.thread } : {}) }
+      if (cache.getItem(slot) != null) invalid()
+      const raw = JSON.stringify(intent)
+      cache.setItem(slot, raw)
+      if (cache.getItem(slot) !== raw) invalid()
+    } catch { notice.value = '无法保存原操作，未发送。请检查浏览器存储或重新进入核对。'; return }
+    pending.value = intent
+    return transact(intent, body)
+  }
+  const check = () => pending.value?.op && !busy.value ? transact(pending.value) : refresh()
+  const resume = () => { if (scope.value && !busy.value) void check() }
+  const visible = () => { if (globalThis.document?.visibilityState === 'visible') resume() }
+  function dispose () {
+    serial++; controller?.abort(); stopStream()
+    globalThis.window?.removeEventListener('online', resume)
+    globalThis.document?.removeEventListener('visibilitychange', visible)
+  }
+  watch([scope, () => props.epoch, () => props.thread], () => {
+    dispose()
+    controller = new AbortController(); backoff = 1500; queued = false; after = null
+    snapshot.value = mandate.value = options.value = pending.value = receipt.value = null
+    candidates.value = []; more.value = true; notice.value = peopleError.value = ''
+    reading.value = busy.value = stale.value = disconnected.value = loadingPeople.value = false
+    if (!scope.value) return
+    slot = `cyf.hall.team-2:${scope.value}`; taskId = props.task.id; base = `/tasks/${enc(taskId)}/team`
+    globalThis.window?.addEventListener('online', resume)
+    globalThis.document?.addEventListener('visibilitychange', visible)
+    try {
+      cache = storage || globalThis.sessionStorage
+      const saved = cache?.getItem(slot)
+      if (saved) {
+        const item = JSON.parse(saved)
+        if (!/^[!-~]{16,100}$/.test(item.key) || !(Object.hasOwn(routes, item.op) || ['CANCEL', 'REVOKE'].includes(item.op) ||
+          (item.op === 'REVISE' && /^[\w.:-]{1,100}$/.test(item.thread) && !['.', '..'].includes(item.thread)))) invalid()
+        pending.value = item
+      }
+    } catch { pending.value = {}; notice.value = '无法读取原操作，请保留记录并核对。' }
+    void check()
+  }, { immediate: true, flush: 'sync' })
+  watch(() => props.task?.taskVersion, () => { if (scope.value && !reading.value) invalidate() })
+  onScopeDispose(dispose)
+  return { snapshot, mandate, options, candidates, more, loadingPeople, peopleError, loadCandidates,
+    locked, busy, pending, notice, stale, disconnected, reading, receipt, clockOffset, refresh, submit, check }
+}

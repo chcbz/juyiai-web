@@ -1,0 +1,105 @@
+import { expect } from 'chai'
+import { readFileSync } from 'node:fs'
+import { parse, compileScript } from '@vue/compiler-sfc'
+import { mount, flushPromises } from '@vue/test-utils'
+import * as Vue from 'vue'
+import { useHallTeamDelivery } from '../src/composables/juyiting/useHallTeamDelivery.js'
+import * as wire from '../src/composables/juyiting/hallTeamDelivery.js'
+import { reviewVersion } from '../src/composables/juyiting/hallDeliveryReviewIntent.js'
+
+const template = { template: 'campaign:1', goals: ['shots', 'social'], slots: ['copy', 'story'], sourceSlots: ['brief'] }
+const options = { taskVersion: '7', requirementRevision: '3', activePlan: false, maxMembers: 2, templates: [template],
+  files: [{ fileId: 'f', version: '2', sha256: 'a'.repeat(64), name: '简报' }] }
+const candidates = ['甲', '乙'].map((displayName, i) => ({ displayName, agentId: `a${i}`, isMine: false }))
+const assignments = template.slots.map((slot, i) => ({ slot, agentId: `a${i}` }))
+const participantsView = assignments.map((a, i) => ({ ...a, name: candidates[i].displayName, ownedByMe: false, inputLabels: ['brief'], handoffs: [] }))
+const pricing = { feeBps: 500, feeRevision: '3', totalFeeWen: '7', lines: assignments.map((a, i) => ({ ...a,
+  grossWen: i ? '59' : '101', feeWen: i ? '2' : '5', netWen: i ? '57' : '96' })) }
+const view = { planId: 'plan', taskVersion: '7', generation: '2', controlVersion: '3', eventVersion: '11', allocationRevision: '1', assignmentRevision: '1',
+  holdState: 'HELD', allowedActions: ['REVISE'], participantsView, pricing, totalWen: '160', deliveryRef: { deliveryId: 'd', deliveryVersion: '1', batchSha256: 'a'.repeat(64) },
+  nodes: [{ nodeId: 'shots' }], plan: { template: template.template, participants: [{ role: 'LEAD', agentId: 'a0' }], nodes: [{ kind: 'FINAL', nodeId: 'merge', outputs: template.goals }] } }
+const envelope = data => ({ schema: 'team-2', taskId: 't', serverTimeMs: String(Date.now()), ...data })
+const props = () => Vue.reactive({ active: true, task: { id: 't', taskVersion: '7' }, epoch: 1, identityScope: 'owner' })
+function load (name, children = {}) {
+  const filename = new URL(`../src/components/juyiting/${name}.vue`, import.meta.url)
+  const { descriptor } = parse(readFileSync(filename, 'utf8'), { filename: filename.pathname })
+  const script = compileScript(descriptor, { id: name, inlineTemplate: true }).content
+    .replace(/^import\s*\{([^}]+)\} from .*$/gm, (_, keys) => `const {${keys.replace(/ as /g, ': ')}} = deps`)
+    .replace(/^import (\w+) from .*$/gm, 'const $1 = deps.$1').replace('export default', 'return')
+  return new Function('deps', script)({ ...Vue, ...wire, reviewVersion, ...children })
+}
+describe('team-2 actual page consumers', () => {
+  beforeEach(() => sessionStorage.clear())
+  afterEach(() => sessionStorage.clear())
+  it('clears a chosen manual template without stale roles or a write; explicit manual actors only', async () => {
+    const calls = []
+    const team = { options, candidates, clockOffset: 0, submit: async (op, body) => {
+      calls.push({ op, body })
+      if (op === 'PREVIEW') return { ...view, assignments, available: true, quoteId: 'q', planDigest: 'a'.repeat(64), requirementRevision: '3', replacementPolicy: body.replacementPolicy, expiresAtMs: String(Date.now() + 60000) }
+    } }
+    const wrapper = mount(load('HallTeamOrder', { HallTeamTerms: load('HallTeamTerms') }), { props: { team } })
+    try {
+      await wrapper.get('select').setValue(template.template)
+      await wrapper.findAll('button').find(b => b.text() === '手动选人').trigger('click')
+      await wrapper.get('select').setValue('')
+      expect(wrapper.findAll('select')).to.have.length(1); expect(calls).to.be.empty
+      await wrapper.get('select').setValue(template.template)
+      const selects = wrapper.findAll('select')
+      await selects[1].setValue('0'); await selects[2].setValue('a0'); await selects[3].setValue('a1')
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(calls[0].body.preferences).to.deep.equal(assignments)
+      expect(calls[0].body.sources[0]).not.to.have.property('name')
+      expect(wrapper.text()).to.include('160 文').and.include('96 文').and.include('对外接单')
+      await wrapper.get('button.primary').trigger('click')
+      expect(Object.keys(calls[1].body).sort()).to.deep.equal(['assignments', 'planDigest', 'planId', 'quoteId', 'requirementRevision', 'taskVersion'])
+    } finally { wrapper.unmount() }
+  })
+  it('retains only lookup coordinates, blocks double post and recovers the exact key across re-entry', async () => {
+    const p = props(), calls = [], scope = Vue.effectScope()
+    const api = { execute: async req => {
+      calls.push(req)
+      if (req.url.endsWith('/options')) return envelope(options)
+      if (req.method === 'POST') throw new Error('lost')
+      return envelope({ state: 'COMMITTED', operationId: 'op' })
+    } }
+    const team = scope.run(() => useHallTeamDelivery(p, { api }))
+    try {
+      await flushPromises()
+      const post = team.submit('CONFIRM', { quoteId: 'private' })
+      expect(team.submit('CONFIRM', {})).to.equal(undefined)
+      await post
+      expect(sessionStorage.getItem(sessionStorage.key(0))).not.to.include('private')
+      p.active = false; p.active = true; await flushPromises()
+      expect(team.pending.value).to.equal(null)
+      expect(calls.filter(r => r.method === 'POST')).to.have.length(1)
+      const lookup = calls.find(r => r.url.endsWith('/operations/request'))
+      expect(lookup.headers).to.deep.equal({ 'Team-Protocol': 'team-2', 'Team-Operation': 'CONFIRM', 'Idempotency-Key': calls[1].headers['Idempotency-Key'] })
+    } finally { scope.stop() }
+  })
+  it('rejects late identity reads and old event cursors; does not use an implicit roster actor', async () => {
+    const p = props(), scope = Vue.effectScope()
+    let finish, events, actor, reads = 0, closes = 0
+    const api = { execute: async req => {
+      if (p.epoch === 1) return new Promise(resolve => { finish = resolve })
+      if (req.url.endsWith('/options')) return envelope({ ...options, activePlan: true })
+      reads++; return envelope(view)
+    } }
+    const stream = handlers => { events = handlers; return { open: arg => { actor = arg.actorAgentId }, close: () => closes++ } }
+    const team = scope.run(() => useHallTeamDelivery(p, { api, stream }))
+    try {
+      p.epoch++; await flushPromises(); finish(envelope(options)); await flushPromises()
+      expect(team.snapshot.value.planId).to.equal('plan'); expect(actor).to.equal('a0')
+      events.onEvent({ event: { version: '51' } }); await flushPromises()
+      events.onEvent({ event: { version: '49' } }); await flushPromises(); expect(reads).to.equal(2)
+      p.identityScope = ''; expect(team.snapshot.value).to.equal(null); expect(closes).to.equal(1)
+    } finally { scope.stop() }
+  })
+  it('preserves social bytes on shots-only revision; no missing target or instruction', () => {
+    expect(wire.impact(view.plan, ['shots'])).to.deep.equal({ changed: ['shots'], kept: ['social'] })
+    expect(wire.revision(view, [], '改')).to.equal(null)
+    expect(wire.revision(view, ['shots'], ' ')).to.equal(null)
+    expect(wire.revision(view, ['shots'], '改')).to.include({ action: 'TEAM_REVISION_V1', controlVersion: '3' })
+    expect(wire.priced({ ...view, totalWen: '161' })).to.equal(false)
+    expect(load('HallTeamProgress')).to.have.property('setup')
+  })
+})

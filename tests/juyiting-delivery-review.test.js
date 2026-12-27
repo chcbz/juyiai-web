@@ -32,6 +32,17 @@ describe('explicit whole-batch review contract and immutable recovery', () => {
     c.currentDelivery.items.pop(); expect(await batchDigest(c.taskId, c.currentDelivery)).not.to.equal(fixture.batchDigestVector.expectedSha256)
     expect(reviewBody(context())).to.deep.equal(fixture.acceptRequest.data)
   })
+  it('negotiates team review only against matching frozen allocation and delivery', async () => {
+    const data = { ...context(), schemaVersion: 3, planId: 'p', allocationRevision: '2', allocationDigest: 'd'.repeat(64) }
+    const team = { ...data, deliveryRef: data.currentDelivery, allowedActions: ['ACCEPT'] }
+    const { client } = setup({ api: { get: async () => data } })
+    try {
+      expect(await client.openConfirmation({ team: { ...team, allocationRevision: '1' } })).to.equal(false)
+      expect(await client.openConfirmation({ team })).to.equal(true)
+      expect(reviewBody(client.frozenContext.value)).to.include({ schemaVersion: 2, planId: 'p', allocationRevision: '2', allocationDigest: data.allocationDigest })
+      expect(() => reviewBody({ ...data, allocationDigest: null })).to.throw()
+    } finally { client.dispose() }
+  })
   it('accepts additive display metadata without changing immutable digest or acceptance commands', async () => {
     const c = context(); const original = reviewBody(c); const digest = await batchDigest(c.taskId, c.currentDelivery)
     c.currentDelivery.items[0].display = { title: '固定版本.txt', contentMimeType: 'text/plain', contentByteLength: 12, unavailableReason: null }

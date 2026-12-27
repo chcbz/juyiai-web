@@ -42,9 +42,12 @@ const validBatch = batch => exact(batch, ['deliveryId', 'deliveryVersion', 'stat
   new Set(batch.items.map(i => JSON.stringify([i.artifactId, i.artifactVersion]))).size === batch.items.length &&
   Array.isArray(batch.allowedActions) && new Set(batch.allowedActions).size === batch.allowedActions.length &&
   batch.allowedActions.every(a => oneOf(a, ['VIEW', 'ACCEPT', 'REQUEST_CHANGES', 'CHECK_OPERATION']))
+const teamFields = ['planId', 'allocationRevision', 'allocationDigest']
+const validAllocation = value => reviewId(value.planId) && reviewVersion(value.allocationRevision) && value.allocationRevision !== '0' && hash(value.allocationDigest)
 export function validateContext (raw, taskId) {
-  if (!exact(raw, ['schemaVersion', 'taskId', 'taskVersion', 'taskState', 'assignmentRevision', 'currentDelivery', 'history', 'pendingOperation']) ||
-    ![1, 2].includes(raw.schemaVersion) || !reviewId(taskId) || raw.taskId !== taskId || !reviewVersion(raw.taskVersion) || !reviewVersion(raw.assignmentRevision) ||
+  const team = raw?.schemaVersion === 3
+  if (!exact(raw, ['schemaVersion', 'taskId', 'taskVersion', 'taskState', 'assignmentRevision', 'currentDelivery', 'history', 'pendingOperation', ...(team ? teamFields : [])]) ||
+    (team ? !validAllocation(raw) : ![1, 2].includes(raw.schemaVersion)) || !reviewId(taskId) || raw.taskId !== taskId || !reviewVersion(raw.taskVersion) || !reviewVersion(raw.assignmentRevision) ||
     !taskStates.includes(raw.taskState) || (raw.currentDelivery !== null && !validBatch(raw.currentDelivery)) || !Array.isArray(raw.history) ||
     raw.history.length > 100 || !raw.history.every(validBatch)) fail()
   const batches = [...raw.history, ...(raw.currentDelivery ? [raw.currentDelivery] : [])]
@@ -77,13 +80,15 @@ export async function batchDigest (taskId, batch) {
 export function reviewBody (context) {
   const c = validateContext(context, context.taskId); const b = c.currentDelivery
   if (!b?.allowedActions.includes('ACCEPT')) fail()
-  return freezeReviewValue({ schemaVersion: 1, deliveryId: b.deliveryId, expectedTaskVersion: c.taskVersion,
+  const wire = c.schemaVersion === 3 ? { schemaVersion: 2, planId: c.planId, allocationRevision: c.allocationRevision, allocationDigest: c.allocationDigest } : { schemaVersion: 1 }
+  return freezeReviewValue({ ...wire, deliveryId: b.deliveryId, expectedTaskVersion: c.taskVersion,
     expectedDeliveryVersion: b.deliveryVersion, expectedAssignmentRevision: c.assignmentRevision, batchSha256: b.batchSha256,
     decision: 'ACCEPT', conversationId: null, conversationGeneration: null, instruction: null, sourceSelectors: [] })
 }
 const bodyFields = ['schemaVersion', 'deliveryId', 'expectedTaskVersion', 'expectedDeliveryVersion', 'expectedAssignmentRevision', 'batchSha256', 'decision', 'conversationId', 'conversationGeneration', 'instruction', 'sourceSelectors']
 export function validReviewBody (body) {
-  return exact(body, bodyFields) && body.schemaVersion === 1 && reviewId(body.deliveryId) &&
+  const team = body?.schemaVersion === 2
+  return exact(body, team ? [...bodyFields, ...teamFields] : bodyFields) && (team ? validAllocation(body) : body.schemaVersion === 1) && reviewId(body.deliveryId) &&
     [body.expectedTaskVersion, body.expectedDeliveryVersion, body.expectedAssignmentRevision].every(reviewVersion) && hash(body.batchSha256) && body.decision === 'ACCEPT' &&
     body.conversationId === null && body.conversationGeneration === null && body.instruction === null && Array.isArray(body.sourceSelectors) && body.sourceSelectors.length === 0
 }

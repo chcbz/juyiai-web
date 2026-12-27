@@ -17,7 +17,7 @@
       title="事项议事"
       v-bind="chatProps"
       :output-candidates="messageOutputs"
-      :output-review-enabled="deliberationV2Enabled && !taskCompleted"
+      :output-review-enabled="!teamExclusive && deliberationV2Enabled && !taskCompleted"
       :output-review-busy="reviewBusy || Boolean(outputGallery?.loading)"
       @restore-discussion-context="$emit('restore-discussion-context', $event)"
       @update:draft="$emit('update:draft', $event)"
@@ -42,7 +42,7 @@
     >
       <template #toolbar-actions>
         <button
-          v-if="deliberationV2Enabled && !taskCompleted && !['cancelled', 'archived'].includes(selectedTask?.status) && messageOutputs.length"
+          v-if="!teamExclusive && deliberationV2Enabled && !taskCompleted && !['cancelled', 'archived'].includes(selectedTask?.status) && messageOutputs.length"
           class="icon-button hall-tool"
           type="button"
           title="验收"
@@ -56,6 +56,9 @@
         </button>
       </template>
       <template #after-toolbar>
+        <HallTeamDelivery v-if="selectedTask && teamActive" :task="selectedTask" :identity-scope="identityScope" :epoch="identityEpoch"
+          :thread="conversationId" active discussion :disabled="conversationBusy || reviewBusy"
+          @exclusive="teamExclusive = $event" @changed="emit('team-changed', $event)" @review="emit('team-review', $event)" />
         <label v-if="typedEnabled && !taskCompleted && (deliveryChoices.length > 0 || deliveryHasMore || selectedDeliveryId)" class="media-basis-choice">
           <span>基于成果继续修改（可选）</span>
           <select
@@ -133,6 +136,7 @@
 </template>
 
 <script setup>
+import HallTeamDelivery from './HallTeamDelivery.vue'
 import { computed, ref, watch } from 'vue'
 import { discussionTurns } from '../../composables/juyiting/hallDiscussionTurns.js'
 import { useHallExecutionAbandonment } from '../../composables/juyiting/useHallExecutionAbandonment.js'
@@ -146,6 +150,7 @@ import { bountyDeliberationPresentation } from '../../composables/juyiting/hallM
 
 const props = defineProps({
   ...discussionPanelProps,
+  teamActive: Boolean,
   deliveryHasMore: { type: Boolean, default: false },
   deliveryLoading: { type: Boolean, default: false },
   deliveryError: { type: String, default: '' },
@@ -168,8 +173,9 @@ const props = defineProps({
   identityScope: { type: String, default: '' },
 })
 
-const emit = defineEmits([...discussionPanelEmits, 'execution-settled', 'typed-reply', 'typed-resume', 'skill-directory-refresh', 'choose-delivery', 'load-more-deliveries', 'refresh-deliveries', 'outputs-change', 'accept-output', 'preview-ready'])
+const emit = defineEmits([...discussionPanelEmits, 'team-changed', 'team-review', 'execution-settled', 'typed-reply', 'typed-resume', 'skill-directory-refresh', 'choose-delivery', 'load-more-deliveries', 'refresh-deliveries', 'outputs-change', 'accept-output', 'preview-ready'])
 
+const teamExclusive = ref(false)
 const messageOutputs = ref([])
 const updateMessageOutputs = items => {
   messageOutputs.value = items
@@ -233,12 +239,12 @@ const activeExecutionUnknown = computed(() => {
 })
 
 const chatProps = computed(() => {
-  const panelOnly = ['deliveryHasMore', 'deliveryLoading', 'deliveryError', 'deliveryChoices', 'selectedDeliveryId',
+  const panelOnly = ['teamActive', 'deliveryHasMore', 'deliveryLoading', 'deliveryError', 'deliveryChoices', 'selectedDeliveryId',
     'reviewContext', 'reviewBusy', 'activeRequest', 'requestCatalog', 'activeTurns', 'capabilityState', 'deliberationV2Enabled',
     'typedRecoveryAvailable', 'typedInspectionStatus']
   const chat = Object.fromEntries(Object.entries(props).filter(([key]) => !panelOnly.includes(key)))
   return { ...chat, ...(activeExecutionUnknown.value ? { isAwaitingReply: false, deliberationStatus: '结果待核实' } : {}),
-    matterReadOnly: chat.matterReadOnly || taskCompleted.value, connectionStatus: taskCompleted.value ? '事项已完成' : activeExecutionUnknown.value ? '结果待核实' : chat.connectionStatus }
+    matterReadOnly: teamExclusive.value || chat.matterReadOnly || taskCompleted.value, connectionStatus: taskCompleted.value ? '事项已完成' : activeExecutionUnknown.value ? '结果待核实' : chat.connectionStatus }
 })
 </script>
 

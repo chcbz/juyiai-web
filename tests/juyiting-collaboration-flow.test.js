@@ -1,5 +1,10 @@
 import { existsSync, readFileSync } from 'fs'
 import { expect } from 'chai'
+import { ref } from 'vue'
+import { useHallConversation } from '../src/composables/juyiting/useHallConversation.js'
+
+// Exercise the actual captured page callbacks with the same lexical dependencies as setup.
+const callback = (source, bindings) => new Function(...Object.keys(bindings), `return (${source})`)(...Object.values(bindings))
 
 const hallSource = readFileSync(
   new URL('../src/components/world/JuyiHall.vue', import.meta.url),
@@ -40,14 +45,26 @@ const hallTaskActionsSource = readFileSync(hallTaskActionsUrl, 'utf8')
 const hallConversationMessagesSource = readFileSync(hallConversationMessagesUrl, 'utf8')
 
 describe('JuyiHall collaboration flow contract', () => {
-  it('starts OAuth before any protected hall load or background activity', () => {
+  it('starts OAuth before any protected hall load or background activity', async () => {
     const mounted = hallSource.match(/onMounted\(async \(\) => \{([\s\S]*?)\n\}\)/)?.[1]
     const activation = hallSource.match(/const activateHome = async \(\) => \{([\s\S]*?)\n\}/)?.[1]
     expect(mounted).to.include('if (!await apiStore.token() || !initializationIsCurrent()) {')
     expect(mounted).to.include('initializationGeneration === apiStore.authorizationGeneration')
-    expect(mounted).to.include('else await activateHome()')
+    expect(mounted).to.include('if (pageReturn.explicit) await pageReturn.start()')
+    const calls = []
+    const noop = () => {}
+    const apiStore = { authorizationGeneration: 1, token: async () => { calls.push('token'); return false },
+      getUserInfo: async () => { calls.push('profile') } }
+    const run = callback(`async () => {${mounted}}`, { apiStore, globalStore: { setTitle: noop, setShowBack: noop, setShowAppBar: noop, setShowMore: noop },
+      panelDisposed: false, nextTick: async () => {}, experienceReady: ref(false), document: {}, handleDocumentVisibility: noop,
+      pageReturn: { explicit: false, refreshPending: noop }, hasHydratedIdentity: () => false, router: { currentRoute: ref({ query: {} }) }, activateHome: async () => calls.push('home') })
+    await run(); expect(calls.splice(0)).to.deep.equal(['token'])
+    apiStore.token = async () => { calls.push('token'); return true }
+    await run(); expect(calls.splice(0)).to.deep.equal(['token', 'profile', 'home'])
+    apiStore.getUserInfo = async () => { calls.push('profile'); apiStore.authorizationGeneration++ }
+    await run(); expect(calls).to.deep.equal(['token', 'profile'])
     expect(mounted.indexOf('apiStore.token()')).to.be.lessThan(mounted.indexOf('apiStore.getUserInfo()'))
-    expect(mounted.indexOf('apiStore.getUserInfo()')).to.be.lessThan(mounted.indexOf('else await activateHome()'))
+    expect(mounted.indexOf('apiStore.getUserInfo()')).to.be.lessThan(mounted.indexOf('await activateHome()'))
     expect(activation).to.include('if (!hallIdentityScope.value')
     expect(activation).to.include('permitStageMount()')
     expect(activation).to.include("includeMap: !isOverviewHome.value || activePanel.value === 'agents'")
@@ -124,8 +141,20 @@ describe('JuyiHall collaboration flow contract', () => {
     expect(bountySource).not.to.include('scale(0.985)')
   })
 
-  it('assigns a bounty to an explicit agent instead of hidden selectedAgent only', () => {
-    expect(bountySource).to.include("$emit('assign-task', detailTask, agent)")
+  it('assigns a bounty to an explicit agent instead of hidden selectedAgent only', async () => {
+    const task = { id: 'one' }, quote = { amount: '31' }, starts = [], emitted = []
+    const assign = callback(hallSource.match(/const assignTask = (async \(task, agent\) => \{[\s\S]*?\n\})/)[1], {
+      selectedAgent: ref({ agentId: 'hidden' }), pointAndStartIntentState: () => ({ state: 'ABSENT' }), pointAndStartIntentReadLane: () => 'AVAILABLE',
+      canAssign: () => true, pointAndStartState: ref({}), showToast: () => {}, startPointAndStart: async value => { starts.push(value); return true }
+    })
+    const confirm = callback(bountySource.match(/const confirmAgent = (agent => \{[\s\S]*?\n\})/)[1], {
+      detailTask: ref(task), canConfirmAgent: a => Boolean(a), selectedQuote: ref(quote), emit: (...args) => emitted.push(args)
+    })
+    confirm({ agentId: 'explicit' })
+    expect(emitted).to.deep.equal([['assign-task', task, { agentId: 'explicit', taskQuote: quote }]])
+    await assign(...emitted[0].slice(1))
+    for (const agent of [undefined, {}, [{ agentId: 'a' }, { agentId: 'b' }]]) expect(await assign(task, agent)).to.equal(false)
+    expect(starts).to.deep.equal([{ task, agent: { agentId: 'explicit', taskQuote: quote } }])
     expect(hallSource).to.include('useHallTaskActions')
     expect(hallSource).to.include('const assignTask = async (task, agent')
     expect(hallSource).to.include('await startPointAndStart({ task, agent: targetAgents[0] })')
@@ -157,7 +186,16 @@ describe('JuyiHall collaboration flow contract', () => {
     expect(hallConversationSource).to.include('conversationScopeType: sendContext.conversationScopeType')
     expect(hallConversationSource).to.include('conversationScopeKey: sendContext.conversationScopeKey')
     expect(hallConversationSource).to.include('targetAgentIds: sendContext.targetAgentIds')
-    expect(hallConversationSource).to.include('const newHallConversation = ({ notify = true } = {}) => {')
+    const chatContext = ref({ conversationScopeType: 'bounty', conversationScopeKey: 'task:one', mode: 'bounty', targetAgentIds: ['lead'] })
+    const conversation = useHallConversation({ apiStore: {}, globalStore: {}, chatApi: {}, chatContext, chatMode: ref('bounty'),
+      selectedAgent: ref(null), selectedTask: ref({ id: 'other' }), outgoingMetadata: ref({}), showToast: () => {} })
+    try {
+      conversation.conversationId.value = '101'
+      conversation.setDraft('原议事')
+      expect(conversation.newHallConversation({ slot: 'other' })).to.equal(false)
+      expect(conversation.conversationId.value).to.equal('101')
+      expect(conversation.draft.value).to.equal('原议事')
+    } finally { conversation.disposeHallConversation() }
     expect(hallConversationSource).to.include('suppressedRestoreScopes.add(currentScopeSignature)')
   })
 

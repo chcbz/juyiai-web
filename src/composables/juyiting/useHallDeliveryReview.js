@@ -27,7 +27,7 @@ export function useHallDeliveryReview ({ api = createApi('/agent'), taskId, iden
   const controllers = new Set()
   const controller = () => { const c = new AbortController(); controllers.add(c); return c }
   const current = (version, c) => !disposed && epoch === version && !c.signal.aborted
-  const options = c => ({ autoLoading: false, needAuth: true, signal: c.signal })
+  const options = c => ({ autoLoading: false, needAuth: true, signal: c.signal, headers: { 'Team-Protocol': 'team-2' } })
   const failStorage = () => { throw new Error('无法可靠保存原验收操作，未发送请求；请检查浏览器存储。') }
   const persist = intent => {
     if (!storage || !slot.value) failStorage()
@@ -52,7 +52,7 @@ export function useHallDeliveryReview ({ api = createApi('/agent'), taskId, iden
       for (const batch of [next.currentDelivery, ...next.history].filter(Boolean)) if (await batchDigest(id, batch) !== batch.batchSha256) throw new Error('成果批次摘要不一致，请重新核对。')
       if (!current(version, c) || serial !== readEpoch) return null
       const frozen = frozenContext.value
-      if (frozen && JSON.stringify([frozen.taskVersion, frozen.assignmentRevision, frozen.currentDelivery]) !== JSON.stringify([next.taskVersion, next.assignmentRevision, next.currentDelivery])) {
+      if (frozen && JSON.stringify([frozen.taskVersion, frozen.assignmentRevision, frozen.planId, frozen.allocationRevision, frozen.allocationDigest, frozen.currentDelivery]) !== JSON.stringify([next.taskVersion, next.assignmentRevision, next.planId, next.allocationRevision, next.allocationDigest, next.currentDelivery])) {
         dialogOpen.value = false; frozenContext.value = null; error.value = '成果或事项已更新，请重新查看后再验收。'
       }
       if (!context.value || context.value.taskVersion !== next.taskVersion || context.value.schemaVersion !== next.schemaVersion) resetHistory()
@@ -105,13 +105,13 @@ export function useHallDeliveryReview ({ api = createApi('/agent'), taskId, iden
       // Readback before *every* POST, including explicit resumption. No fresh key on uncertainty.
       if (method === 'POST') persist(intent)
       const url = `/tasks/${encodeURIComponent(intent.taskId)}/delivery-review-operations${method === 'GET' ? intent.operationId ? `/${encodeURIComponent(intent.operationId)}` : '/request' : ''}`
-      const raw = await api.execute({ ...options(c), url, method, ...(method === 'POST' ? { data: intent.body } : {}), headers: { 'Idempotency-Key': intent.key } })
+      const raw = await api.execute({ ...options(c), url, method, ...(method === 'POST' ? { data: intent.body } : {}), headers: { ...(intent.body.schemaVersion === 2 ? { 'Team-Protocol': 'team-2' } : {}), 'Idempotency-Key': intent.key } })
       if (!current(version, c)) return null
       const receipt = apply(raw, intent)
       await refresh()
       return current(version, c) ? receipt : null
     } catch (cause) {
-      if (current(version, c)) operation.value = { ...operation.value, state: 'UNKNOWN', message: cause.message || '尚未确认结果；请查询结果，不要重复创建。' }
+      if (current(version, c)) operation.value = { ...operation.value, state: 'UNKNOWN', message: intent.body.schemaVersion === 2 ? '请查询原验收结果，不要重复提交。' : cause.message || '尚未确认结果；请查询结果，不要重复创建。' }
       return null
     } finally { controllers.delete(c); if (current(version, c)) operation.value = { ...operation.value, busy: false } }
   }
@@ -121,7 +121,12 @@ export function useHallDeliveryReview ({ api = createApi('/agent'), taskId, iden
     if (operation.value.busy || operation.value.intent || operation.value.state === 'recovery_error') { if (operation.value.intent) await checkOriginal(); return false }
     const version = epoch; const next = await refresh()
     if (version !== epoch || !next?.currentDelivery?.allowedActions.includes('ACCEPT')) return false
-    if (expected && ((expected.assignmentRevision != null && next.assignmentRevision !== expected.assignmentRevision) || next.currentDelivery.deliveryId !== expected.deliveryId || !batchMatchesSelection(next.currentDelivery, expected.selectedOutputs))) {
+    if (expected?.team) {
+      const s = expected.team, batch = next.currentDelivery
+      if (next.schemaVersion !== 3 || s.taskId !== next.taskId || s.taskVersion !== next.taskVersion || s.planId !== next.planId ||
+        s.assignmentRevision !== next.assignmentRevision || s.allocationRevision !== next.allocationRevision || !s.allowedActions.includes('ACCEPT') ||
+        !s.deliveryRef || ['deliveryId', 'deliveryVersion', 'batchSha256'].some(key => s.deliveryRef[key] !== batch[key])) return false
+    } else if (expected && ((expected.assignmentRevision != null && next.assignmentRevision !== expected.assignmentRevision) || next.currentDelivery.deliveryId !== expected.deliveryId || !batchMatchesSelection(next.currentDelivery, expected.selectedOutputs))) {
       error.value = '当前交付与选定成果不一致，未提交验收。'; return false
     }
     frozenContext.value = next; dialogOpen.value = true; return true

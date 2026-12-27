@@ -1,0 +1,73 @@
+import { reviewVersion } from './hallDeliveryReviewIntent.js'
+
+const text = {
+  'notice:1': '通知正文与依据', 'campaign:1': '社群文案与分镜', 'campaign-trio:1': '社群文案、分镜与常见问题',
+  base: '初版', change: '变更单', brief: '共同简报', brand: '品牌限制', copy: '社群文案', story: '分镜脚本',
+  social: '社群文案', shots: '分镜脚本', questions: '常见问题', faq: '常见问题', merge: '统一合稿',
+  card: '事实卡', draft: '初稿', timeline: '分镜稿', answers: '答复草稿', notice: '通知正文', basis: '依据',
+  assigned: '等待开工', pending: '等待前序', ready: '等待领取', claimed: '已领取', running: '办理中',
+  submitted: '已提交', completed: '已完成', cancelled: '已取消', failed: '办理失败', blocked: '暂时受阻',
+  reviewing: '待整批验收', archived: '已归档', HELD: '已预占，尚未扣除', CAPTURED: '已验收，站内分账完成', RELEASED: '已全额释放，未分账',
+  MANUAL: '手动选人', RECOMMENDED: '推荐搭配', DELEGATED: '授权主责招募', QUESTION: '等待你的决定',
+  GRANT_REVOKED: '办理权限已撤回', OFFLINE: '暂时离线，等待原人恢复', RECONCILING: '正在核对原结果',
+  PAUSE_NEW: '暂停新步骤', RESUME: '恢复办理', DISABLE_REPLACEMENT: '关闭自动替补', RECOVER_FAILED: '原人重办失败项'
+}
+export const label = key => Object.hasOwn(text, key) ? text[key] : '待核对'
+export const leadSlot = template => template === 'notice:1' ? 'base' : 'copy'
+export const timeText = value => new Date(Number(value)).toLocaleString('zh-CN', { hour12: false })
+export const teamErrors = {
+  TEAM_INVALID: '请核对资料、人数、锁定人选和替补条件。', TEAM_CAPABILITY_REQUIRED: '暂不支持此方式，请改用推荐或手选。',
+  NOT_ELIGIBLE: '暂无合适搭配，请手动选择其他候选。', TEAM_LIMIT: '当前人数或推荐范围受限，请核对交付要求或手选。',
+  PLAN_STALE: '方案或人选已变，请重新预览。', DECISION_STALE: '依据已更新，请重新决定。',
+  HOLD_UNAVAILABLE: '暂时无法预占，请核对报价和余额。', MANDATE_STALE: '授权已变化或到期，请重新核对。',
+  BUDGET_EXCEEDED: '超过预算，请换用较低报价。', REPLACEMENT_BLOCKED: '暂不能换人，请核对原人进展与已采纳成果。',
+  ALLOCATION_STALE: '分账已更新，请重新查看成果。', TEAM_UNAVAILABLE: '暂时无法取得方案或报价，请稍后再试。',
+  TASK_VERSION_CONFLICT: '事项有更新，请刷新后再决定。'
+}
+export const versionOf = ({ planId, generation, controlVersion }) => ({ planId, generation, controlVersion })
+export const confirmation = ({ taskVersion, requirementRevision, planId, planDigest, quoteId, assignments }) => ({
+  taskVersion, requirementRevision, planId, planDigest, quoteId, assignments: assignments.map(({ slot, agentId }) => ({ slot, agentId }))
+})
+export function impact (plan, targets) {
+  const final = plan.nodes.find(n => n.kind === 'FINAL')
+  const all = plan.template === 'notice:1' || targets.includes(final.nodeId)
+  const ports = targets.map(id => id === 'questions' ? 'faq' : id)
+  const changed = final.outputs.filter(p => targets.length && (all || ports.includes(p)))
+  return { changed, kept: final.outputs.filter(p => !changed.includes(p)) }
+}
+export function revision (snapshot, targets, instruction) {
+  const value = instruction.trim()
+  if (!snapshot.allowedActions.includes('REVISE') || !snapshot.deliveryRef || !value || [...value].length > 500 ||
+    !targets.length || new Set(targets).size !== targets.length || targets.some(id => !snapshot.nodes.some(n => n.nodeId === id))) return null
+  return { taskId: snapshot.taskId, action: 'TEAM_REVISION_V1', ...versionOf(snapshot), deliveryRef: snapshot.deliveryRef,
+    targetNodeIds: [...targets].sort(), instruction: value }
+}
+const viewsValid = rows => Array.isArray(rows) && rows.length >= 2 && rows.every(p => p.slot && p.agentId && p.name && typeof p.ownedByMe === 'boolean' &&
+  Array.isArray(p.inputLabels) && Array.isArray(p.handoffs))
+export function priced (view) {
+  const { participantsView: people, pricing, totalWen } = view
+  if (!viewsValid(people) || !pricing?.feeRevision || !Number.isInteger(pricing.feeBps) || pricing.feeBps < 0 || pricing.feeBps >= 10000 ||
+    !reviewVersion(totalWen) || !reviewVersion(pricing.totalFeeWen) || !Array.isArray(pricing.lines) || pricing.lines.length !== people.length ||
+    new Set(people.map(p => p.agentId)).size !== people.length || new Set(pricing.lines.map(p => p.slot)).size !== people.length) return false
+  let total = 0n, fees = 0n
+  for (const line of pricing.lines) {
+    if (![line.grossWen, line.netWen, line.feeWen].every(reviewVersion) || line.grossWen === '0' ||
+      !people.some(p => p.slot === line.slot && p.agentId === line.agentId) || BigInt(line.grossWen) !== BigInt(line.netWen) + BigInt(line.feeWen)) return false
+    total += BigInt(line.grossWen)
+    fees += BigInt(line.feeWen)
+  }
+  return String(total) === totalWen && String(fees) === pricing.totalFeeWen
+}
+export function validProposal (view, body) {
+  if (!reviewVersion(view.expiresAtMs) || !body) return false
+  if (body.templateIds) {
+    const expected = [...body.allowedCandidates, ...body.replacementPolicy.alternates]
+    return view.scopeDigest && view.feeRevision === body.feeRevision && view.maxTotalWen === body.maxTotalWen && view.maxMembers === body.maxMembers &&
+      view.expiresAtMs === body.expiresAtMs && viewsValid(view.candidateViews) && expected.every(p => view.candidateViews.some(v =>
+      v.template === body.templateIds[0] && p.slot === v.slot && p.agentId === v.agentId))
+  }
+  return view.available === true && priced(view) && view.planId && view.planDigest && view.quoteId && view.plan?.template === body.template &&
+    view.requirementRevision === body.requirementRevision && view.taskVersion === body.taskVersion && view.replacementPolicy &&
+    view.assignments?.length === view.participantsView.length && [...view.participantsView, ...body.preferences].every(p =>
+    view.assignments.some(a => p.slot === a.slot && p.agentId === a.agentId))
+}

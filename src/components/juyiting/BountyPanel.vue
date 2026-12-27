@@ -162,16 +162,20 @@
                   <div class="matter-advice-heading"><span>事项进展</span><strong>{{ simpleMatterStatus(detailTask) }}</strong></div>
                   <div class="matter-edit-row"><h3>{{ detailTask.title }}</h3><button v-if="canEditRequirement" type="button" class="matter-edit-button" aria-label="修改事项标题" title="修改事项标题" :disabled="requirementEditBusy" @click="requirementEditor?.open('title')"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 4 5 5M4 20l4-1 12-12-5-5L3 14l-1 8Z"/></svg></button></div>
                   <div class="matter-edit-row matter-description-row"><p class="matter-request">{{ detailTask.description }}</p><button v-if="canEditRequirement" type="button" class="matter-edit-button" aria-label="修改需求描述" title="修改需求描述" :disabled="requirementEditBusy" @click="requirementEditor?.open('description')"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 4 5 5M4 20l4-1 12-12-5-5L3 14l-1 8Z"/></svg></button></div>
-                  <dl>
+                  <HallTeamDelivery v-if="!isFundedTask(detailTask) && !scheduleSource" :task="detailTask" :active="resourcesActive"
+                    :identity-scope="identityScope" :epoch="authorizationGeneration" :assignable="hasTaskAction(detailTask, 'ASSIGN')"
+                    :disabled="requirementEditBusy || pointAndStartBusy || Boolean(pointAndStartForDetail && hasTaskAction(detailTask, 'ASSIGN'))"
+                    @exclusive="teamExclusive = $event" @changed="emit('team-changed', $event)" @review="emit('team-review', $event)" @discuss="emit('team-discuss', $event)" />
+                  <dl v-if="!teamExclusive">
                     <div><dt>{{ hasTaskAction(detailTask, 'ASSIGN') ? (matterAgent && matterAgent.agentId !== matterCandidateId ? '默认推荐' : (matterAgent ? '已选承办' : '推荐承办')) : '承办好汉' }}</dt><dd>{{ matterAgent ? agentDisplayName(matterAgent) : (detailTask.assignedAgentName || (taskAssigneeIds(detailTask).length ? '承办信息待核对' : (hasTaskAction(detailTask, 'ASSIGN') ? (recommendationState.state === 'LOADING' ? '正在推荐…' : '请选择承办人') : '尚未确认'))) }}</dd></div>
                     <div v-if="matterAgent"><dt>所属用户 / 当前状态</dt><dd>{{ assigneeProviderText(matterAgent) }} · {{ assigneeAvailabilityText(matterAgent) }}</dd></div>
                     <div><dt>资料 / 成果</dt><dd>{{ matterResourceSummary?.taskId === String(detailTask.id) ? (['completed', 'archived'].includes(detailTask.status) ? `${matterResourceSummary.materials} 份资料 · 成果见验收记录` : `${matterResourceSummary.materials} 份资料 · ${matterResultCount ?? matterResourceSummary.outputs} 份${matterResultCount == null ? '成果引用' : '成果'}`) : '见下方资料与成果' }}</dd></div>
                   </dl>
-                  <p v-if="hasTaskAction(detailTask, 'ASSIGN') && matterAgent?.recommendationReason" class="matter-selected-reason">{{ matterAgent.recommendationReason }}</p>
+                  <p v-if="!teamExclusive && hasTaskAction(detailTask, 'ASSIGN') && matterAgent?.recommendationReason" class="matter-selected-reason">{{ matterAgent.recommendationReason }}</p>
                   <button v-if="canEditRequirement" type="button" class="matter-edit-button matter-scope-trigger" :disabled="requirementEditBusy" @click="requirementEditor?.open('scope')">确认交付范围</button>
-                  <HallInitialAction v-if="budgetTarget" :key="JSON.stringify([identityScope, authorizationGeneration, detailTask.id, detailTask.taskVersion, budgetTarget])"
+                  <HallInitialAction v-if="!teamExclusive && budgetTarget" :key="JSON.stringify([identityScope, authorizationGeneration, detailTask.id, detailTask.taskVersion, budgetTarget])"
                     :task-id="detailTask.id" :task-version="detailTask.taskVersion" :agent-id="budgetTarget" />
-                  <p v-if="hasTaskAction(detailTask, 'ASSIGN') && matterAgent && !isFundedTask(detailTask)" class="matter-quote" role="status">{{ budgetStatusText || taskQuoteText(selectedQuote) }}<template v-if="isAvailableTaskQuote(selectedQuote)"> · 确认承办时预占，验收后扣除</template> <button v-if="budgetAction" type="button" @click="emit('request-budgets', detailTask, budgetIds, budgetAction.mode)">{{ budgetAction.label }}</button></p>
+                  <p v-if="!teamExclusive && hasTaskAction(detailTask, 'ASSIGN') && matterAgent && !isFundedTask(detailTask)" class="matter-quote" role="status">{{ budgetStatusText || taskQuoteText(selectedQuote) }}<template v-if="isAvailableTaskQuote(selectedQuote)"> · 确认承办时预占，验收后扣除</template> <button v-if="budgetAction" type="button" @click="emit('request-budgets', detailTask, budgetIds, budgetAction.mode)">{{ budgetAction.label }}</button></p>
                 </template>
                 <section
                   v-if="pointAndStartForDetail && !isTerminalMatter(detailTask)"
@@ -201,7 +205,7 @@
                     <p v-if="pointAndStartForDetail.error && pointAndStartForDetail.status !== 'FAILED'">查询说明：{{ pointAndStartForDetail.error }}</p>
                   </details>
                 </section>
-                <template v-if="embeddedHall">
+                <template v-if="embeddedHall && !teamExclusive">
                   <template v-if="hasTaskAction(detailTask, 'ASSIGN')">
                   <section v-if="['LOADING', 'ERROR', 'STALE', 'DEGRADED'].includes(recommendationState.state)" class="matter-recommendation" :aria-busy="recommendationState.state === 'LOADING'" aria-label="智能推荐" aria-live="polite">
 
@@ -312,7 +316,7 @@
               />
 
               <section
-                v-if="canCancelOrdinaryTask(detailTask) || cancellationUnresolved"
+                v-if="(!teamExclusive && canCancelOrdinaryTask(detailTask)) || cancellationUnresolved"
                 class="ordinary-cancellation"
                 aria-label="普通事项取消"
               >
@@ -489,6 +493,7 @@
 </template>
 
 <script setup>
+import HallTeamDelivery from './HallTeamDelivery.vue'
 import { isAvailableTaskQuote, taskQuoteText } from '../../composables/juyiting/hallAssigneeRecommendation.js'
 const recommendationStateText = state => ({
   IDLE: '可以选择一位好汉来承办。', LOADING: '正在为你挑选合适的好汉…',
@@ -561,6 +566,7 @@ const props = defineProps({
 })
 
 const emit = defineEmits([
+  'team-changed', 'team-discuss', 'team-review',
   'assign-task',
   'request-budgets', 'clear-budget',
   'refresh-recommendation',
@@ -624,6 +630,8 @@ watch(() => [props.identityScope, props.authorizationGeneration], () => {
   modalTask.value = null
 }, { flush: 'sync' })
 const detailTask = computed(() => modalTask.value)
+const teamExclusive = ref(false)
+watch([() => props.identityScope, () => props.authorizationGeneration, () => detailTask.value?.id], () => { teamExclusive.value = false }, { flush: 'sync' })
 const taskListEnd = ref(null)
 let taskListObserver = null
 const stopTaskListObserver = () => { taskListObserver?.disconnect(); taskListObserver = null }
@@ -781,7 +789,7 @@ const selectMatterCandidate = async agent => {
 }
 // Compare the actual authority/version keys, not the array identity on a same-version detail reread.
 watch([() => props.identityScope, () => props.authorizationGeneration, () => detailTask.value?.id, () => detailTask.value?.taskVersion], () => { matterCandidateId.value = ''; matterCandidateExpansion.value = null }, { flush: 'sync' })
-const canConfirmAgent = agent => Boolean(agent && !requirementEditBusy.value &&
+const canConfirmAgent = agent => Boolean(!teamExclusive.value && agent && !requirementEditBusy.value &&
   !props.pointAndStartBusy && !pointAndStartForDetail.value && hasTaskAction(detailTask.value, 'ASSIGN') && props.canAssign(detailTask.value, agent) &&
   (isFundedTask(detailTask.value) || (agent.agentId === budgetTarget.value && isAvailableTaskQuote(selectedQuote.value))))
 const confirmAgent = agent => {
@@ -825,7 +833,7 @@ const canActOnTask = task => hasTaskAction(task, 'ASSIGN') || hasTaskAction(task
 const requirementEditor = ref(null)
 const requirementMaterialTrigger = ref(null)
 const requirementEditBusy = ref(false)
-const canEditRequirement = computed(() => props.embeddedHall && hasTaskAction(detailTask.value, 'ASSIGN') &&
+const canEditRequirement = computed(() => !teamExclusive.value && props.embeddedHall && hasTaskAction(detailTask.value, 'ASSIGN') &&
   !isFundedTask(detailTask.value) && !props.pointAndStartBusy && !pointAndStartForDetail.value)
 const requirementSaved = view => {
   if (view.changed !== false) { matterCandidateId.value = ''; matterCandidateExpansion.value = null }

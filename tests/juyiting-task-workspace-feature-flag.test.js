@@ -1,11 +1,11 @@
 import { expect } from 'chai'
 import { readFileSync } from 'fs'
 import { ref } from 'vue'
+import { loadEnv } from 'vite'
+import { fileURLToPath } from 'node:url'
 import { createDisabledTaskWorkspaceBinding, isTaskWorkspaceBuildEnabled } from '../src/composables/juyiting/taskWorkspaceFeature.js'
 
 const hallSource = readFileSync(new URL('../src/components/world/JuyiHall.vue', import.meta.url), 'utf8')
-const defaultEnv = readFileSync(new URL('../.env', import.meta.url), 'utf8')
-const productionEnv = readFileSync(new URL('../.env.production', import.meta.url), 'utf8')
 const featureSource = readFileSync(new URL('../src/composables/juyiting/taskWorkspaceFeature.js', import.meta.url), 'utf8')
 const panelSource = readFileSync(new URL('../src/components/juyiting/TaskWorkspacePanel.vue', import.meta.url), 'utf8')
 
@@ -15,10 +15,16 @@ describe('C07F task workspace build flag', () => {
     for (const value of [undefined, null, '', 'TRUE', 'True', ' true', 'true ', '1', true, false, 'false']) {
       expect(isTaskWorkspaceBuildEnabled(value)).to.equal(false)
     }
-    expect(defaultEnv).to.match(/^VITE_JUYITING_TASK_WORKSPACE_ENABLED=false$/m)
-    // Formal TASK execution requires this workspace read path; API production remains
-    // restricted to the exact canonical tenant/client allowlist.
-    expect(productionEnv).to.match(/^VITE_JUYITING_TASK_WORKSPACE_ENABLED=true$/m)
+    const root = fileURLToPath(new URL('..', import.meta.url))
+    const key = 'VITE_JUYITING_TASK_WORKSPACE_ENABLED', before = process.env[key]
+    try {
+      delete process.env[key]
+      for (const mode of ['development', 'production']) {
+        expect(isTaskWorkspaceBuildEnabled(loadEnv(mode, root, 'VITE_')[key])).to.equal(false)
+      }
+      process.env[key] = 'true'
+      expect(isTaskWorkspaceBuildEnabled(loadEnv('production', root, 'VITE_')[key])).to.equal(true)
+    } finally { if (before === undefined) delete process.env[key]; else process.env[key] = before }
   })
 
   it('uses a disabled adapter with no watch, open, request, stream, poll, retry, or timer behavior', () => {

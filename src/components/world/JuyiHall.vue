@@ -445,6 +445,7 @@
             @more-candidates="loadAssigneeCandidates({ more: true })"
             @mark-changed="hallReadRevision += 1"
             @recruit-agent="beginHostedPointFlow"
+            @team-changed="teamChanged" @team-review="openTeamReview" @team-discuss="continueBountyModification($event)"
             @assign-task="assignTask"
             @archive-task="archiveTask"
             @brief-selected-task="briefSelectedTask"
@@ -798,6 +799,7 @@
             v-if="panelFrames.includes('chat') && chatMode === 'bounty'"
             v-show="renderedPanel === 'chat'"
             ref="bountyDiscussionRef"
+            :team-active="renderedPanel === 'chat'" @team-changed="teamChanged" @team-review="openTeamReview"
             :inert="renderedPanel !== 'chat' ? '' : null"
             :aria-hidden="renderedPanel !== 'chat' ? 'true' : null"
             :active-request="activeRequest"
@@ -3034,6 +3036,16 @@ const reviewOutputs = useOutputs({ source: () => reviewTaskId.value && (delivery
   ? { type: 'task', id: reviewTaskId.value } : null,
   identityFingerprint: () => `${apiStore.authorizationGeneration}\u0000${hallIdentityScope.value}`, pageSize: 100 })
 const reviewInteractionLocked = () => Boolean(hallVoice?.voiceInteractionLocked || (chatMode.value === 'bounty' && conversationTask.value?.id === reviewTaskId.value && isConversationBusy.value))
+const teamChanged = async snapshot => {
+  if (snapshot.taskId !== reviewTaskId.value) return
+  const identity = hallIdentityScope.value, epoch = apiStore.authorizationGeneration
+  await reconcileReviewTask({ taskId: snapshot.taskId, minimumTaskVersion: snapshot.taskVersion })
+  if (snapshot.taskId === reviewTaskId.value && identity === hallIdentityScope.value && epoch === apiStore.authorizationGeneration) await deliveryReview.refresh()
+}
+const openTeamReview = async snapshot => {
+  if (snapshot.taskId !== reviewTaskId.value || reviewInteractionLocked()) return
+  if (!await deliveryReview.openConfirmation({ team: snapshot })) showToast('成果或分账待核对，请刷新后再验收。')
+}
 const openDeliveryReview = async task => {
   if (reviewInteractionLocked()) return
   if (task?.id) selectedTask.value = task
