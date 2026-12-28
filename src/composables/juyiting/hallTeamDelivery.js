@@ -22,7 +22,7 @@ export const leadSlot = template => template === 'notice:1' ? 'base' : 'copy'
 export const timeText = value => new Date(Number(value)).toLocaleString('zh-CN', { hour12: false })
 export const teamErrors = {
   TEAM_INVALID: '请核对资料、人数、锁定人选和替补条件。', TEAM_CAPABILITY_REQUIRED: '暂不支持此方式，请改用推荐或手选。',
-  NOT_ELIGIBLE: '暂无合适搭配，请手动选择其他候选。', TEAM_LIMIT: '当前人数或推荐范围受限，请核对交付要求或手选。',
+  NOT_ELIGIBLE: '人选不符合本次要求，请核对当前分工。', TEAM_LIMIT: '当前人数或推荐范围受限，请核对交付要求或手选。',
   PLAN_STALE: '方案或人选已变，请重新预览。', DECISION_STALE: '依据已更新，请重新决定。',
   HOLD_UNAVAILABLE: '暂时无法预占，请核对报价和余额。', MANDATE_STALE: '授权已变化或到期，请重新核对。',
   BUDGET_EXCEEDED: '超过预算，请换用较低报价。', REPLACEMENT_BLOCKED: '暂不能换人，请核对原人进展与已采纳成果。',
@@ -99,7 +99,7 @@ export function mandateFeeSample (slots, candidates, alternates) {
   return slots.map(slot => ({ slot, agentId: bySlot.get(slot) }))
 }
 export function validProposal (view, body) {
-  if (!reviewVersion(view.expiresAtMs) || !body) return false
+  if (view.available === false || !reviewVersion(view.expiresAtMs) || !body) return false
   if (body.templateIds) {
     // The terms component must show exactly the scope we will authorize, not
     // a participant or price projection from a regular team quote.

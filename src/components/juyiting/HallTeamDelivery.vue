@@ -18,10 +18,10 @@
       @close="close"
     >
       <header>
-        <button type="button" @click="dialog.close()">返回</button>
+        <button type="button" @click="dialog.close()">{{ choosing ? '返回事项' : '返回' }}</button>
         <b>分工与交付</b>
         <button type="button" :disabled="team.busy || team.reading" @click="check">
-          {{ team.pending ? '查询原操作' : waiting ? '刷新招募进展' : '刷新' }}
+          {{ team.pending ? '查询原操作' : waiting ? '刷新招募进展' : choosing ? '刷新人选' : '刷新' }}
         </button>
       </header>
       <div v-if="opened" class="body">

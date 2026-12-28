@@ -25,7 +25,7 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
   const knownMandateId = ref('')
   const candidates = ref([]), more = ref(true), loadingPeople = ref(false), peopleError = ref('')
   const unlisted = new Set()
-  let peopleGeneration = 0
+  const peopleGeneration = ref(0)
   const busy = ref(false), reading = ref(false), pending = ref(null), notice = ref(''), stale = ref(false), disconnected = ref(false)
   const receipt = shallowRef(null), clockOffset = ref(0)
   const scope = computed(() => props.active && props.identityScope && props.task?.id
@@ -158,7 +158,8 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
   }
   // Candidate availability can change without a new task version. A reset owns a new cursor chain.
   function resetCandidates (keepSelections = false) {
-    peopleGeneration++
+    peopleGeneration.value++
+    if (receipt.value?.op === 'PREVIEW' || receipt.value?.op === 'MANDATE_PREVIEW') receipt.value = null
     if (notice.value === missingChoice) notice.value = ''
     if (keepSelections) candidates.value.forEach(person => unlisted.add(person.agentId))
     else unlisted.clear()
@@ -166,8 +167,8 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
   }
   async function loadCandidates () {
     if (!scope.value || pending.value || stale.value || !more.value || loadingPeople.value) return
-    const token = serial, generation = peopleGeneration, cursor = after
-    const valid = () => current(token) && generation === peopleGeneration
+    const token = serial, generation = peopleGeneration.value, cursor = after
+    const valid = () => current(token) && generation === peopleGeneration.value
     loadingPeople.value = true; peopleError.value = ''
     try {
       const raw = await api.get(`/tasks/${enc(taskId)}/assignee-candidates`, { pageSize: 50, ...(cursor ? { afterAgentId: cursor } : {}) },
@@ -291,6 +292,6 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
   }, { immediate: true, flush: 'sync' })
   watch(() => props.task?.taskVersion, () => { if (scope.value && !reading.value) invalidate() })
   onScopeDispose(dispose)
-  return { snapshot, mandate, knownMandateId, options, candidates, more, loadingPeople, peopleError, loadCandidates, resetCandidates,
+  return { snapshot, mandate, knownMandateId, options, candidates, more, loadingPeople, peopleError, peopleGeneration, loadCandidates, resetCandidates,
     locked, busy, pending, pendingPreview, discardPreview, notice, stale, disconnected, reading, receipt, clockOffset, refresh, submit, check }
 }
