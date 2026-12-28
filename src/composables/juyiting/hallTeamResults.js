@@ -51,7 +51,8 @@ const purposeNames = new Map([
 
 const shotFields = new Set(['startMs', 'endMs', 'visual', 'caption'])
 const unreadable = /(?![\t\n\r])[\p{Cc}\p{Cs}\p{Bidi_Control}]/u
-const readable = value => validText(value) && !unreadable.test(value)
+const readable = value => typeof value === 'string' &&
+  /[^\s\p{Default_Ignorable_Code_Point}]/u.test(value) && !unreadable.test(value)
 
 function seconds (ms) {
   // Split decimal digits so even large safe integers retain exact milliseconds.
