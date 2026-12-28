@@ -36,6 +36,7 @@
         :aria-pressed="mode === m"
         @click="mode = m"
       >{{ label(m) }}</button></div>
+      <p v-if="hasSingleLimit">标有“暂不能单人承办”的好汉仍可选择。能否组队以分工预览为准。</p>
       <fieldset v-for="slot in spec.slots" :key="slot">
         <legend>{{ slot === lead ? '主责兼合稿' : '协办' }} · {{ label(slot) }}</legend>
         <template v-if="delegated && slot !== lead">
@@ -82,7 +83,11 @@
         required
       /></label>
       <label v-if="auto || delegated">本次授权截止<input v-model="deadline" type="datetime-local" required /></label>
-      <button class="primary" :disabled="team.locked || !options.files.length">{{ delegated ? '预览招募授权' : '预览分工与报价' }}</button>
+      <div v-if="rejectedPreview && !team.pending && !team.stale" role="alert">
+        <p>{{ rejectedPreview }}：本次未找到合格组合，没有报价，未签约、未占款，也未授权招募。</p>
+        <p>可先返回事项，或调整分工后重新预览。刷新人选会保留有效选择，不一定有新人，也不会自动预览。</p>
+      </div>
+      <button class="primary" :disabled="team.locked || !options.files.length">{{ previewLabel }}</button>
     </template>
   </form>
   <p v-if="error" role="alert">{{ error }}</p>
@@ -101,7 +106,13 @@ const spec = computed(() => templates.value.find(t => t.template === template.va
 const lead = computed(() => leadSlot(template.value)), delegated = computed(() => mode.value === 'DELEGATED')
 const auto = ref(false), alternates = ref({}), maxChanges = ref(1), budget = ref(''), deadline = ref('')
 const offer = ref(null), frozen = ref(null), error = ref(''), feeBps = ref(0), expired = ref(false)
-const name = p => `${p.displayName} · ${p.isMine ? '我的好汉' : '对外接单'}`
+const rejectedPreview = ref('')
+const previewLabel = computed(() => {
+  if (rejectedPreview.value) return delegated.value ? '重新预览 · 不授权' : '重新预览 · 不签约'
+  return delegated.value ? '预览招募授权' : '预览分工与报价'
+})
+const hasSingleLimit = computed(() => props.team.candidates.some(p => p.availability === 'unavailable'))
+const name = p => `${p.displayName} · ${p.isMine ? '我的好汉' : '对外接单'}${p.availability === 'unavailable' ? ' · 暂不能单人承办' : ''}`
 // The parent closes the dialog on identity/epoch changes. A pending fee read
 // must not start another request after disposal or after any edit to this draft.
 let generation = 0
@@ -116,12 +127,29 @@ watch([() => props.team, () => options.value?.taskId, () => options.value?.taskV
   template.value = budget.value = deadline.value = ''
   mode.value = modes[0]; maxChanges.value = 1
 }, { flush: 'sync' })
-watch(template, () => { inputs.value = {}; picks.value = {}; alternates.value = {}; allowed.value = Object.fromEntries((spec.value?.slots || []).map(s => [s, []])) }, { flush: 'sync' })
+watch(template, () => {
+  rejectedPreview.value = ''
+  inputs.value = {}; picks.value = {}; alternates.value = {}
+  allowed.value = Object.fromEntries((spec.value?.slots || []).map(s => [s, []]))
+}, { flush: 'sync' })
 watch([template, mode], () => {
   locks.value = !spec.value ? [] : delegated.value ? [lead.value] : mode.value === 'MANUAL' ? [...spec.value.slots] : []
   auto.value = false; error.value = ''
 }, { flush: 'sync' })
 const fail = text => { error.value = text || '方案不完整，请刷新并重新选择。' }
+// Only the current unsigned preview can establish this outcome, never a shared
+// operation error, a recovered receipt or a failure after signing.
+function failPreview (result) {
+  if (result.state === 'COMMITTED' && result.available === false && Array.isArray(result.reasons) && result.reasons.includes('NOT_ELIGIBLE')) {
+    rejectedPreview.value = delegated.value ? '招募试算' : `${label(mode.value)}预览`
+  } else fail(teamErrors[result.reasons?.[0]])
+}
+// Retire the quote on reset, not on pagination. Keep the editable draft even
+// when the refreshed first page temporarily omits a selected agent.
+watch(() => props.team.peopleGeneration, () => {
+  if (offer.value) fail('已撤下原方案，请核对人选后重新预览。')
+  invalidate()
+}, { flush: 'sync' })
 const feeChanged = '费率有变化，请刷新后重新预览。'
 watch([() => options.value?.feeRevision, () => options.value?.feeBps], () => {
   if (!delegated.value) return
@@ -192,9 +220,10 @@ async function preview () {
     body = { ...common, templateIds: [template.value], leadId, allowedCandidates, maxMembers: slots.length,
       maxTotalWen: budget.value, expiresAtMs, feeRevision: options.value.feeRevision }
     const feeRequest = { ...common, template: template.value, mode: 'MANUAL', preferences: sample }
+    rejectedPreview.value = ''
     const quote = await props.team.submit('PREVIEW', feeRequest)
     if (token !== generation || !quote) return
-    if (!validProposal(quote, feeRequest)) return fail(teamErrors[quote.reasons?.[0]])
+    if (!validProposal(quote, feeRequest)) return failPreview(quote)
     rate = quote.pricing.feeBps
     if (quote.pricing.feeRevision !== body.feeRevision || (options.value.feeBps != null && options.value.feeBps !== rate)) return fail(feeChanged)
   } else {
@@ -202,10 +231,12 @@ async function preview () {
     if (new Set(preferences.map(p => p.agentId)).size !== preferences.length) return fail('不同职责需要不同好汉。')
     body = { ...common, template: template.value, mode: mode.value, preferences }
   }
+  rejectedPreview.value = ''
   const result = await props.team.submit(body.templateIds ? 'MANDATE_PREVIEW' : 'PREVIEW', body)
   if (token !== generation || !result) return
+  if (result.available === false) return failPreview(result)
   if (body.templateIds && (result.feeRevision !== body.feeRevision || (result.feeBps != null && result.feeBps !== rate))) return fail(feeChanged)
-  if (!validProposal(result, body)) return fail(teamErrors[result.reasons?.[0]])
+  if (!validProposal(result, body)) return failPreview(result)
   feeBps.value = rate
   frozen.value = body; offer.value = result
 }

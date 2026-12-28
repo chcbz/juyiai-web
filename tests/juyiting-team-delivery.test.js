@@ -370,13 +370,13 @@ describe('team-2 actual page consumers', () => {
   const peoplePage = (items, nextAfterAgentId = null) => ({
     items: items.map(person => ({ ...person, providerDisplayName: null, availability: 'online' })), nextAfterAgentId
   })
-  async function openOrder (pages) {
+  async function openOrder (pages, post = () => { throw missing() }) {
     const calls = [], writes = []
     const api = {
       get: async (url, params) => { calls.push(params); return pages.shift() },
       execute: async req => {
-        if (req.method === 'POST') { writes.push(req.data); throw missing() }
-        return envelope(options)
+        if (req.method === 'POST') { writes.push(req.data); return post(req) }
+        return envelope(mandateOptions)
       }
     }
     const wrapper = mount(delivery({ api }), { props: { ...props(), assignable: true } })
@@ -388,6 +388,92 @@ describe('team-2 actual page consumers', () => {
     const ids = () => wrapper.findAll('select')[2].findAll('option').map(o => o.element.value).filter(Boolean)
     return { wrapper, calls, writes, click, ids }
   }
+  const externalPage = peoplePage(candidates)
+  externalPage.items.forEach(p => { p.availability = 'unavailable' })
+  const refused = { available: false, candidates: [], reasons: ['NOT_ELIGIBLE'] }
+  const committed = data => envelope({ state: 'COMMITTED', operationId: 'op', ...data })
+  function expectRefusal (wrapper) {
+    const text = wrapper.get('form [role="alert"]').text()
+    expect(text).to.include('未找到合格组合').and.include('没有报价').and.include('未签约').and.include('未占款').and.include('未授权招募')
+    expect(text).to.include('返回事项').and.include('刷新人选').and.include('调整分工').and.include('重新预览')
+    expect(wrapper.text()).not.to.match(/NOT_ELIGIBLE|请选择其他|请手动选择|确认分工|确认授权|160 文|查询原操作/)
+    expect(wrapper.find('.terms').exists()).to.equal(false)
+    expect(wrapper.get('button.primary').text()).to.include('重新预览')
+    expect(sessionStorage.length).to.equal(0)
+  }
+  it('allows both external candidates, handles manual and recommended refusals, refreshes without swapping or posting and returns', async () => {
+    const pages = [externalPage, { ...externalPage, items: [...externalPage.items].reverse() }]
+    const urls = []
+    const { wrapper, calls, writes, click } = await openOrder(pages, req => { urls.push(req.url); return committed(refused) })
+    try {
+      await click('手动选人')
+      const selects = wrapper.findAll('select')
+      expect(wrapper.text()).to.include('以分工预览为准')
+      for (const select of selects.slice(2)) {
+        const people = select.findAll('option').slice(1)
+        expect(people).to.have.length(2)
+        for (const person of people) {
+          expect(person.text()).to.include('对外接单').and.include('暂不能单人承办')
+          expect(person.element.disabled).to.equal(false)
+        }
+      }
+      await selects[1].setValue('0'); await selects[2].setValue('a0'); await selects[3].setValue('a1')
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(writes[0]).to.deep.include({ mode: 'MANUAL', preferences: assignments })
+      expectRefusal(wrapper)
+      await click('刷新人选')
+      expect(calls).to.deep.equal([{ pageSize: 50 }, { pageSize: 50 }])
+      expect(writes).to.have.length(1)
+      expect(selects.map(s => s.element.value)).to.deep.equal([template.template, '0', 'a0', 'a1'])
+      expectRefusal(wrapper)
+      await click('推荐搭配')
+      expectRefusal(wrapper)
+      await selects[2].setValue(''); await selects[3].setValue('')
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(writes[1]).to.deep.include({ mode: 'RECOMMENDED', preferences: [] })
+      expectRefusal(wrapper)
+      await click('返回事项')
+      expect(wrapper.get('dialog').element.open).to.equal(false)
+      expect(wrapper.find('form').exists()).to.equal(false)
+      expect(wrapper.emitted('exclusive').at(-1)).to.deep.equal([false])
+      expect(urls).to.deep.equal(['/tasks/t/team/previews', '/tasks/t/team/previews'])
+      expect(calls).to.have.length(2)
+    } finally { wrapper.unmount() }
+  })
+  for (const stage of ['previews', 'mandate-previews']) {
+    it(`stops recruitment on a committed refusal at ${stage}, without offering the sample or an authorization`, async () => {
+      const routes = []
+      const { wrapper, writes } = await openOrder([externalPage], req => {
+        routes.push(req.url.split('/').at(-1))
+        return committed(routes.at(-1) === stage ? refused : feeQuote(req.data))
+      })
+      try {
+        await chooseMandate(wrapper)
+        await wrapper.get('form').trigger('submit'); await flushPromises()
+        expectRefusal(wrapper)
+        expect(writes[0]).to.deep.include({ mode: 'MANUAL', preferences: assignments })
+        expect(routes).to.deep.equal(stage === 'previews' ? ['previews'] : ['previews', 'mandate-previews'])
+        expect(wrapper.get('input[value="a1"]').element.checked).to.equal(true)
+      } finally { wrapper.unmount() }
+    })
+  }
+  it('retires the direct quote on a same-version refresh and never carries a refusal into an unknown outcome', async () => {
+    const results = [body => committed(feeQuote(body)), () => committed(refused), () => { throw missing() }]
+    const { wrapper, writes, click } = await openOrder([externalPage, externalPage], req => results.shift()(req.data))
+    try {
+      await wrapper.findAll('select')[1].setValue('0')
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(wrapper.text()).to.include('确认分工并预占 160 文')
+      await click('刷新人选')
+      expect(writes).to.have.length(1)
+      expect(wrapper.text()).not.to.include('160 文')
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expectRefusal(wrapper)
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(wrapper.text()).to.include('查询原操作').and.not.include('未占款')
+      expect(writes).to.have.length(3)
+    } finally { wrapper.unmount() }
+  })
   it('reloads exhausted candidates on explicit refresh and reopen, keeping the order and still-valid picks', async () => {
     const { wrapper, calls, writes, click, ids } = await openOrder([
       peoplePage(candidates.slice(0, 1)), peoplePage(candidates), peoplePage(candidates.slice(1)), peoplePage(candidates)
@@ -397,11 +483,11 @@ describe('team-2 actual page consumers', () => {
       await click('手动选人')
       const selects = wrapper.findAll('select')
       await selects[1].setValue('0'); await selects[2].setValue('a0')
-      await click('刷新')
+      await click('刷新人选')
       expect(ids()).to.deep.equal(['a0', 'a1'])
       expect(selects[2].element.value).to.equal('a0')
       await selects[3].setValue('a1')
-      await click('刷新')
+      await click('刷新人选')
       expect(ids()).to.deep.equal(['a1'])
       expect(wrapper.findAll('select').map(s => s.element.value)).to.deep.equal([template.template, '0', '', 'a1'])
       expect(wrapper.text()).to.include('核对人选')
@@ -431,7 +517,7 @@ describe('team-2 actual page consumers', () => {
       await wrapper.get('input[value="a2"]').setValue(true)
       await wrapper.get('form').trigger('submit'); await flushPromises()
       expect(wrapper.text()).to.include('确认授权主责招募一次')
-      await click('刷新')
+      await click('刷新人选')
       expect(wrapper.text()).not.to.include('确认授权主责招募一次')
       await click('加载更多可接单好汉')
       expect(wrapper.text()).to.include('未能读取')
@@ -469,7 +555,7 @@ describe('team-2 actual page consumers', () => {
       new Promise(resolve => { finishNew = resolve })
     ])
     try {
-      await click('加载更多可接单好汉'); await click('刷新')
+      await click('加载更多可接单好汉'); await click('刷新人选')
       expect(calls).to.deep.equal([{ pageSize: 50 }, { pageSize: 50, afterAgentId: 'a0' }, { pageSize: 50 }])
       finishOld(peoplePage([{ ...candidates[0], agentId: 'old' }], 'old')); await flushPromises()
       expect(wrapper.text()).to.include('读取中…')
@@ -791,6 +877,22 @@ describe('team-2 actual page consumers', () => {
       expect(wrapper.get('form select').element.value).to.equal(template.template)
       expect(wrapper.emitted('exclusive').at(-1)).to.deep.equal([false])
     } finally { wrapper.unmount() }
+  })
+  it('never reports an unsigned or unfunded preview for NOT_ELIGIBLE after signing', async () => {
+    const deps = recruitment(), execute = deps.api.execute, scope = Vue.effectScope()
+    Object.assign(deps.state, { activePlan: true, holdState: 'HELD' })
+    deps.api.execute = async req => {
+      if (req.method === 'POST') throw Object.assign(new Error(), { status: 409, code: 'NOT_ELIGIBLE' })
+      return execute(req)
+    }
+    const team = scope.run(() => useHallTeamDelivery(props(), deps))
+    try {
+      await flushPromises()
+      await team.submit('SWAP_PREVIEW', wire.versionOf(view))
+      expect(team.snapshot.value.holdState).to.equal('HELD')
+      expect(team.notice.value).to.equal(wire.teamErrors.NOT_ELIGIBLE)
+      expect(team.notice.value).not.to.match(/未签约|未占款|未授权/)
+    } finally { scope.stop() }
   })
   it('keeps the signed-first outcome when revocation loses the race', async () => {
     const deps = recruitment()
