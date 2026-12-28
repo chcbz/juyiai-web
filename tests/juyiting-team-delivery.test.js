@@ -82,54 +82,162 @@ describe('team-2 actual page consumers', () => {
       expect(Object.keys(calls[1].body).sort()).to.deep.equal(['assignments', 'planDigest', 'planId', 'quoteId', 'requirementRevision', 'taskVersion'])
     } finally { wrapper.unmount() }
   })
-  for (const drift of [false, true]) {
-    it(`can preview a mandate with recommendations disabled; fee revision drift=${drift}`, async () => {
-      const calls = []
-      const team = { options: { ...options, feeRevision: '3' }, candidates, clockOffset: 0, submit: async (op, body) => {
-        calls.push({ op, body })
-        if (op === 'PREVIEW') {
-          if (body.mode === 'RECOMMENDED') return { available: false, reasons: ['TEAM_UNAVAILABLE'] }
-          return { ...view, assignments, available: true, pricing: { ...pricing, feeRevision: drift ? '4' : '3' },
-            quoteId: 'never-sign-this', planDigest: 'a'.repeat(64), requirementRevision: '3',
-            replacementPolicy: body.replacementPolicy, expiresAtMs: String(Date.now() + 60000) }
-        }
-        if (op === 'MANDATE_PREVIEW') return { feeRevision: '3', scopeDigest: 'b'.repeat(64), maxTotalWen: '180', maxMembers: 2,
-          expiresAtMs: body.expiresAtMs, candidateViews: participantsView.map(row => ({ ...row, template: template.template })) }
-      } }
-      const wrapper = mount(load('HallTeamOrder', { HallTeamTerms: load('HallTeamTerms') }), { props: { team } })
+  const third = { agentId: 'a2', displayName: '丙', isMine: false }
+  const mandateOptions = { ...options, feeRevision: pricing.feeRevision }
+  function feeQuote (body) {
+    return { ...view, assignments, available: true, quoteId: 'never-sign-this', planDigest: 'a'.repeat(64),
+      requirementRevision: '3', replacementPolicy: body.replacementPolicy, expiresAtMs: String(Date.now() + 60000) }
+  }
+  function scopePreview (body) {
+    return { feeRevision: '3', scopeDigest: 'b'.repeat(64), maxTotalWen: '180', maxMembers: 2, expiresAtMs: body.expiresAtMs,
+      candidateViews: body.allowedCandidates.map(row => ({ ...participantsView[1], ...row,
+        name: [...candidates, third].find(p => p.agentId === row.agentId).displayName })) }
+  }
+  async function chooseMandate (wrapper, deadline = new Date(Date.now() + 3600000)) {
+    await wrapper.get('select').setValue(template.template)
+    await wrapper.findAll('button').find(b => b.text() === '授权主责招募').trigger('click')
+    await wrapper.findAll('select')[1].setValue('0')
+    await wrapper.get('[aria-label="社群文案人选"]').setValue('a0')
+    await wrapper.get('input[value="a1"]').setValue(true)
+    await wrapper.get('[inputmode="numeric"]').setValue('180')
+    await wrapper.get('input[type="datetime-local"]').setValue(new Date(+deadline - deadline.getTimezoneOffset() * 60000).toISOString().slice(0, 16))
+  }
+  function mandateOrder (respond, clock) {
+    const calls = []
+    const team = Vue.reactive({ options: mandateOptions, candidates: [...candidates, third], clockOffset: 0, submit: async (op, body) => {
+      calls.push({ op, body })
+      if (op === 'PREVIEW' && body.mode === 'RECOMMENDED') return { available: false, reasons: ['TEAM_UNAVAILABLE'] }
+      if (op === 'PREVIEW' || op === 'MANDATE_PREVIEW') {
+        const result = op === 'PREVIEW' ? feeQuote(body) : scopePreview(body)
+        return respond ? respond(op, result) : result
+      }
+    } })
+    const wrapper = mount(load('HallTeamOrder', { HallTeamTerms: load('HallTeamTerms') }, clock), { props: { team } })
+    return { wrapper, team, calls }
+  }
+  it('reads fees without recommendations and authorizes all checked candidates, never the sample quote', async () => {
+    const { wrapper, calls } = mandateOrder()
+    try {
+      await chooseMandate(wrapper)
+      await wrapper.get('input[value="a2"]').setValue(true)
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(calls.map(c => c.op)).to.deep.equal(['PREVIEW', 'MANDATE_PREVIEW'])
+      expect(calls[0].body.mode).to.equal('MANUAL')
+      expect(calls[0].body.preferences).to.deep.equal(assignments)
+      expect(wrapper.text()).to.include('最多 180 文').and.include('5%').and.include('丙').and.not.include('预占 160 文')
+      await wrapper.get('button.primary').trigger('click'); await flushPromises()
+      expect(calls.map(c => c.op)).to.deep.equal(['PREVIEW', 'MANDATE_PREVIEW', 'MANDATE'])
+      expect(calls[2].body).to.deep.equal({ ...calls[1].body, scopeDigest: 'b'.repeat(64) })
+      expect(calls[2].body.allowedCandidates).to.deep.equal([...assignments, { slot: 'story', agentId: 'a2' }]
+        .map(row => ({ template: template.template, ...row })))
+      expect(calls[2].body.feeRevision).to.equal('3')
+      expect(calls[2].body).not.to.have.property('quoteId')
+      expect(calls[2].body).not.to.have.property('preferences')
+    } finally { wrapper.unmount() }
+  })
+  for (const stage of ['PREVIEW', 'MANDATE_PREVIEW']) {
+    it(`blocks a fee revision change at ${stage}`, async () => {
+      const { wrapper, calls } = mandateOrder((op, result) => {
+        if (op !== stage) return result
+        return op === 'PREVIEW' ? { ...result, pricing: { ...pricing, feeRevision: '4' } } : { ...result, feeRevision: '4' }
+      })
       try {
-        await wrapper.get('select').setValue(template.template)
-        await wrapper.findAll('button').find(b => b.text() === '授权主责招募').trigger('click')
-        await wrapper.findAll('select')[1].setValue('0')
-        await wrapper.get('[aria-label="社群文案人选"]').setValue('a0')
-        await wrapper.get('input[value="a1"]').setValue(true)
-        await wrapper.get('[inputmode="numeric"]').setValue('180')
-        const deadline = new Date(Date.now() + 3600000)
-        await wrapper.get('input[type="datetime-local"]').setValue(new Date(+deadline - deadline.getTimezoneOffset() * 60000).toISOString().slice(0, 16))
+        await chooseMandate(wrapper)
         await wrapper.get('form').trigger('submit'); await flushPromises()
-        expect(calls[0].body.mode).to.equal('MANUAL')
-        expect(calls[0].body.preferences).to.deep.equal(assignments)
-        if (drift) {
-          expect(calls).to.have.length(1)
-          expect(wrapper.text()).to.include('费率').and.not.include('确认授权主责招募一次')
-          return
-        }
-        expect(calls.map(c => c.op)).to.deep.equal(['PREVIEW', 'MANDATE_PREVIEW'])
-        expect(wrapper.text()).to.include('最多 180 文').and.include('5%')
-        await wrapper.get('button.primary').trigger('click'); await flushPromises()
-        expect(calls.map(c => c.op)).to.deep.equal(['PREVIEW', 'MANDATE_PREVIEW', 'MANDATE'])
-        expect(calls[2].body.allowedCandidates).to.deep.equal(assignments.map(row => ({ template: template.template, ...row })))
-        expect(calls[2].body).not.to.have.property('quoteId')
-        expect(calls[2].body).not.to.have.property('preferences')
+        expect(calls.at(-1).op).to.equal(stage)
+        expect(wrapper.text()).to.include('费率').and.not.include('确认授权主责招募一次')
       } finally { wrapper.unmount() }
     })
   }
+  it('does not continue a disposed form or reuse its fee preview under another identity', async () => {
+    let finish
+    const { wrapper, calls, team } = mandateOrder((op, result) => new Promise(resolve => { finish = () => resolve(result) }))
+    await chooseMandate(wrapper)
+    await wrapper.get('form').trigger('submit')
+    wrapper.unmount()
+    team.options = { ...mandateOptions }
+    finish(); await flushPromises()
+    expect(calls.map(c => c.op)).to.deep.equal(['PREVIEW'])
+  })
+  it('drops a late fee read when the form switches team, even with identical option versions', async () => {
+    let finish
+    const { wrapper, calls, team } = mandateOrder((op, result) => new Promise(resolve => { finish = () => resolve(result) }))
+    const nextCalls = []
+    try {
+      await chooseMandate(wrapper)
+      await wrapper.get('form').trigger('submit')
+      await wrapper.setProps({ team: { ...team, submit: op => nextCalls.push(op) } })
+      finish(); await flushPromises()
+      expect(calls.map(c => c.op)).to.deep.equal(['PREVIEW'])
+      expect(nextCalls).to.be.empty
+      expect(wrapper.get('select').element.value).to.equal('')
+    } finally { wrapper.unmount() }
+  })
+  it('rejects a different authorization rate even with a matching revision', async () => {
+    const { wrapper } = mandateOrder((op, result) => op === 'MANDATE_PREVIEW' ? { ...result, feeBps: 501 } : result)
+    try {
+      await chooseMandate(wrapper)
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(wrapper.text()).to.include('费率').and.not.include('确认授权主责招募一次')
+    } finally { wrapper.unmount() }
+  })
+  it('requires a fresh preview after the fee changes, even for the same task version', async () => {
+    const { wrapper, team, calls } = mandateOrder()
+    try {
+      await chooseMandate(wrapper)
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(wrapper.text()).to.include('确认授权主责招募一次')
+      team.options = { ...mandateOptions, feeRevision: '4' }
+      await Vue.nextTick()
+      expect(wrapper.text()).to.include('费率').and.include('重新预览').and.not.include('确认授权主责招募一次')
+      expect(calls).to.have.length(2)
+    } finally { wrapper.unmount() }
+  })
+  it('rejects extra, missing or duplicate candidates in a mandate preview, including alternates', () => {
+    const allowedCandidates = assignments.map(row => ({ ...row, template: template.template }))
+    const body = { templateIds: [template.template], allowedCandidates, maxMembers: 2, maxTotalWen: '180', expiresAtMs: '9999999999999',
+      feeRevision: '3', replacementPolicy: { alternates: [{ slot: 'story', agentId: 'a2' }] } }
+    const result = scopePreview(body)
+    const [lead, assistant] = result.candidateViews
+    const alternate = { ...assistant, agentId: 'a2', name: '丙' }
+    const valid = [assistant, alternate, lead]
+    expect(wire.validProposal({ ...result, candidateViews: valid }, body)).to.equal(true)
+    for (const rows of [[...valid, { ...assistant, agentId: 'extra' }], [lead, assistant], [lead, lead, alternate], [...valid, assistant]]) {
+      expect(wire.validProposal({ ...result, candidateViews: rows }, body)).to.equal(false)
+    }
+  })
+  it('rechecks the server deadline across timer slices and cancels the timer on adjustment', async () => {
+    const limit = 2147483647, offset = 5000
+    let now = +new Date(2026, 0, 1, 12), timer
+    const clock = { Date: class extends Date { static now () { return now } },
+      setTimeout: (run, delay) => { timer = { run, delay }; return timer },
+      clearTimeout: handle => { if (timer === handle) timer = null } }
+    const { wrapper, team } = mandateOrder(null, clock)
+    team.clockOffset = offset
+    const deadline = new Date(now + limit + 180000)
+    deadline.setSeconds(0, 0)
+    try {
+      await chooseMandate(wrapper, deadline)
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(timer.delay).to.equal(limit)
+      now += limit + 1000; timer.run(); await Vue.nextTick()
+      expect(timer.delay).to.equal(+deadline - now - offset)
+      expect(wrapper.get('button.primary').element.disabled).to.equal(false)
+      await wrapper.findAll('button').find(b => b.text() === '调整分工').trigger('click')
+      expect(timer).to.equal(null)
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      now += timer.delay; timer.run(); await Vue.nextTick()
+      expect(wrapper.get('button.primary').element.disabled).to.equal(true)
+      expect(wrapper.text()).to.include('已到期')
+    } finally { wrapper.unmount() }
+  })
   it('samples only distinct authorized agents for fees, without mutating the mandate or using alternates', () => {
     const slots = ['copy', 'story', 'faq']
     const allowed = [['copy', 'x'], ['story', 'y'], ['story', 'z'], ['faq', 'y']].map(([slot, agentId]) => ({ slot, agentId }))
     const before = JSON.stringify(allowed)
     expect(wire.mandateFeeSample(slots, allowed, [])).to.deep.equal([allowed[0], allowed[2], allowed[3]])
     expect(wire.mandateFeeSample(slots, allowed, [{ slot: 'story', agentId: 'z' }])).to.equal(null)
+    expect(wire.mandateFeeSample(slots.slice(0, 2), allowed, [{ slot: 'story', agentId: 'y' }])).to.deep.equal([allowed[0], allowed[2]])
     expect(wire.mandateFeeSample(slots, allowed.slice(1), [])).to.equal(null)
     expect(JSON.stringify(allowed)).to.equal(before)
   })
@@ -298,6 +406,55 @@ describe('team-2 actual page consumers', () => {
       await wrapper.get('select').setValue(template.template)
       expect(ids()).to.deep.equal(['a0', 'a1'])
       expect(calls).to.deep.equal(Array.from({ length: 4 }, () => ({ pageSize: 50 })))
+    } finally { wrapper.unmount() }
+  })
+  it('waits for the final page after a failed read, keeps valid checks and retires the old authorization', async () => {
+    const pages = [peoplePage([...candidates, third]), peoplePage([candidates[0]], 'a0'), null, peoplePage([candidates[1]])]
+    const posts = []
+    const api = { get: async () => pages.shift(), execute: async req => {
+      if (req.method === 'GET') return envelope(mandateOptions)
+      posts.push(req.data)
+      const result = req.url.endsWith('/mandate-previews') ? scopePreview(req.data) : feeQuote(req.data)
+      return envelope({ ...result, state: 'COMMITTED', operationId: 'op' })
+    } }
+    const wrapper = mount(delivery({ api }), { props: { ...props(), assignable: true } })
+    const click = async text => {
+      await wrapper.findAll('button').find(b => b.text() === text).trigger('click'); await flushPromises()
+    }
+    try {
+      await flushPromises(); await openDelivery(wrapper); await chooseMandate(wrapper)
+      await wrapper.get('input[value="a2"]').setValue(true)
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(wrapper.text()).to.include('确认授权主责招募一次')
+      await click('刷新')
+      expect(wrapper.text()).not.to.include('确认授权主责招募一次')
+      await click('加载更多可接单好汉')
+      expect(wrapper.text()).to.include('未能读取')
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(posts).to.have.length(2)
+      await click('加载更多可接单好汉')
+      expect(wrapper.text()).to.include('协办').and.include('已移除').and.include('重新预览')
+      expect(wrapper.get('input[value="a1"]').element.checked).to.equal(true)
+      expect(wrapper.get('input[value="a0"]').element.checked).to.equal(false)
+      expect(wrapper.get('[aria-label="社群文案人选"]').element.value).to.equal('a0')
+      expect(posts).to.have.length(2)
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(posts).to.have.length(4)
+      expect(posts[3].allowedCandidates).to.deep.equal(assignments.map(row => ({ template: template.template, ...row })))
+      expect(wrapper.text()).to.include('确认授权主责招募一次')
+    } finally { wrapper.unmount() }
+  })
+  it('does not substitute another assistant when the last checked choice disappears', async () => {
+    const { wrapper, team, calls } = mandateOrder()
+    try {
+      await chooseMandate(wrapper)
+      team.candidates = [candidates[0], third]; team.more = false
+      await Vue.nextTick()
+      expect(wrapper.text()).to.include('已移除').and.include('重新预览')
+      expect(wrapper.get('input[value="a2"]').element.checked).to.equal(false)
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(calls).to.be.empty
+      expect(wrapper.text()).to.include('请选择主责和每项协办候选')
     } finally { wrapper.unmount() }
   })
   it('ignores a late page from before refresh, including its loading flag and cursor', async () => {

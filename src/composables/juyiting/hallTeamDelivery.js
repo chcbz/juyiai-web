@@ -61,7 +61,7 @@ export function revision (snapshot, targets, instruction) {
   return { taskId: snapshot.taskId, action: 'TEAM_REVISION_V1', ...versionOf(snapshot), deliveryRef: snapshot.deliveryRef,
     targetNodeIds: [...targets].sort(), instruction: value }
 }
-const viewsValid = rows => Array.isArray(rows) && rows.length >= 2 && rows.every(p => p.slot && p.agentId && p.name && typeof p.ownedByMe === 'boolean' &&
+const viewsValid = rows => Array.isArray(rows) && rows.length >= 2 && rows.every(p => p?.slot && p.agentId && p.name && typeof p.ownedByMe === 'boolean' &&
   Array.isArray(p.inputLabels) && Array.isArray(p.handoffs))
 export function priced (view) {
   const { participantsView: people, pricing, totalWen } = view
@@ -77,16 +77,42 @@ export function priced (view) {
   }
   return String(total) === totalWen && String(fees) === pricing.totalFeeWen
 }
+// Use one complete, explicitly allowed roster to read the fee schedule. This is not
+// an assignment: only the mandate's full scope is ever authorized. Match distinct
+// agents across slots without enumerating the cartesian product of candidate lists.
+export function mandateFeeSample (slots, candidates, alternates) {
+  if (!slots.length || slots.length > 8 || new Set(slots).size !== slots.length || candidates.length > 64) return null
+  const excluded = new Set(alternates.map(p => p.agentId))
+  const byAgent = new Map(), bySlot = new Map()
+  function place (slot, seen) {
+    for (const p of candidates) {
+      if (p.slot !== slot || !p.agentId || excluded.has(p.agentId) || seen.has(p.agentId)) continue
+      seen.add(p.agentId)
+      if (byAgent.has(p.agentId) && !place(byAgent.get(p.agentId), seen)) continue
+      byAgent.set(p.agentId, slot)
+      bySlot.set(slot, p.agentId)
+      return true
+    }
+    return false
+  }
+  if (!slots.every(slot => place(slot, new Set()))) return null
+  return slots.map(slot => ({ slot, agentId: bySlot.get(slot) }))
+}
 export function validProposal (view, body) {
   if (!reviewVersion(view.expiresAtMs) || !body) return false
   if (body.templateIds) {
-    const expected = [...body.allowedCandidates, ...body.replacementPolicy.alternates]
+    // The terms component must show exactly the scope we will authorize, not
+    // a participant or price projection from a regular team quote.
+    if (view.participantsView || view.pricing) return false
+    const key = p => JSON.stringify([p.slot, p.agentId])
+    const expected = new Set([...body.allowedCandidates, ...body.replacementPolicy.alternates].map(key))
     return view.scopeDigest && view.feeRevision === body.feeRevision && view.maxTotalWen === body.maxTotalWen && view.maxMembers === body.maxMembers &&
-      view.expiresAtMs === body.expiresAtMs && viewsValid(view.candidateViews) && expected.every(p => view.candidateViews.some(v =>
-      v.template === body.templateIds[0] && p.slot === v.slot && p.agentId === v.agentId))
+      view.expiresAtMs === body.expiresAtMs && viewsValid(view.candidateViews) && view.candidateViews.length === expected.size &&
+      view.candidateViews.every(v => v.template === body.templateIds[0] && expected.delete(key(v)))
   }
   return view.available === true && priced(view) && view.planId && view.planDigest && view.quoteId && view.plan?.template === body.template &&
     view.requirementRevision === body.requirementRevision && view.taskVersion === body.taskVersion && view.replacementPolicy &&
-    view.assignments?.length === view.participantsView.length && [...view.participantsView, ...body.preferences].every(p =>
-    view.assignments.some(a => p.slot === a.slot && p.agentId === a.agentId))
+    Array.isArray(view.assignments) && view.assignments.length === view.participantsView.length &&
+    (body.mode !== 'MANUAL' || view.assignments.length === body.preferences.length) &&
+    [...view.participantsView, ...body.preferences].every(p => view.assignments.some(a => p.slot === a.slot && p.agentId === a.agentId))
 }
