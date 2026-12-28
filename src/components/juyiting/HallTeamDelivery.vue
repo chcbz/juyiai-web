@@ -51,7 +51,11 @@
               <button type="button" @click="team.submit('REVOKE', { mandateVersion: team.mandate.mandateVersion })">撤回未使用授权</button>
             </template>
           </template>
-          <HallTeamOrder v-else-if="assignable && team.options && !team.options.activePlan" :key="JSON.stringify([team.options.taskVersion, team.options.requirementRevision, team.options.files])" :team="team" />
+          <HallTeamOrder
+            v-else-if="assignable && team.options && !team.options.activePlan"
+            :key="JSON.stringify([task.taskVersion, team.options.taskVersion, team.options.requirementRevision, team.options.files])"
+            :team="team"
+          />
         </fieldset>
       </div>
     </dialog>
@@ -100,11 +104,15 @@ const feedback = computed(() => {
 })
 const dialog = ref(null), trigger = ref(null), opened = ref(false)
 watch(() => Boolean(team.pending || waiting.value || snapshot.value || team.options?.activePlan), value => emit('exclusive', value), { immediate: true, flush: 'sync' })
-watch(() => [props.identityScope, props.epoch, props.active, props.task.id, props.thread], () => { opened.value = false; dialog.value?.close() }, { flush: 'sync' })
+// Only a scope change closes the dialog. The order key retires quotes as soon as the task version changes, before options refresh.
+watch([() => props.identityScope, () => props.epoch, () => props.active, () => props.task.id, () => props.thread], () => {
+  opened.value = false
+  if (dialog.value?.open) dialog.value.close()
+}, { flush: 'sync' })
 async function open () {
   opened.value = true
   await nextTick()
-  dialog.value?.showModal()
+  if (opened.value) dialog.value?.showModal()
 }
 const choosing = computed(() => opened.value && props.assignable && team.options && !team.options.activePlan &&
   !snapshot.value && !waiting.value && !team.pending)
