@@ -147,6 +147,18 @@ describe('team-2 formal results', () => {
       ;[navigator.clipboard, URL.createObjectURL, URL.revokeObjectURL, window.HTMLAnchorElement.prototype.click] = original
     }
   })
+  for (const [holdState, paused, visible] of [
+    ['HELD', true, true], ['HELD', false, false], ['CAPTURED', true, false], ['RELEASED', true, false]
+  ]) {
+    it(`shows the pause notice only for paused HELD tasks (${holdState}, paused=${paused})`, () => {
+      const Progress = load('HallTeamProgress', { HallTeamTerms: { render: () => null } })
+      const team = { snapshot: { taskId, holdState, paused, plan: { template: 'notice:1', nodes: [] }, nodes: [], allowedActions: [] } }
+      const wrapper = mount(Progress, { props: { team } })
+      try {
+        expect(wrapper.text().includes('已暂停新步骤，在途仍可完成')).to.equal(visible)
+      } finally { wrapper.unmount() }
+    })
+  }
   it('reads HELD and CAPTURED only on demand, discards stale replies and copies/downloads literal text', async () => {
     const requests = []
     const agentApi = { execute: req => new Promise((resolve, reject) => requests.push({ req, resolve, reject })) }

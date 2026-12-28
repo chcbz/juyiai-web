@@ -1,6 +1,6 @@
 <template>
   <h3>{{ label(s.plan.template) }} · 第 {{ s.generation }} 轮</h3>
-  <p>{{ label(s.mode) }} · {{ label(s.status) }}{{ s.paused ? ' · 已暂停新步骤，在途仍可完成' : '' }}</p>
+  <p>{{ label(s.mode) }} · {{ label(s.status) }}{{ s.holdState === 'HELD' && s.paused ? ' · 已暂停新步骤，在途仍可完成' : '' }}</p>
   <p v-if="s.blockedReason" role="status">{{ label(s.blockedReason) }}，请核对进展或返回事项处理。</p>
   <button v-if="needsAnswer && !discussion && !thread" type="button" @click="emit('discuss')">回原议事决定</button>
   <template v-if="needsAnswer && thread">
