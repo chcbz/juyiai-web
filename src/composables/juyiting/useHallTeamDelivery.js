@@ -177,8 +177,9 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
           return result
         }
         clearIntent()
-        notice.value = op === 'MANDATE' ? '已授权一次，等待招募，尚未预占。' : op === 'REVOKE'
-          ? (result.status === 'CONSUMED' ? '已先签约，不能撤回。' : '授权已失效。') : '操作已受理，进度以最新事项为准。'
+        // A committed mandate proves authorization only. The next read may already show a signed team.
+        if (op === 'REVOKE') notice.value = result.status === 'CONSUMED' ? '已先签约，不能撤回。' : '授权已失效。'
+        else if (op !== 'MANDATE') notice.value = '操作已受理，进度以最新事项为准。'
       }
       await refresh()
       if (current(token) && pending.value?.op === 'CANCEL') notice.value = '取消和资金释放结果待核对，请稍后查询原操作，不要重复提交。'

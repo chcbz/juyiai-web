@@ -17,7 +17,13 @@
       @keydown.stop
       @close="close"
     >
-      <header><button type="button" @click="dialog.close()">返回</button><b>分工与交付</b><button type="button" :disabled="team.busy || team.reading" @click="team.check">{{ team.pending ? '查询原操作' : '刷新' }}</button></header>
+      <header>
+        <button type="button" @click="dialog.close()">返回</button>
+        <b>分工与交付</b>
+        <button type="button" :disabled="team.busy || team.reading" @click="team.check">
+          {{ team.pending ? '查询原操作' : waiting ? '刷新招募进展' : '刷新' }}
+        </button>
+      </header>
       <div v-if="opened" class="body">
         <p v-if="feedback" role="status">{{ feedback }}</p>
         <button
@@ -37,9 +43,13 @@
             @discuss="forward('discuss', task)"
           />
           <template v-else-if="waiting">
-            <h3>已授权，等待主责招募</h3>
-            <p>尚未预占，签约后按实际名单预占。{{ team.mandate?.expiresAtMs ? `授权至 ${timeText(team.mandate.expiresAtMs)}` : '' }}</p>
-            <button v-if="team.mandate" type="button" @click="team.submit('REVOKE', { mandateVersion: team.mandate.mandateVersion })">撤回未使用授权</button>
+            <h3>招募授权</h3>
+            <p v-if="deadlineReached">已到授权截止时间，请刷新核对签约和资金状态。</p>
+            <template v-else-if="team.mandate && !team.pending && !team.stale">
+              <p>截至上次查询，招募已授权，尚未签约，尚未预占。签约后按实际名单预占。请刷新核对最新进展。</p>
+              <p v-if="team.mandate.expiresAtMs">授权至 {{ timeText(team.mandate.expiresAtMs) }}</p>
+              <button type="button" @click="team.submit('REVOKE', { mandateVersion: team.mandate.mandateVersion })">撤回未使用授权</button>
+            </template>
           </template>
           <HallTeamOrder v-else-if="team.options && !team.options.activePlan" :key="JSON.stringify([team.options.taskVersion, team.options.requirementRevision, team.options.files])" :team="team" />
         </fieldset>
@@ -58,13 +68,30 @@ const props = defineProps({ task: { type: Object, required: true }, active: Bool
 const emit = defineEmits(['changed', 'review', 'discuss', 'exclusive'])
 const team = reactive(useHallTeamDelivery(props, { changed: s => emit('changed', s) }))
 const snapshot = computed(() => team.snapshot)
-const waiting = computed(() => team.mandate?.status === 'ACTIVE' || (!team.mandate && team.options?.activeMandateId))
+const waiting = computed(() => !snapshot.value && (team.mandate?.status === 'ACTIVE' || (!team.mandate && team.options?.activeMandateId)))
+const deadlineReached = ref(false)
+// Only retire the last unsigned display at the server deadline. A new read must confirm the outcome.
+watch(() => team.mandate, (auth, _, onCleanup) => {
+  deadlineReached.value = false
+  if (auth?.status !== 'ACTIVE' || !auth.expiresAtMs) return
+  const remaining = Number(auth.expiresAtMs) - Number(auth.serverTimeMs)
+  deadlineReached.value = remaining <= 0
+  if (remaining > 0 && remaining <= 2147483647) {
+    const timer = setTimeout(() => { deadlineReached.value = true }, remaining)
+    onCleanup(() => clearTimeout(timer))
+  }
+}, { immediate: true, flush: 'sync' })
 const visible = computed(() => props.active && (team.pending || snapshot.value || waiting.value || team.options?.activePlan ||
   (props.assignable && team.options?.templates.length)))
-const feedback = computed(() => team.busy || team.reading ? '正在核对分工…'
-  : team.pendingPreview && team.stale ? '暂时无法核对当前分工，请稍后查询原操作。'
-  : team.pending ? team.notice || '结果待核对，请查询原操作。'
-  : team.stale ? '进展暂时无法核对，请刷新。' : team.notice || (team.disconnected ? '实时更新已中断，请刷新核对。' : ''))
+const feedback = computed(() => {
+  if (team.busy || team.reading) return '正在核对分工…'
+  if (team.pendingPreview && team.stale) return '暂时无法核对当前分工，请稍后查询原操作。'
+  if (team.pending) return team.notice || '结果待核对，请查询原操作。'
+  if (team.stale) return '进展暂时无法核对，请刷新。'
+  if (team.notice) return team.notice
+  if (team.mandate?.status === 'EXPIRED') return '招募授权已过期。'
+  return team.disconnected ? '实时更新已中断，请刷新核对。' : ''
+})
 const dialog = ref(null), trigger = ref(null), opened = ref(false)
 watch(() => Boolean(team.pending || waiting.value || snapshot.value || team.options?.activePlan), value => emit('exclusive', value), { immediate: true, flush: 'sync' })
 watch(() => [props.identityScope, props.epoch, props.active, props.task.id, props.thread], () => { opened.value = false; dialog.value?.close() }, { flush: 'sync' })
