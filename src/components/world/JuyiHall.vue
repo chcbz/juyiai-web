@@ -330,6 +330,7 @@
             :external-policy-busy="externalPolicy.busy.value"
             :external-policy-can-write="externalPolicy.canWrite.value"
             :external-policy-error="externalPolicy.error.value"
+            :team-supply="teamSupply"
             :profile-capabilities="agentProfile.projection.value"
             :profile-capabilities-loading="agentProfile.loading.value"
             :profile-capabilities-error="agentProfile.error.value"
@@ -1036,6 +1037,7 @@ import { useApiStore } from '@/stores/api'
 import { agentApi, chatApi } from '@/composables/useHttp'
 import { assignedTaskTarget } from '@/composables/juyiting/hallAssigneeCandidates.js'
 import { useExternalServicePolicy } from '@/composables/juyiting/useExternalServicePolicy.js'
+import { useTeamSupply } from '@/composables/juyiting/useTeamSupply.js'
 import { useHallChatContext, bountyInteractionTargetId } from '@/composables/juyiting/useHallChatContext'
 import { useHallBackendSceneState } from '@/composables/juyiting/useHallBackendSceneState'
 import { useHallCommandQueue } from '@/composables/juyiting/useHallCommandQueue'
@@ -2733,8 +2735,20 @@ const externalPolicy = useExternalServicePolicy({
   enabled: () => renderedPanel.value === 'agents' && activePanel.value === 'agents' && Boolean(agentPanelRef.value?.profileVisible),
   storage: pointAndStartStorage
 })
-onUnmounted(() => { agentAbilityEditor.dispose()
-  agentProfile.dispose(); externalPolicy.dispose() })
+const teamSupplyEnabled = import.meta.env.DEV === true && import.meta.env.PROD === false &&
+  !['prod', 'production'].includes(import.meta.env.MODE) && import.meta.env.VITE_TEAM_SUPPLY_ENABLED === 'true'
+const teamSupply = teamSupplyEnabled ? useTeamSupply({
+  api: agentApi,
+  getAgent: () => selectedAgent.value,
+  identityScope: () => hallIdentityScope.value,
+  authorizationGeneration: () => apiStore.authorizationGeneration,
+  enabled: () => renderedPanel.value === 'agents' && activePanel.value === 'agents' && Boolean(agentPanelRef.value?.profileVisible) &&
+    operableRosterAgents.value.some(agent => agent.agentId === selectedAgent.value?.agentId && agent.bindingId === selectedAgent.value?.bindingId),
+  storage: pointAndStartStorage
+}) : null
+onUnmounted(() => {
+  agentAbilityEditor.dispose(); agentProfile.dispose(); externalPolicy.dispose(); teamSupply?.dispose()
+})
 
 const taskSkillDirectory = useHallSkillCapabilities({ api: agentApi, getContext: typedDeliberationContext,
   identityKey: () => `${hallIdentityScope.value}\u0000${apiStore.authorizationGeneration}`,

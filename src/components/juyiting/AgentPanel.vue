@@ -121,6 +121,7 @@
                 @click="$emit('refresh-external-policy')"
               >重查设置</button>
             </div>
+            <TeamSupplyPanel v-if="profileVisible && canManagePolicy && teamSupply?.visible.value" :supply="teamSupply" />
             <section class="profile-section" aria-label="技能">
               <div class="profile-heading">
                 <h3>技能</h3>
@@ -233,6 +234,7 @@
 
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import TeamSupplyPanel from './TeamSupplyPanel.vue'
 
 const props = defineProps({
   active: { type: Boolean, default: true },
@@ -240,6 +242,7 @@ const props = defineProps({
   actorScopeKey: { type: String, default: '' },
   panelSessionKey: { type: Number, default: 0 },
   externalPolicy: { type: Object, default: null },
+  teamSupply: { type: Object, default: null },
   externalPolicyStatus: { type: String, default: 'IDLE' },
   externalPolicyBusy: { type: Boolean, default: false },
   externalPolicyCanWrite: { type: Boolean, default: false },
