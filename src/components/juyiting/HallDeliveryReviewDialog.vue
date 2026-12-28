@@ -2,9 +2,9 @@
   <dialog ref="dialog" class="hall-review-dialog" aria-labelledby="hall-review-title" tabindex="-1" @keydown.tab="trapFocus" @cancel.prevent="back" @close="restoreFocus">
     <header>
       <button type="button" class="review-back" :disabled="pending" @click="back"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m14 5-7 7 7 7" /></svg> 返回</button>
-      <h2 id="hall-review-title">{{ selectionMode ? '选择成果并验收' : '查看成果并验收' }}</h2>
+      <h2 id="hall-review-title">{{ selectionMode && !teamReview ? '选择成果并验收' : '查看成果并验收' }}</h2>
     </header>
-    <section v-if="selectionMode" class="review-content">
+    <section v-if="selectionMode && !teamReview" class="review-content">
       <p v-if="selectionLocked">本次提交的成果已固定（{{ selectedKeys.length }} 项）。</p>
       <p v-else-if="choices.length">勾选要验收的成果，也可以选择历史版本。预览不会勾选。</p>
       <p v-if="!choices.length" role="status">暂无可验收成果，请关闭后重新读取成果。</p>
@@ -39,25 +39,30 @@
     </section>
     <section v-else-if="frozenBatch" class="review-content">
       <p>{{ frozenBatch.summary }}</p>
-      <p>本次验收包含 {{ resultCount }} 项成果，将确认整个提交批次。</p>
-      <ul>
-        <li v-for="item in frozenBatch.items.filter(value => value.displayRole === 'RESULT')" :key="`${item.artifactId}:${item.artifactVersion}`">
+      <p>本次验收包含 {{ results.length }} 项成果，将确认整个提交批次。</p>
+      <template v-if="teamReview">
+        <HallTeamResults v-if="teamTarget" :target="teamTarget" @verified="verified = $event" />
+        <p v-else-if="open" role="alert">成果批次已变化，请返回后重新查看。</p>
+      </template>
+      <ul v-else>
+        <li v-for="item in results" :key="`${item.artifactId}:${item.artifactVersion}`">
           <div><strong>{{ item.purpose }}</strong><small>版本 {{ item.artifactVersion }}</small></div>
           <button type="button" class="review-preview" :disabled="!!item.unavailableReason || pending" @click="$emit('preview', item)">预览</button>
           <p v-if="item.unavailableReason" role="status">原始成果来源暂不可用，请重新核对。</p>
         </li>
       </ul>
-      <slot name="preview" />
+      <slot v-if="!teamReview" name="preview" />
       <p class="review-help">需要修改？返回议事，告诉好汉具体要求。</p>
       <p v-if="error" class="review-error" role="alert">{{ error }}</p>
     </section>
     <footer>
-      <button type="button" class="review-confirm" :disabled="pending || (selectionMode ? !selectedKeys.length : !frozenBatch || !!error)" @click="$emit('confirm')">{{ pending ? '正在提交…' : '确认验收' }}</button>
+      <button type="button" class="review-confirm" :disabled="!canConfirm" @click="canConfirm && $emit('confirm')">{{ pending ? '正在提交…' : '确认验收' }}</button>
     </footer>
   </dialog>
 </template>
 <script setup>
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import HallTeamResults from './HallTeamResults.vue'
 const props = defineProps({ open: { type: Boolean, default: false }, context: { type: Object, default: null },
   selectionMode: { type: Boolean, default: false }, choices: { type: Array, default: () => [] },
   selectedKeys: { type: Array, default: () => [] }, selectionLocked: { type: Boolean, default: false },
@@ -83,7 +88,22 @@ watch(() => [props.open, props.selectionMode, props.context], resetSelectionPrev
 watch(() => props.choices.map(item => item.key), keys => {
   if (!keys.includes(activeSelectionKey.value)) resetSelectionPreview()
 }, { flush: 'sync' })
-const resultCount = computed(() => props.frozenBatch?.items.filter(item => item.displayRole === 'RESULT').length || 0)
+const results = computed(() => props.frozenBatch?.items.filter(item => item.displayRole === 'RESULT') || [])
+const teamReview = computed(() => props.context?.schemaVersion === 3)
+const verified = shallowRef(null)
+const teamTarget = computed(() => {
+  if (!props.open || props.selectionMode || !teamReview.value || !props.frozenBatch) return null
+  // The shell passes the exact currentDelivery object from the frozen context.
+  if (props.context.currentDelivery !== props.frozenBatch) return null
+  return { taskId: props.context.taskId, deliveryId: props.frozenBatch.deliveryId, expected: results.value }
+})
+watch(teamTarget, () => { verified.value = null }, { flush: 'sync' })
+const canConfirm = computed(() => {
+  if (!props.open || props.pending) return false
+  if (props.selectionMode) return !teamReview.value && props.selectedKeys.length > 0
+  if (!props.frozenBatch || props.error) return false
+  return !teamReview.value || (!!teamTarget.value && verified.value === teamTarget.value)
+})
 let previousFocus = null
 const restoreFocus = () => {
   resetSelectionPreview()

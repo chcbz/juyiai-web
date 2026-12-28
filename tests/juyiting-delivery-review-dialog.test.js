@@ -3,12 +3,23 @@ import { readFileSync } from 'node:fs'
 import * as Vue from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
 import { compileScript, parse } from '@vue/compiler-sfc'
-const filename = 'HallDeliveryReviewDialog.vue'
-const descriptor = parse(readFileSync(new URL('../src/components/juyiting/HallDeliveryReviewDialog.vue', import.meta.url), 'utf8'), { filename }).descriptor
-const source = compileScript(descriptor, { id: 'review-dialog-test', inlineTemplate: true }).content
-  .replace(/^import\s+\{([^}]+)\}\s+from\s+['"]vue['"];?\s*$/gm, (_, names) => `var { ${names.replace(/\s+as\s+/g, ': ')} } = Vue`)
-  .replace('export default', 'return')
-const Dialog = new Function('Vue', source)(Vue)
+import { createHash } from 'node:crypto'
+import { readTeamResults } from '../src/composables/juyiting/hallTeamResults.js'
+
+function load (name, dependencies) {
+  const filename = `${name}.vue`
+  const descriptor = parse(readFileSync(new URL(`../src/components/juyiting/${filename}`, import.meta.url), 'utf8'), { filename }).descriptor
+  const source = compileScript(descriptor, { id: name, inlineTemplate: true }).content
+    .replace(/^import\s+\{([^}]+)\}\s+from.*$/gm, (_, names) => `var { ${names.replace(/\s+as\s+/g, ': ')} } = deps`)
+    .replace(/^import (\w+) from .*$/gm, 'const $1 = deps.$1').replace('export default', 'return')
+  return new Function('deps', source)({ ...Vue, ...dependencies })
+}
+async function until (ready) {
+  for (let i = 0; i < 100 && !ready(); i++) await new Promise(resolve => setTimeout(resolve, 1))
+  expect(ready()).to.equal(true)
+}
+const agentApi = {}
+const Dialog = load('HallDeliveryReviewDialog', { HallTeamResults: load('HallTeamResults', { agentApi, readTeamResults }) })
 const batch = { summary: '固定成果', items: [
   { artifactId: 'result', artifactVersion: '1', displayRole: 'RESULT', purpose: '正文', unavailableReason: null },
   { artifactId: 'manifest', artifactVersion: '1', displayRole: 'MANIFEST', purpose: 'manifest', unavailableReason: null }
@@ -30,6 +41,51 @@ describe('shared delivery review modal interaction', () => {
       if (original) Object.defineProperty(prototype, name, original); else delete prototype[name]
     }
     for (const name of installed) delete globalThis[name]
+  })
+  it('requires the verified frozen team batch, never mounts generic preview, retries and drops late reads', async () => {
+    const text = '<img src=x> 正式成果\n第二行'
+    const result = { artifactId: 'result', artifactVersion: '1', purpose: '正文', contentHash: createHash('sha256').update(text).digest('hex') }
+    const frozenBatch = { ...batch, deliveryId: 'd', items: [{ ...result, displayRole: 'RESULT' }, batch.items[1]] }
+    const context = { schemaVersion: 3, taskId: 't', currentDelivery: frozenBatch }
+    const response = { schema: 'team-2', taskId: 't', deliveryId: 'd', items: [{ ...result, text }] }
+    const reads = []
+    agentApi.execute = req => new Promise(resolve => reads.push({ req, resolve }))
+    const wrapper = mount(Dialog, { props: { open: true, context, frozenBatch }, slots: { preview: '通用预览' } })
+    const confirm = () => wrapper.get('.review-confirm')
+    try {
+      expect(wrapper.text()).not.to.include('通用预览')
+      expect(wrapper.find('.review-preview').exists()).to.equal(false)
+      expect(confirm().element.disabled).to.equal(true)
+      reads[0].resolve({ ...response, items: [{ ...result, text: '被篡改' }] })
+      await until(() => wrapper.find('[role="alert"]').exists())
+      expect(wrapper.text()).not.to.include('被篡改')
+      await confirm().trigger('click')
+      expect(wrapper.emitted('confirm')).to.equal(undefined)
+      await wrapper.get('.team-results button').trigger('click')
+      reads[1].resolve(response)
+      await until(() => !confirm().element.disabled)
+      expect(wrapper.get('pre').element.textContent).to.equal(text)
+      expect(wrapper.find('img').exists()).to.equal(false)
+      await confirm().trigger('click')
+      expect(wrapper.emitted('confirm')).to.have.length(1)
+      await wrapper.setProps({ context: { ...context, taskVersion: '2' } })
+      expect(confirm().element.disabled).to.equal(true)
+      expect(wrapper.find('pre').exists()).to.equal(false)
+      await wrapper.setProps({ open: false })
+      expect(reads[2].req.signal.aborted).to.equal(true)
+      await wrapper.setProps({ open: true })
+      reads[2].resolve(response)
+      await flushPromises()
+      expect(confirm().element.disabled).to.equal(true)
+      expect(wrapper.find('pre').exists()).to.equal(false)
+      await wrapper.setProps({ frozenBatch: { ...frozenBatch, deliveryId: 'other' } })
+      expect(reads[3].req.signal.aborted).to.equal(true)
+      expect(confirm().element.disabled).to.equal(true)
+      await wrapper.setProps({ selectionMode: true, selectedKeys: ['old'], choices: [{ key: 'old' }] })
+      expect(confirm().element.disabled).to.equal(true)
+      expect(wrapper.find('.review-selection-preview').exists()).to.equal(false)
+      expect(reads).to.have.length(4)
+    } finally { wrapper.unmount(); delete agentApi.execute }
   })
   it('uses the stored filename rather than a technical output ID in the selection list', async () => {
     const wrapper = mount(Dialog, { props: { open: true, selectionMode: true, choices: [{ key: 'result-key', outputId: 'output-internal-id', filename: 'roles.txt' }], selectedKeys: [] }, attachTo: document.body })
