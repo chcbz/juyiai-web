@@ -74,12 +74,16 @@ const deadlineReached = ref(false)
 watch(() => team.mandate, (auth, _, onCleanup) => {
   deadlineReached.value = false
   if (auth?.status !== 'ACTIVE' || !auth.expiresAtMs) return
-  const remaining = Number(auth.expiresAtMs) - Number(auth.serverTimeMs)
-  deadlineReached.value = remaining <= 0
-  if (remaining > 0 && remaining <= 2147483647) {
-    const timer = setTimeout(() => { deadlineReached.value = true }, remaining)
-    onCleanup(() => clearTimeout(timer))
+  const deadline = Date.now() + (Number(auth.expiresAtMs) - Number(auth.serverTimeMs))
+  let timer
+  const checkDeadline = () => {
+    const remaining = deadline - Date.now()
+    deadlineReached.value = remaining <= 0
+    // A timeout accepts at most a signed 32-bit delay. Recheck elapsed time after each slice.
+    if (remaining > 0) timer = setTimeout(checkDeadline, Math.min(remaining, 2147483647))
   }
+  checkDeadline()
+  onCleanup(() => clearTimeout(timer))
 }, { immediate: true, flush: 'sync' })
 const visible = computed(() => props.active && (team.pending || snapshot.value || waiting.value || team.options?.activePlan ||
   (props.assignable && team.options?.templates.length)))

@@ -22,13 +22,14 @@ const view = { planId: 'plan', taskVersion: '7', generation: '2', controlVersion
   nodes: [{ nodeId: 'shots' }], plan: { template: template.template, participants: [{ role: 'LEAD', agentId: 'a0' }], nodes: [{ kind: 'FINAL', nodeId: 'merge', outputs: template.goals }] } }
 const envelope = data => ({ schema: 'team-2', taskId: 't', serverTimeMs: String(Date.now()), ...data })
 const props = () => Vue.reactive({ active: true, task: { id: 't', taskVersion: '7' }, epoch: 1, identityScope: 'owner' })
-function load (name, children = {}) {
+function load (name, children = {}, clock = globalThis) {
   const filename = new URL(`../src/components/juyiting/${name}.vue`, import.meta.url)
   const { descriptor } = parse(readFileSync(filename, 'utf8'), { filename: filename.pathname })
   const script = compileScript(descriptor, { id: name, inlineTemplate: true }).content
     .replace(/^import\s*\{([^}]+)\} from .*$/gm, (_, keys) => `const {${keys.replace(/ as /g, ': ')}} = deps`)
     .replace(/^import (\w+) from .*$/gm, 'const $1 = deps.$1').replace('export default', 'return')
-  return new Function('deps', script)({ ...Vue, ...wire, reviewVersion, ...children })
+  return new Function('deps', 'Date', 'setTimeout', 'clearTimeout', script)(
+    { ...Vue, ...wire, reviewVersion, ...children }, clock.Date, clock.setTimeout, clock.clearTimeout)
 }
 const missing = () => Object.assign(new Error('not found'), { status: 404 })
 function lostOperation () {
@@ -246,6 +247,30 @@ describe('team-2 actual page consumers', () => {
       expect(wrapper.text()).to.include('已预占，尚未扣除').and.not.match(/等待招募|尚未预占|撤回未使用授权/)
       expect(deps.calls.every(r => r.method === 'GET')).to.equal(true)
       expect(deps.opened).to.have.length(1)
+    } finally { wrapper.unmount() }
+  })
+  it('rechecks long mandates at the timer limit without expiring early, and cancels the current slice', async () => {
+    const limit = 2147483647, start = Date.now()
+    let now = start, timer
+    const clock = { Date: { now: () => now },
+      setTimeout: (run, delay) => { timer = { run, delay }; return timer },
+      clearTimeout: handle => { if (timer === handle) timer = null } }
+    const mandate = { status: 'ACTIVE', serverTimeMs: String(start), expiresAtMs: String(start + limit + 60000) }
+    const team = Vue.reactive({ mandate })
+    const wrapper = mount(load('HallTeamDelivery', { useHallTeamDelivery: () => team }, clock), { props: props() })
+    try {
+      await openDelivery(wrapper)
+      expect(timer.delay).to.equal(limit)
+      now += limit + 1000; timer.run(); await Vue.nextTick()
+      expect(timer.delay).to.equal(59000)
+      expect(wrapper.text()).to.include('撤回未使用授权').and.not.include('已到授权截止时间')
+      now += timer.delay; timer.run(); await Vue.nextTick()
+      expect(wrapper.text()).to.include('已到授权截止时间').and.not.include('撤回未使用授权')
+      team.mandate = { ...mandate }
+      now += limit; timer.run()
+      expect(timer.delay).to.equal(60000)
+      team.mandate = null
+      expect(timer).to.equal(null)
     } finally { wrapper.unmount() }
   })
   it('stops offering withdrawal at the server deadline and clears the unsigned message on expiry', async () => {
