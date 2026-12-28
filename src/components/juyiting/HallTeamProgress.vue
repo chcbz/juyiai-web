@@ -88,21 +88,30 @@
       </template>
     </fieldset>
   </template>
-  <template v-if="can('REVISE') && thread && s.deliveryRef">
-    <details>
-      <summary>提修改 · 选择重办范围</summary>
-      <label v-for="node in s.plan.nodes" :key="node.nodeId"><input v-model="redo" type="checkbox" :value="node.nodeId" />{{ label(node.nodeId) }}{{ node.kind === 'FINAL' ? '（只选此项仅重做合稿，可调整全部成品）' : '' }}</label>
-      <p v-if="redo.length">可改：{{ effect.changed.map(label).join('、') }}；原样保留：{{ effect.kept.map(label).join('、') || '无' }}。会重新合稿，旧批次不能再验收。</p>
-      <label>修改要求（限五百字）<textarea v-model="instruction" rows="3"></textarea></label>
-      <button
-        class="primary"
-        type="button"
-        :disabled="!request"
-        @click="team.submit('REVISE', request)"
-      >确认提交本轮修改</button>
-    </details>
-  </template>
-  <button v-if="!discussion && s.holdState === 'HELD'" type="button" @click="emit('discuss')">{{ can('ANSWER') ? '回原议事决定' : can('REVISE') ? '回原议事提修改' : '进入原议事' }}</button>
+  <details v-if="revisable.length && thread">
+    <summary>提修改 · 选择重办范围</summary>
+    <p>勾选要重办的部分，再点示例填入。仅支持下列调整，不更改事实。</p>
+    <label v-for="node in revisable" :key="node.nodeId">
+      <input v-model="redo" type="checkbox" :value="node.nodeId" />
+      {{ label(node.nodeId) }}{{ node.nodeId === 'merge' ? '（仅调整统一措辞）' : '' }}
+    </label>
+    <template v-if="redo.length">
+      <p v-if="!redo.includes('merge')">重办：{{ effect.changed.map(label).join('、') }}；原样保留：{{ effect.kept.map(label).join('、') || '无' }}。</p>
+      <p>提交后会重新合稿，旧批次不能再验收。</p>
+      <div class="row" role="group" aria-label="一键填入修改示例">
+        <button v-for="example in examples" :key="example" type="button" @click="instruction = example">填入示例：{{ example }}</button>
+      </div>
+      <p v-if="s.plan.template === 'notice:1'" role="status">修改要求：{{ instruction || '请先点示例填入' }}</p>
+      <label v-else>修改要求（多项用“；”分隔，限五百字）<textarea v-model="instruction" rows="2"></textarea></label>
+    </template>
+    <button
+      class="primary"
+      type="button"
+      :disabled="!request"
+      @click="team.submit('REVISE', request)"
+    >确认提交本轮修改</button>
+  </details>
+  <button v-if="!discussion && s.holdState === 'HELD'" type="button" @click="emit('discuss')">{{ can('ANSWER') ? '回原议事决定' : revisable.length ? '回原议事提修改' : '进入原议事' }}</button>
   <button
     v-if="can('ACCEPT') && s.deliveryRef"
     type="button"
@@ -121,8 +130,8 @@
   <p v-if="warning" role="alert">{{ warning }}</p>
 </template>
 <script setup>
-import { computed, ref } from 'vue'
-import { impact, label, priced, revision, versionOf } from '../../composables/juyiting/hallTeamDelivery.js'
+import { computed, ref, watch } from 'vue'
+import { impact, label, priced, revision, revisionExamples, revisionNodes, versionOf } from '../../composables/juyiting/hallTeamDelivery.js'
 import HallTeamTerms from './HallTeamTerms.vue'
 const props = defineProps({ team: { type: Object, required: true }, thread: String, discussion: Boolean })
 const emit = defineEmits(['review', 'discuss'])
@@ -134,6 +143,13 @@ const slotFor = id => s.value.plan.nodes.find(n => n.nodeId === id)?.slot
 const person = (view, slot) => view.participantsView.find(p => p.slot === slot)?.name || '待核对'
 const owner = id => person(s.value, slotFor(id))
 const cancel = ref(false), answers = ref(Object.create(null)), redo = ref([]), instruction = ref('')
+const revisable = computed(() => revisionNodes(s.value))
+const examples = computed(() => revisionExamples(redo.value))
+// Follow scope changes only for a filled example; never overwrite a manually edited draft.
+watch(examples, (next, previous) => {
+  const index = previous.indexOf(instruction.value)
+  if (index >= 0) instruction.value = next[index] || next[0] || ''
+})
 const request = computed(() => revision(s.value, redo.value, instruction.value))
 const effect = computed(() => impact(s.value.plan, redo.value))
 const control = action => props.team.submit('CONTROL', { ...versionOf(s.value), action, ...(action === 'RECOVER_FAILED' ? { targetNodeIds: failed.value } : {}) })

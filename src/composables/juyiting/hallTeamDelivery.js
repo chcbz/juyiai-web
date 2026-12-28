@@ -35,10 +35,24 @@ export function impact (plan, targets) {
   const changed = final.outputs.filter(p => targets.length && (all || ports.includes(p)))
   return { changed, kept: final.outputs.filter(p => !changed.includes(p)) }
 }
+const revisionPhrases = { shots: '调整分镜', social: '调整社群', questions: '调整答疑', merge: '调整统一措辞' }
+const supportsRevision = (plan, id) => plan?.template === 'notice:1' ? id === 'merge' : Object.hasOwn(revisionPhrases, id)
+export function revisionNodes (snapshot) {
+  if (!snapshot.allowedActions.includes('REVISE') || !snapshot.deliveryRef) return []
+  return snapshot.plan.nodes.filter(({ nodeId }) => supportsRevision(snapshot.plan, nodeId) && snapshot.nodes.some(n => n.nodeId === nodeId))
+}
+export function revisionExamples (targets) {
+  if (!targets.length || targets.some(id => !Object.hasOwn(revisionPhrases, id))) return []
+  const examples = [targets.map(id => revisionPhrases[id]).join('；')]
+  if (targets.includes('shots')) examples.push(targets.map(id => id === 'shots' ? '请把分镜改为户外场景' : revisionPhrases[id]).join('；'))
+  return examples
+}
 export function revision (snapshot, targets, instruction) {
   const value = instruction.trim()
+  if (snapshot.plan?.template === 'notice:1' && value !== revisionPhrases.merge) return null
   if (!snapshot.allowedActions.includes('REVISE') || !snapshot.deliveryRef || !value || [...value].length > 500 ||
-    !targets.length || new Set(targets).size !== targets.length || targets.some(id => !snapshot.nodes.some(n => n.nodeId === id))) return null
+    !targets.length || new Set(targets).size !== targets.length ||
+    targets.some(id => !supportsRevision(snapshot.plan, id) || !snapshot.nodes.some(n => n.nodeId === id))) return null
   return { taskId: snapshot.taskId, action: 'TEAM_REVISION_V1', ...versionOf(snapshot), deliveryRef: snapshot.deliveryRef,
     targetNodeIds: [...targets].sort(), instruction: value }
 }

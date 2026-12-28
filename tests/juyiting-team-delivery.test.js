@@ -246,6 +246,98 @@ describe('team-2 actual page consumers', () => {
       p.identityScope = ''; expect(team.snapshot.value).to.equal(null); expect(closes).to.equal(1)
     } finally { scope.stop() }
   })
+  function progress (overrides = {}, thread = 'thread') {
+    const calls = []
+    const nodes = ['shots', 'social', 'questions', 'merge'].map(nodeId => ({ nodeId, workItemId: nodeId }))
+    const plan = { template: 'campaign-trio:1', nodes: [...nodes.slice(0, -1), { nodeId: 'merge', kind: 'FINAL', outputs: ['shots', 'social', 'faq'] }] }
+    const team = { snapshot: envelope({ ...view, nodes, plan, ...overrides }), submit: (op, body) => calls.push({ op, body }) }
+    const wrapper = mount(load('HallTeamProgress', { HallTeamTerms: load('HallTeamTerms') }), { props: { team, thread } })
+    return { wrapper, calls, select: (id, checked = true) => wrapper.get(`input[value="${id}"]`).setValue(checked) }
+  }
+  it('fills only selected revision examples, keeps the outdoor choice and requires explicit confirmation', async () => {
+    const { wrapper, calls, select } = progress()
+    try {
+      const confirm = wrapper.get('button.primary')
+      expect(confirm.element.disabled).to.equal(true)
+      await select('shots')
+      expect(wrapper.text()).to.include('原样保留：社群文案、常见问题')
+      expect(confirm.element.disabled).to.equal(true)
+      const buttons = wrapper.findAll('[role="group"] button')
+      expect(buttons.map(b => b.text())).to.deep.equal(['填入示例：调整分镜', '填入示例：请把分镜改为户外场景'])
+      await buttons[1].trigger('click')
+      expect(wrapper.get('textarea').element.value).to.equal('请把分镜改为户外场景')
+      await select('social'); await select('questions')
+      const instruction = '请把分镜改为户外场景；调整社群；调整答疑'
+      expect(wrapper.get('textarea').element.value).to.equal(instruction)
+      expect(calls).to.be.empty
+      await confirm.trigger('click')
+      expect(calls).to.deep.equal([{ op: 'REVISE', body: { taskId: 't', action: 'TEAM_REVISION_V1', ...wire.versionOf(view),
+        deliveryRef: view.deliveryRef, targetNodeIds: ['questions', 'shots', 'social'], instruction } }])
+    } finally { wrapper.unmount() }
+  })
+  it('removes deselected instructions and offers only wording for merge', async () => {
+    const { wrapper, calls, select } = progress()
+    try {
+      await select('shots'); await wrapper.get('[role="group"] button').trigger('click')
+      await select('shots', false)
+      expect(wrapper.get('button.primary').element.disabled).to.equal(true)
+      await select('merge')
+      expect(wrapper.text()).not.to.include('可调整全部成品')
+      expect(wrapper.findAll('[role="group"] button').map(b => b.text())).to.deep.equal(['填入示例：调整统一措辞'])
+      await wrapper.get('[role="group"] button').trigger('click')
+      expect(calls).to.be.empty
+      await wrapper.get('button.primary').trigger('click')
+      expect(calls[0].body.instruction).to.equal('调整统一措辞')
+      expect(calls[0].body.targetNodeIds).to.deep.equal(['merge'])
+    } finally { wrapper.unmount() }
+  })
+  it('preserves a manually entered colon example across scope changes and submission', async () => {
+    const { wrapper, calls, select } = progress()
+    try {
+      await select('social')
+      const draft = '调整社群；分镜：改为户外场景'
+      await wrapper.get('textarea').setValue(draft)
+      await select('shots')
+      expect(wrapper.get('textarea').element.value).to.equal(draft)
+      expect(calls).to.be.empty
+      await wrapper.get('button.primary').trigger('click')
+      expect(calls[0].body.instruction).to.equal(draft)
+    } finally { wrapper.unmount() }
+  })
+  it('offers notice wording only on merge, never base or change', async () => {
+    const nodes = [{ nodeId: 'base' }, { nodeId: 'change' }, { nodeId: 'merge', kind: 'FINAL', outputs: ['notice', 'basis'] }]
+    const notice = { plan: { template: 'notice:1', nodes }, nodes: nodes.map(n => ({ ...n, workItemId: n.nodeId })) }
+    const { wrapper, calls, select } = progress(notice)
+    try {
+      expect(wrapper.findAll('input[type="checkbox"]').map(input => input.element.value)).to.deep.equal(['merge'])
+      expect(wire.revision({ ...view, ...notice }, ['merge'], '调整分镜')).to.equal(null)
+      for (const targets of [['base'], ['change'], ['merge', 'base']]) {
+        expect(wire.revision({ ...view, ...notice }, targets, '调整统一措辞')).to.equal(null)
+      }
+      await select('merge')
+      expect(wrapper.find('textarea').exists()).to.equal(false)
+      expect(wrapper.findAll('[role="group"] button').map(b => b.text())).to.deep.equal(['填入示例：调整统一措辞'])
+      await wrapper.get('[role="group"] button').trigger('click')
+      expect(calls).to.be.empty
+      await wrapper.get('button.primary').trigger('click')
+      expect(calls[0].body.targetNodeIds).to.deep.equal(['merge'])
+      expect(calls[0].body.instruction).to.equal('调整统一措辞')
+    } finally { wrapper.unmount() }
+  })
+  it('does not offer revision without permission, delivery or the original thread', () => {
+    for (const overrides of [{ allowedActions: [] }, { deliveryRef: null }]) {
+      const { wrapper } = progress(overrides)
+      try {
+        expect(wrapper.text()).not.to.include('提修改')
+        expect(wire.revision({ ...view, ...overrides }, ['shots'], '调整分镜')).to.equal(null)
+      } finally { wrapper.unmount() }
+    }
+    const { wrapper } = progress({}, '')
+    try {
+      expect(wrapper.find('input[type="checkbox"]').exists()).to.equal(false)
+      expect(wrapper.text()).to.include('回原议事提修改')
+    } finally { wrapper.unmount() }
+  })
   it('preserves social bytes on shots-only revision; no missing target or instruction', () => {
     expect(wire.impact(view.plan, ['shots'])).to.deep.equal({ changed: ['shots'], kept: ['social'] })
     expect(wire.revision(view, [], '改')).to.equal(null)
