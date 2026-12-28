@@ -233,6 +233,62 @@ describe('JYT-UX-W05 mounted overview and message projection', () => {
       expect(wrapper.emitted('open-task')).to.deep.equal([[task, null]])
     } finally { wrapper.unmount() }
   })
+  for (const [entry, change] of [
+    ['home shortcut', { identityScope: 'owner-b' }],
+    ['home list', { identityEpoch: 2 }],
+    ['messages', { identityScope: 'owner-b', identityEpoch: 2 }]
+  ]) {
+    it(`drops a validated pinned task before openItem resumes in ${entry}`, async () => {
+      const data = manyItems()
+      const pinned = data.sections.needsAction.partitions.task.items[1]
+      pinned.phase = 'PENDING_ACCEPTANCE'
+      pinned.status.code = 'reviewing'
+      const fresh = { id: 'item-1', status: 'reviewing', title: '当前身份' }
+      let resolveTask, validated = false
+      const wrapper = mount(load({ execute: ({ url }) => {
+        if (url === '/hall/overview') return data
+        expect(url).to.equal('/tasks/item-1')
+        return resolveTask ? fresh : new Promise(resolve => { resolveTask = resolve })
+      } }), { props: { ...props, messagesOnly: entry === 'messages' } })
+      const selector = entry === 'home shortcut' ? '.overview-aside-card button' : '.overview-item button'
+      try {
+        await settle()
+        await wrapper.get(selector).trigger('click')
+        resolveTask({ id: 'item-1', get status () { validated = true; return 'reviewing' } })
+        // Queue the prop flush behind loadTask's validation, ahead of openItem's continuation.
+        await Promise.resolve()
+        await wrapper.setProps(change)
+        await settle()
+        expect(validated).to.equal(true)
+        expect(wrapper.emitted('open-task')).to.equal(undefined)
+        expect(wrapper.emitted('open-item')).to.equal(undefined)
+        await wrapper.get(selector).trigger('click')
+        await settle()
+        expect(wrapper.emitted('open-task')).to.deep.equal([[fresh, null]])
+      } finally { wrapper.unmount() }
+    })
+  }
+
+  it('does not dispatch task or private refs when the parent epoch advances before message props', async () => {
+    const epoch = Vue.ref(props.identityEpoch)
+    let resolveTask
+    const wrapper = mount(load({ execute: ({ url }) => url === '/hall/overview' ? response()
+      : new Promise(resolve => { resolveTask = resolve }) }), {
+      props: { ...props, messagesOnly: true, isOpenCurrent: () => epoch.value === props.identityEpoch }
+    })
+    try {
+      await settle()
+      const open = id => wrapper.findAll('.overview-item').find(row => row.text().includes(id)).get('button').trigger('click')
+      await open('task-a')
+      epoch.value++
+      resolveTask({ id: 'task-a', status: 'reviewing' })
+      await settle()
+      await open('case-a')
+      expect(wrapper.emitted('open-task')).to.equal(undefined)
+      expect(wrapper.emitted('open-item')).to.equal(undefined)
+    } finally { wrapper.unmount() }
+  })
+
   it('shows only the latest five archive rows descending across private and task sources', async () => {
     const wrapper = mount(load({ execute: async options => {
       const data = manyItems()

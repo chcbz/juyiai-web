@@ -80,6 +80,7 @@ import HallMaterialPicker from './HallMaterialPicker.vue'
 const props = defineProps({
   identityScope: { type: String, default: '' },
   identityEpoch: { type: [Number, String], default: 0 },
+  isOpenCurrent: { type: Function, default: null },
   enabled: { type: Boolean, default: false },
   active: { type: Boolean, default: true },
   listsEnabled: { type: Boolean, default: true },
@@ -198,10 +199,13 @@ const sourceError = code => ({
   ACCESS_UNAVAILABLE: '当前身份无法访问，请重新授权后刷新。'
 })[code] || '此来源暂未完整读取，请重试；不能视为空列表。'
 const openItem = async item => {
-  if (!canOpenHallItem(item)) return
+  const readCurrent = model.captureRead()
+  const { isOpenCurrent } = props
+  const current = () => props.active && props.enabled && props.listsEnabled && readCurrent() && (!isOpenCurrent || isOpenCurrent())
+  if (!current() || !canOpenHallItem(item)) return
   if (item.ref.sourceType === 'TASK') {
     const task = await model.loadTask(item)
-    if (task) emit('open-task', task, item.review || null)
+    if (task && current()) emit('open-task', task, item.review || null)
   } else emit('open-item', { ...item.ref })
 }
 const refreshArchive = () => Promise.all(['private', 'task'].map(source => model.loadPartition('archive', source)))

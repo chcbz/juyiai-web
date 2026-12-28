@@ -3821,6 +3821,61 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
     } finally { wrapper.unmount() }
   })
 
+  it('rejects stale home and message events before child props flush and rechecks identity after opening the panel', async () => {
+    const counters = { panelHelpers: await import('../src/composables/juyiting/useHallPanels.js') }
+    const mocks = createActualHallMocks({ mode: Vue.ref('portrait-command'), mounts: { library: 0, archive: 0 }, counters })
+    const globalStore = Vue.reactive({ ...mocks.useGlobalStore(), user: { tenantId: 'tenant-a', id: 'owner-a' } })
+    const apiStore = Vue.reactive({ oauthClientId: 'client-a', authorizationGeneration: 1, token: async () => {} })
+    mocks.useGlobalStore = () => globalStore
+    mocks.useApiStore = () => apiStore
+    mocks.useHallHomeMode = () => ({ homeMode: Vue.ref('overview'), isOverviewHome: Vue.ref(true), setHomeMode: () => {} })
+    mocks.HallPortraitHome = Vue.defineComponent({ setup: (_, { slots }) => () => Vue.h('main', slots.overview?.()) })
+    mocks.HallOverview = Vue.defineComponent({
+      props: { messagesOnly: Boolean, isOpenCurrent: Function }, emits: ['open-task', 'open-item'],
+      setup: () => () => Vue.h('section')
+    })
+    const opened = []
+    mocks.BountyPanel = Vue.defineComponent({ setup (_, { expose }) {
+      expose({ openTask: task => opened.push(task) })
+      return () => Vue.h('section')
+    } })
+    const wrapper = mount(loadActualJuyiHall(mocks), { attachTo: document.body, global: { stubs } })
+    try {
+      await flushPromises()
+      const state = wrapper.vm.$.setupState
+      const task = { id: 'same-id', title: '旧身份', status: 'reviewing' }
+      const review = { deliveryId: 'old-delivery' }
+      for (const messages of [false, true]) {
+        if (messages) state.openPanel('messages')
+        await Vue.nextTick()
+        const source = wrapper.findAllComponents(mocks.HallOverview).find(w => w.props('messagesOnly') === messages)
+        expect(source.props('isOpenCurrent')()).to.equal(true)
+        if (messages) apiStore.authorizationGeneration++
+        else globalStore.user.id = 'owner-b'
+        // The store watcher just closed all panels, but this source still has A's listeners.
+        expect(source.props('isOpenCurrent')()).to.equal(false)
+        state.selectedTask = { id: 'same-id', title: '当前身份' }
+        source.vm.$emit('open-task', task, review)
+        source.vm.$emit('open-item', { sourceType: 'DRAFT', sourceId: 'old-draft' })
+        expect(state.selectedTask.title).to.equal('当前身份')
+        expect(state.taskReviewRef).to.equal(null)
+        expect(state.overviewItemRef).to.equal(null)
+        expect(state.panelFrames).to.deep.equal([])
+        await Vue.nextTick()
+      }
+      const pending = state.overviewOpenBindings.onOpenTask(task, review)
+      expect(state.renderedPanel).to.equal('tasks')
+      apiStore.authorizationGeneration++
+      expect(await pending).to.equal(false)
+      expect(opened).to.deep.equal([])
+      const fresh = { ...task, title: '当前身份' }
+      wrapper.findComponent(mocks.HallOverview).vm.$emit('open-task', fresh, null)
+      await flushPromises()
+      expect(opened).to.deep.equal([fresh])
+      expect(state.selectedTask.title).to.equal('当前身份')
+    } finally { wrapper.unmount() }
+  })
+
   it('W05 opens the actual formal task detail as the third logical layer and returns one layer at a time', async () => {
     const mode = Vue.ref('portrait-command')
     const counters = { panelHelpers: await import('../src/composables/juyiting/useHallPanels.js') }

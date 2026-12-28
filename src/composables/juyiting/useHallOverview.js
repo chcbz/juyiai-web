@@ -72,19 +72,24 @@ export function useHallOverview ({ api = defaultApi, identityEpoch = 0, identity
     openingRef.value = null
     openError.value = ''
   }
-  const request = async (options, key) => {
-    if (disposed || !scope.value) throw abort()
-    const capturedGeneration = generation
+  // A request can finish before its caller resumes. Keep the same read fence
+  // through projection and dispatch, including refresh/logout without a prop change.
+  const captureRead = () => {
+    const owner = scope.value, epoch = valueOf(identityEpoch), captured = generation
+    return () => !disposed && !!owner && captured === generation && owner === scope.value && epoch === valueOf(identityEpoch)
+  }
+  const request = async (options, key, current) => {
+    if (!current()) throw abort()
     const sequence = (sequences.get(key) || 0) + 1
     sequences.set(key, sequence)
     const controller = new AbortController()
     controllers.add(controller)
     try {
       const response = await api.execute({ ...options, method: 'GET', needAuth: true, autoLoading: false, signal: controller.signal })
-      if (disposed || controller.signal.aborted || capturedGeneration !== generation || sequence !== sequences.get(key)) throw abort()
+      if (!current() || controller.signal.aborted || sequence !== sequences.get(key)) throw abort()
       return unwrap(response)
     } catch (error) {
-      if (disposed || controller.signal.aborted || capturedGeneration !== generation || sequence !== sequences.get(key)) throw abort()
+      if (!current() || controller.signal.aborted || sequence !== sequences.get(key)) throw abort()
       if ([401, 403].includes(error?.status)) {
         reset()
         sections.value = sectionsFor('error', 'ACCESS_UNAVAILABLE')
@@ -103,11 +108,13 @@ export function useHallOverview ({ api = defaultApi, identityEpoch = 0, identity
   const refresh = async () => {
     reset({ preserveQueries: true })
     if (!scope.value || disposed) return false
+    const current = captureRead()
     state.value = 'loading'
     sections.value = sectionsFor('loading')
     try {
       // /overview explicitly forbids all query parameters.
-      const result = await request({ url: '/hall/overview' }, 'overview')
+      const result = await request({ url: '/hall/overview' }, 'overview', current)
+      if (!current()) return false
       if (result?.schemaVersion !== 1) throw new Error('INVALID_RESPONSE')
       const next = sectionsFor()
       for (const view of OVERVIEW_VIEWS) {
@@ -120,9 +127,9 @@ export function useHallOverview ({ api = defaultApi, identityEpoch = 0, identity
       state.value = 'ready'
       await Promise.all(OVERVIEW_VIEWS.filter(view => queries.value[view]).flatMap(view =>
         HALL_SOURCES.map(source => loadPartition(view, source))))
-      return true
+      return current()
     } catch (error) {
-      if (error?.name !== 'AbortError' && ![401, 403].includes(error?.status)) {
+      if (current() && error?.name !== 'AbortError' && ![401, 403].includes(error?.status)) {
         sections.value = sectionsFor('error', 'READ_UNAVAILABLE')
         state.value = 'error'
       }
@@ -133,13 +140,15 @@ export function useHallOverview ({ api = defaultApi, identityEpoch = 0, identity
     if (!HALL_VIEWS.includes(view) || !HALL_SOURCES.includes(source) || !scope.value || state.value === 'loading') return false
     const previous = sections.value[view].partitions[source]
     if (previous.loading || (append && !previous.nextCursor)) return false
+    const current = captureRead()
     previous.loading = true
     previous.readError = ''
     const q = queries.value[view]
     const params = { kind: source, view, q }
     if (append) params.cursor = previous.nextCursor
     try {
-      const result = await request({ url: '/hall/items', params }, `${view}:${source}`)
+      const result = await request({ url: '/hall/items', params }, `${view}:${source}`, current)
+      if (!current()) return false
       if (result?.schemaVersion !== 1 || result.kind !== source || result.view !== view || result.q !== q) throw new Error('INVALID_RESPONSE')
       const decoded = decode(result.section, [source], result.sourceStatus, result.asOf)[source]
       if (decoded.status === 'error') throw Object.assign(new Error('Partition unavailable'), { partitionCode: decoded.errorCode || 'READ_UNAVAILABLE' })
@@ -152,7 +161,7 @@ export function useHallOverview ({ api = defaultApi, identityEpoch = 0, identity
       sections.value[view].status = aggregate(sections.value[view].partitions)
       return true
     } catch (error) {
-      if (error?.name !== 'AbortError' && ![401, 403].includes(error?.status)) {
+      if (current() && error?.name !== 'AbortError' && ![401, 403].includes(error?.status)) {
         previous.readError = '本次读取未成功；已有记录不是最新确认结果。请重试此来源。'
         previous.status = previous.items.length ? 'partial' : 'error'
         previous.errorCode = error.partitionCode || 'READ_UNAVAILABLE'
@@ -164,24 +173,27 @@ export function useHallOverview ({ api = defaultApi, identityEpoch = 0, identity
     }
   }
   const loadTask = async item => {
-    if (!canOpenHallItem(item) || item.ref.sourceType !== 'TASK' || !id(item.ref.sourceId)) return null
+    if (disposed || !scope.value || !canOpenHallItem(item) || item.ref.sourceType !== 'TASK' || !id(item.ref.sourceId)) return null
+    const readCurrent = captureRead()
     const sequence = ++openingSequence
+    const current = () => sequence === openingSequence && readCurrent()
     openingRef.value = item.ref
     openError.value = ''
     try {
-      const task = await request({ url: `/tasks/${encodeURIComponent(item.ref.sourceId)}` }, 'open-task')
+      const task = await request({ url: `/tasks/${encodeURIComponent(item.ref.sourceId)}` }, 'open-task', current)
+      if (!current()) return null
       if (task?.id !== item.ref.sourceId || typeof task.status !== 'string') throw new Error('INVALID_RESPONSE')
       return task
     } catch (error) {
-      if (error?.name !== 'AbortError') openError.value = '该事项暂不可访问；未使用摘要代替正式事项。请重新打开。'
+      if (current() && error?.name !== 'AbortError') openError.value = '该事项暂不可访问；未使用摘要代替正式事项。请重新打开。'
       return null
     } finally {
-      if (sequence === openingSequence) openingRef.value = null
+      if (current()) openingRef.value = null
     }
   }
   watch([scope, () => valueOf(identityEpoch)], () => reset(), { flush: 'sync' })
   const unregister = registerIdentityCleanup(reset)
   const dispose = () => { disposed = true; unregister(); reset() }
   if (getCurrentInstance()) onBeforeUnmount(dispose)
-  return { sections, queries, state, openingRef, openError, refresh, loadPartition, loadTask, reset, dispose }
+  return { sections, queries, state, openingRef, openError, refresh, loadPartition, loadTask, captureRead, reset, dispose }
 }
