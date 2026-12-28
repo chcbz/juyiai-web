@@ -1392,7 +1392,7 @@ P20 读书计划 → 基本信息：选择仅立即执行或同时允许定时�
 
 ### V2.2 · 按交付组队（T22-UX，2026-12-27 UTC，离线设计）
 
-仅适用于低风险正式文字事项，覆盖上述页面的团队分支，不改变普通单人、工具、密议或定时委托。按 `specs/juyiting-task-collaboration/team-delivery-v2/{spec,implementation,contract,team-policy,acceptance}.md` 和 `api/docs/interface-standard.md` 1.4；与 12 月 15 日生产基线分开。以下为合成示例，不请求服务、不发布、不动真实钱包；外部好汉可任主责，不要求发单人拥有好汉、与提供者互为好友或先建队。提供者本人不进入议事，也不因此获得材料权限。
+仅适用于低风险正式文字事项，覆盖上述页面的团队分支，不改变普通单人、工具、密议或定时委托。按 `specs/juyiting-task-collaboration/team-delivery-v2/spec.md`、`specs/juyiting-task-collaboration/team-delivery-v2/implementation.md`、`specs/juyiting-task-collaboration/team-delivery-v2/contract.md`、`specs/juyiting-task-collaboration/team-delivery-v2/team-policy.md`、`specs/juyiting-task-collaboration/team-delivery-v2/acceptance.md` 和 `api/docs/interface-standard.md` 1.4；与 12 月 15 日生产基线分开。以下为合成示例，不请求服务、不发布、不动真实钱包；外部好汉可任主责，不要求发单人拥有好汉、与提供者互为好友或先建队。提供者本人不进入议事，也不因此获得材料权限。
 
 **走查入口**：[办事](../index.html?reset=1&scenario=ready#home) 或 [提出需求](../index.html?reset=1&scenario=ready#create) →「分工办理示例」→ 填入 → 开始办事。`reset=1` 只用于重置对应演示会话；想重入时直接刷新当前网址。脚本和样式为同目录 `team-delivery.js`、`team-delivery.css`，复用现有页面、事项库和浏览器标签页会话，原 CSP 不变。演示推进按钮模拟服务端回执，不是产品中的“开工”步骤。
 
