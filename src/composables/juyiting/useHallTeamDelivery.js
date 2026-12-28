@@ -1,7 +1,7 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { agentApi, chatApi } from '../useHttp.js'
 import { assigneePage } from './hallAssigneeCandidates.js'
-import { reviewVersion } from './hallDeliveryReviewIntent.js'
+import { reviewId, reviewVersion } from './hallDeliveryReviewIntent.js'
 import { priced, teamErrors } from './hallTeamDelivery.js'
 import { useTaskEventStream } from './useTaskEventStream.js'
 
@@ -22,6 +22,7 @@ const enc = encodeURIComponent
 // The event cursor is NOT the team's eventVersion. Events invalidate, never mutate, the view.
 export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, storage, stream = useTaskEventStream, changed = () => {} } = {}) {
   const options = shallowRef(null), snapshot = shallowRef(null), mandate = shallowRef(null)
+  const knownMandateId = ref('')
   const candidates = ref([]), more = ref(true), loadingPeople = ref(false), peopleError = ref('')
   const unlisted = new Set()
   let peopleGeneration = 0
@@ -90,7 +91,17 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
     channel = connection
     open()
   }
-  async function refresh () {
+  // options omits expired mandates. Only retain the scoped lookup ID, never a cached status.
+  function rememberMandate (id) {
+    const previous = knownMandateId.value, key = `${slot}:mandate`
+    if (id === previous) return
+    knownMandateId.value = id
+    try {
+      if (id) cache.setItem(key, id)
+      else if (cache.getItem(key) === previous) cache.removeItem(key)
+    } catch { notice.value = '无法更新本地授权记录，请在离开事项前核对招募进展。' }
+  }
+  async function refresh (mandateReceipt) {
     if (!scope.value) return
     const token = serial, sequence = ++readToken
     const valid = () => current(token) && sequence === readToken
@@ -102,15 +113,27 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
         !reviewVersion(o.requirementRevision) || !Number.isInteger(o.maxMembers)) invalid()
       const previous = snapshot.value
       if (previous && !o.activePlan) invalid()
-      const auth = !o.activePlan && o.activeMandateId ? await read(`/mandates/${enc(o.activeMandateId)}`) : null
-      if (!valid()) return
-      const next = o.activePlan || auth?.status === 'CONSUMED' ? await read('') : null
+      // A signed plan or a newer active mandate takes precedence over an old operation receipt.
+      const signed = o.activePlan || mandateReceipt?.status === 'CONSUMED'
+      let auth = null
+      if (!signed) {
+        const revoked = mandateReceipt?.status === 'REVOKED'
+        const id = o.activeMandateId || (!revoked && (mandateReceipt?.mandateId || knownMandateId.value))
+        if (id) {
+          if (!reviewId(id)) invalid()
+          auth = await read(`/mandates/${enc(id)}`)
+          if (!valid()) return
+          if (auth.mandateId !== id || !['ACTIVE', 'CONSUMED', 'EXPIRED', 'REVOKED', 'SUPERSEDED'].includes(auth.status)) invalid()
+        } else if (mandateReceipt && !revoked) invalid()
+      }
+      const next = signed || auth?.status === 'CONSUMED' ? await read('') : null
       if (!valid()) return
       if (next && (!priced(next) || !Array.isArray(next.plan?.nodes) || !Array.isArray(next.nodes) || !Array.isArray(next.allowedActions) ||
         ![next.eventVersion, next.controlVersion, next.generation, next.taskVersion, next.assignmentRevision, next.allocationRevision].every(reviewVersion) ||
         (previous && BigInt(next.eventVersion) < BigInt(previous.eventVersion)))) invalid()
       if ((next && !previous) || auth?.status === 'ACTIVE' || (options.value &&
         (options.value.taskVersion !== o.taskVersion || options.value.requirementRevision !== o.requirementRevision))) resetCandidates()
+      rememberMandate(auth?.status === 'ACTIVE' ? auth.mandateId : '')
       options.value = o; mandate.value = next ? null : auth; snapshot.value = next
       clockOffset.value = Number((next || o).serverTimeMs) - Date.now()
       stale.value = false
@@ -123,10 +146,12 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
         if (pending.value?.op === 'CANCEL' && ['CAPTURED', 'RELEASED'].includes(next.holdState)) { clearIntent(); notice.value = '' }
         if (props.task.taskVersion !== next.taskVersion && previous?.taskVersion !== next.taskVersion) changed(next)
       }
+      return true
     } catch (error) {
       if (!valid()) return
       stale.value = true
       if ([401, 403, 404].includes(error.status)) {
+        rememberMandate('')
         snapshot.value = null; options.value = null; mandate.value = null; receipt.value = null; resetCandidates(); stopStream()
       }
     } finally { if (valid()) { reading.value = false; flush() } }
@@ -179,24 +204,27 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
       if (!current(token)) return
       if (op !== 'CANCEL') {
         if (verify(result).state !== 'COMMITTED' || !result.operationId) invalid()
-        if (isPreview(op)) {
-          // A lookup restores no form or quote. Load current choices before releasing the recovery entry.
-          if (!post) {
-            await refresh()
-            if (!current(token) || stale.value) return
-          }
-          clearIntent()
+        // COMMITTED is historical. Only a fresh preview POST can be used without a current read.
+        const preview = isPreview(op)
+        if (!post || !preview) {
+          const mandateReceipt = op === 'MANDATE' || op === 'REVOKE' ? result : undefined
+          const refreshed = await refresh(mandateReceipt)
+          if (!current(token) || !refreshed) return
+        }
+        clearIntent()
+        if (preview) {
           if (post) receipt.value = { op, result, body }
           else notice.value = '已查到原预览，请重新选择并预览。'
           return result
         }
-        clearIntent()
-        // A committed mandate proves authorization only. The next read may already show a signed team.
-        if (op === 'REVOKE') notice.value = result.status === 'CONSUMED' ? '已先签约，不能撤回。' : '授权已失效。'
-        else if (op !== 'MANDATE') notice.value = '操作已受理，进度以最新事项为准。'
+        if (op === 'REVOKE') {
+          if (result.status === 'CONSUMED') notice.value = '已先签约，不能撤回。'
+          else if (result.status === 'REVOKED') notice.value = '授权已撤回。'
+        } else if (op !== 'MANDATE') notice.value = '操作已受理，进度以最新事项为准。'
+      } else {
+        await refresh()
+        if (current(token) && pending.value?.op === 'CANCEL') notice.value = '取消和资金释放结果待核对，请稍后查询原操作，不要重复提交。'
       }
-      await refresh()
-      if (current(token) && pending.value?.op === 'CANCEL') notice.value = '取消和资金释放结果待核对，请稍后查询原操作，不要重复提交。'
       if (current(token) && snapshot.value) changed(snapshot.value)
       return result
     } catch (error) {
@@ -240,6 +268,7 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
     dispose()
     controller = new AbortController(); backoff = 1500; queued = false
     snapshot.value = mandate.value = options.value = pending.value = receipt.value = null
+    knownMandateId.value = ''
     resetCandidates(); notice.value = ''
     reading.value = busy.value = stale.value = disconnected.value = false
     if (!scope.value) return
@@ -248,6 +277,8 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
     globalThis.document?.addEventListener('visibilitychange', visible)
     try {
       cache = storage || globalThis.sessionStorage
+      const id = cache?.getItem(`${slot}:mandate`)
+      if (reviewId(id)) knownMandateId.value = id
       const saved = cache?.getItem(slot)
       if (saved) {
         const item = JSON.parse(saved)
@@ -260,6 +291,6 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
   }, { immediate: true, flush: 'sync' })
   watch(() => props.task?.taskVersion, () => { if (scope.value && !reading.value) invalidate() })
   onScopeDispose(dispose)
-  return { snapshot, mandate, options, candidates, more, loadingPeople, peopleError, loadCandidates, resetCandidates,
+  return { snapshot, mandate, knownMandateId, options, candidates, more, loadingPeople, peopleError, loadCandidates, resetCandidates,
     locked, busy, pending, pendingPreview, discardPreview, notice, stale, disconnected, reading, receipt, clockOffset, refresh, submit, check }
 }

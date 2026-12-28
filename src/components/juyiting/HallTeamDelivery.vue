@@ -7,10 +7,10 @@
       @click="open"
     >
       <span v-if="needsTeamAnswer(team)">待答复 · </span>
-      {{ snapshot ? `分工进展 · ${label(snapshot.status)} · ${snapshot.totalWen} 文` : waiting ? '查看招募授权' : team.pending ? '核对原操作' : '比较分工办理' }}
+      {{ snapshot ? `分工进展 · ${label(snapshot.status)} · ${snapshot.totalWen} 文` : team.pending ? '核对原操作' : waiting || expired ? '查看招募授权' : '比较分工办理' }}
     </button>
-    <small v-if="!snapshot && !waiting && !team.pending"> 可继续单人办理，预览不收费</small>
-    <p v-if="team.pending || team.stale || team.disconnected" role="status">{{ feedback }}</p>
+    <small v-if="!snapshot && !waiting && !expired && !team.pending"> 可继续单人办理，预览不收费</small>
+    <p v-if="team.pending || team.stale || team.disconnected || expired" role="status">{{ feedback }}</p>
     <dialog
       ref="dialog"
       aria-label="分工与交付"
@@ -51,7 +51,7 @@
               <button type="button" @click="team.submit('REVOKE', { mandateVersion: team.mandate.mandateVersion })">撤回未使用授权</button>
             </template>
           </template>
-          <HallTeamOrder v-else-if="team.options && !team.options.activePlan" :key="JSON.stringify([team.options.taskVersion, team.options.requirementRevision, team.options.files])" :team="team" />
+          <HallTeamOrder v-else-if="assignable && team.options && !team.options.activePlan" :key="JSON.stringify([team.options.taskVersion, team.options.requirementRevision, team.options.files])" :team="team" />
         </fieldset>
       </div>
     </dialog>
@@ -68,7 +68,9 @@ const props = defineProps({ task: { type: Object, required: true }, active: Bool
 const emit = defineEmits(['changed', 'review', 'discuss', 'exclusive'])
 const team = reactive(useHallTeamDelivery(props, { changed: s => emit('changed', s) }))
 const snapshot = computed(() => team.snapshot)
-const waiting = computed(() => !snapshot.value && (team.mandate?.status === 'ACTIVE' || (!team.mandate && team.options?.activeMandateId)))
+const waiting = computed(() => !snapshot.value && (team.mandate?.status === 'ACTIVE' ||
+  (!team.mandate && (team.options?.activeMandateId || team.knownMandateId))))
+const expired = computed(() => team.mandate?.status === 'EXPIRED')
 const deadlineReached = ref(false)
 // Only retire the last unsigned display at the server deadline. A new read must confirm the outcome.
 watch(() => team.mandate, (auth, _, onCleanup) => {
@@ -85,15 +87,15 @@ watch(() => team.mandate, (auth, _, onCleanup) => {
   checkDeadline()
   onCleanup(() => clearTimeout(timer))
 }, { immediate: true, flush: 'sync' })
-const visible = computed(() => props.active && (team.pending || snapshot.value || waiting.value || team.options?.activePlan ||
+const visible = computed(() => props.active && (team.pending || snapshot.value || waiting.value || expired.value || team.options?.activePlan ||
   (props.assignable && team.options?.templates.length)))
 const feedback = computed(() => {
   if (team.busy || team.reading) return '正在核对分工…'
-  if (team.pendingPreview && team.stale) return '暂时无法核对当前分工，请稍后查询原操作。'
+  if (team.pending && team.stale && (team.pendingPreview || !team.notice)) return '暂时无法核对当前分工，请稍后查询原操作。'
   if (team.pending) return team.notice || '结果待核对，请查询原操作。'
   if (team.stale) return '进展暂时无法核对，请刷新。'
+  if (expired.value) return `招募授权已过期。${team.notice || ''}`
   if (team.notice) return team.notice
-  if (team.mandate?.status === 'EXPIRED') return '招募授权已过期。'
   return team.disconnected ? '实时更新已中断，请刷新核对。' : ''
 })
 const dialog = ref(null), trigger = ref(null), opened = ref(false)
