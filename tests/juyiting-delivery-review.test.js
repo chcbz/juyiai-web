@@ -43,6 +43,27 @@ describe('explicit whole-batch review contract and immutable recovery', () => {
       expect(() => reviewBody({ ...data, allocationDigest: null })).to.throw()
     } finally { client.dispose() }
   })
+  it('keeps the original team key on POST and /request but sends only Team-Protocol when reading by operationId', async () => {
+    const data = { ...context(), schemaVersion: 3, planId: 'p', allocationRevision: '2', allocationDigest: 'd'.repeat(64) }
+    const calls = []; const url = `/tasks/${data.taskId}/delivery-review-operations`
+    const keyed = { 'Team-Protocol': 'team-2', 'Idempotency-Key': 'review-fixture-0001' }
+    const { client } = setup({ api: { get: async () => data, execute: async request => {
+      calls.push(request)
+      if (request.method === 'POST') throw new TypeError('lost ACK')
+      return fixture.acceptResponse.data
+    } } })
+    try {
+      expect(await client.openConfirmation({ team: { ...data, deliveryRef: data.currentDelivery, allowedActions: ['ACCEPT'] } })).to.equal(true)
+      await client.confirmAcceptance()
+      expect(calls[0]).to.include({ method: 'POST', url }); expect(calls[0].headers).to.deep.equal(keyed)
+      const receipt = await client.checkOriginal()
+      expect(calls[1]).to.include({ method: 'GET', url: `${url}/request` }); expect(calls[1].headers).to.deep.equal(keyed)
+      expect(receipt).to.deep.equal(fixture.acceptResponse.data)
+      expect(await client.checkOriginal()).to.deep.equal(receipt)
+      expect(calls[2]).to.include({ method: 'GET', url: `${url}/${receipt.operationId}` })
+      expect(calls[2].headers).to.deep.equal({ 'Team-Protocol': 'team-2' })
+    } finally { client.dispose() }
+  })
   it('accepts additive display metadata without changing immutable digest or acceptance commands', async () => {
     const c = context(); const original = reviewBody(c); const digest = await batchDigest(c.taskId, c.currentDelivery)
     c.currentDelivery.items[0].display = { title: '固定版本.txt', contentMimeType: 'text/plain', contentByteLength: 12, unavailableReason: null }
@@ -90,7 +111,7 @@ describe('explicit whole-batch review contract and immutable recovery', () => {
     const storage = memory(); const calls = []; let first = true
     const api = { get: async () => context(), execute: async request => { calls.push(request)
       if (request.method === 'POST' && first) { first = false; throw new TypeError('connection lost') }
-      if (request.method === 'GET') throw Object.assign(new Error('not yet found'), { status: 404 })
+      if (request.url.endsWith('/request')) throw Object.assign(new Error('not yet found'), { status: 404 })
       return fixture.acceptResponse.data
     } }
     const a = setup({ storage, api }); await ready(a.client); await a.client.openConfirmation(); await a.client.confirmAcceptance(); a.client.dispose()
@@ -99,6 +120,9 @@ describe('explicit whole-batch review contract and immutable recovery', () => {
       expect(calls.some(c => c.method === 'GET' && c.url.endsWith('/request'))).to.equal(true)
       await b.client.resumeOriginal(); const posts = calls.filter(c => c.method === 'POST'); expect(posts).to.have.length(2)
       expect(posts[1].data).to.deep.equal(posts[0].data); expect(posts[1].headers).to.deep.equal(posts[0].headers)
+      const receipt = await b.client.checkOriginal()
+      expect(calls.at(-1)).to.include({ method: 'GET', url: `${posts[0].url}/${receipt.operationId}` })
+      expect(calls.at(-1).headers).to.deep.equal({ 'Idempotency-Key': 'review-fixture-0001' })
     } finally { b.client.dispose() }
   })
   it('corrupt or unreadable recovery cannot overwrite an existing operation or POST a fresh key', async () => {

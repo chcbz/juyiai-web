@@ -105,7 +105,11 @@ export function useHallDeliveryReview ({ api = createApi('/agent'), taskId, iden
       // Readback before *every* POST, including explicit resumption. No fresh key on uncertainty.
       if (method === 'POST') persist(intent)
       const url = `/tasks/${encodeURIComponent(intent.taskId)}/delivery-review-operations${method === 'GET' ? intent.operationId ? `/${encodeURIComponent(intent.operationId)}` : '/request' : ''}`
-      const raw = await api.execute({ ...options(c), url, method, ...(method === 'POST' ? { data: intent.body } : {}), headers: { ...(intent.body.schemaVersion === 2 ? { 'Team-Protocol': 'team-2' } : {}), 'Idempotency-Key': intent.key } })
+      const team = intent.body.schemaVersion === 2
+      const headers = team ? { 'Team-Protocol': 'team-2' } : {}
+      // Team lookups accept exactly one identifier: the operation ID or the original key.
+      if (!team || method === 'POST' || !intent.operationId) headers['Idempotency-Key'] = intent.key
+      const raw = await api.execute({ ...options(c), url, method, headers, ...(method === 'POST' ? { data: intent.body } : {}) })
       if (!current(version, c)) return null
       const receipt = apply(raw, intent)
       await refresh()
