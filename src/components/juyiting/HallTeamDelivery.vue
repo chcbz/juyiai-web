@@ -20,7 +20,7 @@
       <header>
         <button type="button" @click="dialog.close()">返回</button>
         <b>分工与交付</b>
-        <button type="button" :disabled="team.busy || team.reading" @click="team.check">
+        <button type="button" :disabled="team.busy || team.reading" @click="check">
           {{ team.pending ? '查询原操作' : waiting ? '刷新招募进展' : '刷新' }}
         </button>
       </header>
@@ -104,10 +104,22 @@ async function open () {
   await nextTick()
   dialog.value?.showModal()
 }
-watch(() => opened.value && team.options && !snapshot.value && !waiting.value && !team.pending, ready => {
-  if (ready && !team.candidates.length) void team.loadCandidates()
+const choosing = computed(() => opened.value && props.assignable && team.options && !team.options.activePlan &&
+  !snapshot.value && !waiting.value && !team.pending)
+// Only a fresh order or an explicit reset needs page one. Ordinary progress reads keep the cursor.
+watch(() => choosing.value && !team.busy && !team.reading && !team.stale && !team.loadingPeople &&
+  !team.candidates.length && team.more && !team.peopleError, ready => {
+  if (ready) void team.loadCandidates()
 })
-function close () { opened.value = false; trigger.value?.focus() }
+function check () {
+  if (choosing.value) team.resetCandidates(true)
+  void team.check()
+}
+function close () {
+  opened.value = false
+  team.resetCandidates()
+  trigger.value?.focus()
+}
 function forward (event, payload) { dialog.value.close(); emit(event, payload) }
 </script>
 <style scoped>
