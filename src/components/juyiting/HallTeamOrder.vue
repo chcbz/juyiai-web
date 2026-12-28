@@ -7,11 +7,11 @@
       :sources="frozen.sources"
       :files="options.files"
       :candidates="team.candidates"
-      :policy="offer.replacementPolicy || frozen.replacementPolicy"
+      :policy="delegated ? frozen.replacementPolicy : offer.replacementPolicy"
       :fee-bps="feeBps"
     />
     <p>{{ delegated ? '只授权一次，未签可撤回。招募时不能读取资料，签约时才按实际报价预占，无需再次确认。' : '确认后按此方案预占，整批验收后扣除。' }}</p>
-    <button type="button" @click="offer = null">调整分工</button>
+    <button type="button" @click="invalidate">调整分工</button>
     <button
       class="primary"
       type="button"
@@ -89,12 +89,12 @@
 </template>
 <script setup>
 import { computed, onScopeDispose, ref, watch } from 'vue'
-import { confirmation, label, leadSlot, teamErrors, validProposal } from '../../composables/juyiting/hallTeamDelivery.js'
+import { confirmation, label, leadSlot, mandateFeeSample, teamErrors, validProposal } from '../../composables/juyiting/hallTeamDelivery.js'
 import { reviewVersion } from '../../composables/juyiting/hallDeliveryReviewIntent.js'
 import HallTeamTerms from './HallTeamTerms.vue'
 const props = defineProps({ team: { type: Object, required: true } })
 const options = computed(() => props.team.options)
-const templates = computed(() => options.value.templates.filter(t => t.slots.length <= options.value.maxMembers))
+const templates = computed(() => options.value?.templates.filter(t => t.slots.length <= options.value.maxMembers) || [])
 const modes = ['RECOMMENDED', 'MANUAL', 'DELEGATED']
 const template = ref(''), mode = ref(modes[0]), inputs = ref({}), picks = ref({}), allowed = ref({}), locks = ref([])
 const spec = computed(() => templates.value.find(t => t.template === template.value))
@@ -102,16 +102,65 @@ const lead = computed(() => leadSlot(template.value)), delegated = computed(() =
 const auto = ref(false), alternates = ref({}), maxChanges = ref(1), budget = ref(''), deadline = ref('')
 const offer = ref(null), frozen = ref(null), error = ref(''), feeBps = ref(0), expired = ref(false)
 const name = p => `${p.displayName} · ${p.isMine ? '我的好汉' : '对外接单'}`
-let expiry
-onScopeDispose(() => clearTimeout(expiry))
+// The parent closes the dialog on identity/epoch changes. A pending fee read
+// must not start another request after disposal or after any edit to this draft.
+let generation = 0
+function invalidate () {
+  generation++
+  offer.value = frozen.value = null
+}
+onScopeDispose(invalidate)
+watch([template, mode, inputs, picks, allowed, locks, auto, alternates, maxChanges, budget, deadline], invalidate, { deep: true, flush: 'sync' })
+watch([() => props.team, () => options.value?.taskId, () => options.value?.taskVersion, () => options.value?.requirementRevision], () => {
+  invalidate()
+  template.value = budget.value = deadline.value = ''
+  mode.value = modes[0]; maxChanges.value = 1
+}, { flush: 'sync' })
 watch(template, () => { inputs.value = {}; picks.value = {}; alternates.value = {}; allowed.value = Object.fromEntries((spec.value?.slots || []).map(s => [s, []])) }, { flush: 'sync' })
 watch([template, mode], () => {
   locks.value = !spec.value ? [] : delegated.value ? [lead.value] : mode.value === 'MANUAL' ? [...spec.value.slots] : []
   auto.value = false; error.value = ''
-})
+}, { flush: 'sync' })
 const fail = text => { error.value = text || '方案不完整，请刷新并重新选择。' }
+const feeChanged = '费率有变化，请刷新后重新预览。'
+watch([() => options.value?.feeRevision, () => options.value?.feeBps], () => {
+  if (!delegated.value) return
+  invalidate(); fail(feeChanged)
+}, { flush: 'sync' })
+
+const listed = computed(() => new Set(props.team.candidates.map(p => p.agentId)))
+const missing = id => id && !listed.value.has(id)
+// A reset or partial page can temporarily hide valid choices. Return to the
+// editable form for pagination, but only prune after the cursor is exhausted.
+watch([listed, () => props.team.more, () => props.team.loadingPeople, delegated], () => {
+  if (!delegated.value || !spec.value) return
+  const lost = spec.value.slots.filter(slot => allowed.value[slot]?.some(missing))
+  if (lost.length || missing(picks.value[lead.value]) || (auto.value && Object.values(alternates.value).some(missing))) {
+    if (offer.value) fail('名单已更新，请核对人选后重新预览。')
+    invalidate()
+  }
+  if (!lost.length || props.team.more !== false || props.team.loadingPeople) return
+  for (const slot of lost) allowed.value[slot] = allowed.value[slot].filter(id => !missing(id))
+  fail(`${lost.map(label).join('、')}的失效协办人选已移除，请核对或补选后重新预览。`)
+})
+
+// Browser timers are capped at a signed 32-bit delay; only the server deadline
+// expires the offer. Adjustment, clock resync and disposal retire the old timer.
+watch([offer, () => props.team.clockOffset], ([result, offset], _, onCleanup) => {
+  if (!result) return
+  let expiry
+  function checkExpiry () {
+    const remaining = Number(result.expiresAtMs) - Date.now() - offset
+    expired.value = remaining <= 0
+    if (!expired.value) expiry = setTimeout(checkExpiry, Math.min(2147483647, remaining))
+  }
+  checkExpiry()
+  onCleanup(() => clearTimeout(expiry))
+}, { flush: 'sync' })
+
 async function preview () {
-  if (!spec.value || props.team.locked) return
+  if (!spec.value || props.team.locked || offer.value) return
+  const token = ++generation
   error.value = ''
   const { taskVersion, requirementRevision, files } = options.value
   const { slots, sourceSlots, goals } = spec.value
@@ -129,32 +178,43 @@ async function preview () {
   if (auto.value && !subs.length) return fail('请先解锁可替补的职责并选择替补人选。')
   const replacementPolicy = { enabled: auto.value, lockedSlots: [...locks.value].sort(), alternates: subs, maxChanges: auto.value ? maxChanges.value : 0, expiresAtMs: auto.value ? expiresAtMs : '0' }
   const common = { taskVersion, requirementRevision, sources, goals, replacementPolicy }
-  const preferences = slots.filter(s => picks.value[s] && (!delegated.value || s === lead.value)).map(slot => ({ slot, agentId: picks.value[slot] }))
-  if (new Set(preferences.map(p => p.agentId)).size !== preferences.length) return fail('不同职责需要不同好汉。')
-  const direct = { ...common, template: template.value, mode: delegated.value ? 'RECOMMENDED' : mode.value, preferences }
-  let body = direct
+  let body
+  let rate = 0
   if (delegated.value) {
     const leadId = picks.value[lead.value]
     const allowedCandidates = slots.flatMap(slot => (slot === lead.value ? [leadId] : allowed.value[slot]).map(agentId => ({ template: template.value, slot, agentId })))
     if (!reviewVersion(budget.value) || !leadId || slots.some(s => !allowedCandidates.some(a => a.slot === s))) return fail('请选择主责和每项协办候选，并填写总预算。')
-    const quote = await props.team.submit('PREVIEW', direct)
-    if (!quote) return
-    if (!validProposal(quote, direct)) return fail(teamErrors[quote.reasons?.[0]])
-    feeBps.value = quote.pricing.feeBps
+    if ([...allowedCandidates, ...subs].some(p => missing(p.agentId))) {
+      return fail(props.team.more ? '请加载更多人选并核对后重新预览。' : '人选已失效，请重新选择后再预览。')
+    }
+    const sample = mandateFeeSample(slots, allowedCandidates, subs)
+    if (!sample) return fail('请为各职责选择不同的可接单人选，替补不能同时任职。')
     body = { ...common, templateIds: [template.value], leadId, allowedCandidates, maxMembers: slots.length,
-      maxTotalWen: budget.value, expiresAtMs, feeRevision: quote.pricing.feeRevision }
+      maxTotalWen: budget.value, expiresAtMs, feeRevision: options.value.feeRevision }
+    const feeRequest = { ...common, template: template.value, mode: 'MANUAL', preferences: sample }
+    const quote = await props.team.submit('PREVIEW', feeRequest)
+    if (token !== generation || !quote) return
+    if (!validProposal(quote, feeRequest)) return fail(teamErrors[quote.reasons?.[0]])
+    rate = quote.pricing.feeBps
+    if (quote.pricing.feeRevision !== body.feeRevision || (options.value.feeBps != null && options.value.feeBps !== rate)) return fail(feeChanged)
+  } else {
+    const preferences = slots.filter(s => picks.value[s]).map(slot => ({ slot, agentId: picks.value[slot] }))
+    if (new Set(preferences.map(p => p.agentId)).size !== preferences.length) return fail('不同职责需要不同好汉。')
+    body = { ...common, template: template.value, mode: mode.value, preferences }
   }
-  const result = await props.team.submit(delegated.value ? 'MANDATE_PREVIEW' : 'PREVIEW', body)
-  if (!result) return
+  const result = await props.team.submit(body.templateIds ? 'MANDATE_PREVIEW' : 'PREVIEW', body)
+  if (token !== generation || !result) return
+  if (body.templateIds && (result.feeRevision !== body.feeRevision || (result.feeBps != null && result.feeBps !== rate))) return fail(feeChanged)
   if (!validProposal(result, body)) return fail(teamErrors[result.reasons?.[0]])
-  frozen.value = body; offer.value = result; expired.value = false
-  clearTimeout(expiry)
-  expiry = setTimeout(() => { expired.value = true }, Math.min(2147483647, Number(result.expiresAtMs) - Date.now() - props.team.clockOffset))
+  feeBps.value = rate
+  frozen.value = body; offer.value = result
 }
 async function confirm () {
+  if (!offer.value || expired.value || props.team.locked) return
   if (Date.now() + props.team.clockOffset >= Number(offer.value.expiresAtMs)) { expired.value = true; return }
-  if (delegated.value) await props.team.submit('MANDATE', { ...frozen.value, scopeDigest: offer.value.scopeDigest })
+  const token = generation
+  if (frozen.value.templateIds) await props.team.submit('MANDATE', { ...frozen.value, scopeDigest: offer.value.scopeDigest })
   else await props.team.submit('CONFIRM', confirmation(offer.value))
-  offer.value = null
+  if (token === generation) invalidate()
 }
 </script>

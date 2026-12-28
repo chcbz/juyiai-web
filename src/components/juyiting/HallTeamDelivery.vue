@@ -7,17 +7,23 @@
       @click="open"
     >
       <span v-if="needsTeamAnswer(team)">待答复 · </span>
-      {{ snapshot ? `分工进展 · ${label(snapshot.status)} · ${snapshot.totalWen} 文` : waiting ? '查看招募授权' : team.pending ? '核对原操作' : '比较分工办理' }}
+      {{ snapshot ? `分工进展 · ${label(snapshot.status)} · ${snapshot.totalWen} 文` : team.pending ? '核对原操作' : waiting || expired ? '查看招募授权' : '比较分工办理' }}
     </button>
-    <small v-if="!snapshot && !waiting && !team.pending"> 可继续单人办理，预览不收费</small>
-    <p v-if="team.pending || team.stale || team.disconnected" role="status">{{ feedback }}</p>
+    <small v-if="!snapshot && !waiting && !expired && !team.pending"> 可继续单人办理，预览不收费</small>
+    <p v-if="team.pending || team.stale || team.disconnected || expired" role="status">{{ feedback }}</p>
     <dialog
       ref="dialog"
       aria-label="分工与交付"
       @keydown.stop
       @close="close"
     >
-      <header><button type="button" @click="dialog.close()">返回</button><b>分工与交付</b><button type="button" :disabled="team.busy || team.reading" @click="team.check">{{ team.pending ? '查询原操作' : '刷新' }}</button></header>
+      <header>
+        <button type="button" @click="dialog.close()">返回</button>
+        <b>分工与交付</b>
+        <button type="button" :disabled="team.busy || team.reading" @click="check">
+          {{ team.pending ? '查询原操作' : waiting ? '刷新招募进展' : '刷新' }}
+        </button>
+      </header>
       <div v-if="opened" class="body">
         <p v-if="feedback" role="status">{{ feedback }}</p>
         <button
@@ -37,11 +43,19 @@
             @discuss="forward('discuss', task)"
           />
           <template v-else-if="waiting">
-            <h3>已授权，等待主责招募</h3>
-            <p>尚未预占，签约后按实际名单预占。{{ team.mandate?.expiresAtMs ? `授权至 ${timeText(team.mandate.expiresAtMs)}` : '' }}</p>
-            <button v-if="team.mandate" type="button" @click="team.submit('REVOKE', { mandateVersion: team.mandate.mandateVersion })">撤回未使用授权</button>
+            <h3>招募授权</h3>
+            <p v-if="deadlineReached">已到授权截止时间，请刷新核对签约和资金状态。</p>
+            <template v-else-if="team.mandate && !team.pending && !team.stale">
+              <p>截至上次查询，招募已授权，尚未签约，尚未预占。签约后按实际名单预占。请刷新核对最新进展。</p>
+              <p v-if="team.mandate.expiresAtMs">授权至 {{ timeText(team.mandate.expiresAtMs) }}</p>
+              <button type="button" @click="team.submit('REVOKE', { mandateVersion: team.mandate.mandateVersion })">撤回未使用授权</button>
+            </template>
           </template>
-          <HallTeamOrder v-else-if="team.options && !team.options.activePlan" :key="JSON.stringify([team.options.taskVersion, team.options.requirementRevision, team.options.files])" :team="team" />
+          <HallTeamOrder
+            v-else-if="assignable && team.options && !team.options.activePlan"
+            :key="JSON.stringify([task.taskVersion, team.options.taskVersion, team.options.requirementRevision, team.options.files])"
+            :team="team"
+          />
         </fieldset>
       </div>
     </dialog>
@@ -58,25 +72,64 @@ const props = defineProps({ task: { type: Object, required: true }, active: Bool
 const emit = defineEmits(['changed', 'review', 'discuss', 'exclusive'])
 const team = reactive(useHallTeamDelivery(props, { changed: s => emit('changed', s) }))
 const snapshot = computed(() => team.snapshot)
-const waiting = computed(() => team.mandate?.status === 'ACTIVE' || (!team.mandate && team.options?.activeMandateId))
-const visible = computed(() => props.active && (team.pending || snapshot.value || waiting.value || team.options?.activePlan ||
+const waiting = computed(() => !snapshot.value && (team.mandate?.status === 'ACTIVE' ||
+  (!team.mandate && (team.options?.activeMandateId || team.knownMandateId))))
+const expired = computed(() => team.mandate?.status === 'EXPIRED')
+const deadlineReached = ref(false)
+// Only retire the last unsigned display at the server deadline. A new read must confirm the outcome.
+watch(() => team.mandate, (auth, _, onCleanup) => {
+  deadlineReached.value = false
+  if (auth?.status !== 'ACTIVE' || !auth.expiresAtMs) return
+  const deadline = Date.now() + (Number(auth.expiresAtMs) - Number(auth.serverTimeMs))
+  let timer
+  const checkDeadline = () => {
+    const remaining = deadline - Date.now()
+    deadlineReached.value = remaining <= 0
+    // A timeout accepts at most a signed 32-bit delay. Recheck elapsed time after each slice.
+    if (remaining > 0) timer = setTimeout(checkDeadline, Math.min(remaining, 2147483647))
+  }
+  checkDeadline()
+  onCleanup(() => clearTimeout(timer))
+}, { immediate: true, flush: 'sync' })
+const visible = computed(() => props.active && (team.pending || snapshot.value || waiting.value || expired.value || team.options?.activePlan ||
   (props.assignable && team.options?.templates.length)))
-const feedback = computed(() => team.busy || team.reading ? '正在核对分工…'
-  : team.pendingPreview && team.stale ? '暂时无法核对当前分工，请稍后查询原操作。'
-  : team.pending ? team.notice || '结果待核对，请查询原操作。'
-  : team.stale ? '进展暂时无法核对，请刷新。' : team.notice || (team.disconnected ? '实时更新已中断，请刷新核对。' : ''))
+const feedback = computed(() => {
+  if (team.busy || team.reading) return '正在核对分工…'
+  if (team.pending && team.stale && (team.pendingPreview || !team.notice)) return '暂时无法核对当前分工，请稍后查询原操作。'
+  if (team.pending) return team.notice || '结果待核对，请查询原操作。'
+  if (team.stale) return '进展暂时无法核对，请刷新。'
+  if (expired.value) return `招募授权已过期。${team.notice || ''}`
+  if (team.notice) return team.notice
+  return team.disconnected ? '实时更新已中断，请刷新核对。' : ''
+})
 const dialog = ref(null), trigger = ref(null), opened = ref(false)
 watch(() => Boolean(team.pending || waiting.value || snapshot.value || team.options?.activePlan), value => emit('exclusive', value), { immediate: true, flush: 'sync' })
-watch(() => [props.identityScope, props.epoch, props.active, props.task.id, props.thread], () => { opened.value = false; dialog.value?.close() }, { flush: 'sync' })
+// Only a scope change closes the dialog. The order key retires quotes as soon as the task version changes, before options refresh.
+watch([() => props.identityScope, () => props.epoch, () => props.active, () => props.task.id, () => props.thread], () => {
+  opened.value = false
+  if (dialog.value?.open) dialog.value.close()
+}, { flush: 'sync' })
 async function open () {
   opened.value = true
   await nextTick()
-  dialog.value?.showModal()
+  if (opened.value) dialog.value?.showModal()
 }
-watch(() => opened.value && team.options && !snapshot.value && !waiting.value && !team.pending, ready => {
-  if (ready && !team.candidates.length) void team.loadCandidates()
+const choosing = computed(() => opened.value && props.assignable && team.options && !team.options.activePlan &&
+  !snapshot.value && !waiting.value && !team.pending)
+// Only a fresh order or an explicit reset needs page one. Ordinary progress reads keep the cursor.
+watch(() => choosing.value && !team.busy && !team.reading && !team.stale && !team.loadingPeople &&
+  !team.candidates.length && team.more && !team.peopleError, ready => {
+  if (ready) void team.loadCandidates()
 })
-function close () { opened.value = false; trigger.value?.focus() }
+function check () {
+  if (choosing.value) team.resetCandidates(true)
+  void team.check()
+}
+function close () {
+  opened.value = false
+  team.resetCandidates()
+  trigger.value?.focus()
+}
 function forward (event, payload) { dialog.value.close(); emit(event, payload) }
 </script>
 <style scoped>

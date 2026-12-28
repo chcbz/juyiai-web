@@ -22,13 +22,14 @@ const view = { planId: 'plan', taskVersion: '7', generation: '2', controlVersion
   nodes: [{ nodeId: 'shots' }], plan: { template: template.template, participants: [{ role: 'LEAD', agentId: 'a0' }], nodes: [{ kind: 'FINAL', nodeId: 'merge', outputs: template.goals }] } }
 const envelope = data => ({ schema: 'team-2', taskId: 't', serverTimeMs: String(Date.now()), ...data })
 const props = () => Vue.reactive({ active: true, task: { id: 't', taskVersion: '7' }, epoch: 1, identityScope: 'owner' })
-function load (name, children = {}) {
+function load (name, children = {}, clock = globalThis) {
   const filename = new URL(`../src/components/juyiting/${name}.vue`, import.meta.url)
   const { descriptor } = parse(readFileSync(filename, 'utf8'), { filename: filename.pathname })
   const script = compileScript(descriptor, { id: name, inlineTemplate: true }).content
     .replace(/^import\s*\{([^}]+)\} from .*$/gm, (_, keys) => `const {${keys.replace(/ as /g, ': ')}} = deps`)
     .replace(/^import (\w+) from .*$/gm, 'const $1 = deps.$1').replace('export default', 'return')
-  return new Function('deps', script)({ ...Vue, ...wire, reviewVersion, ...children })
+  return new Function('deps', 'Date', 'setTimeout', 'clearTimeout', script)(
+    { ...Vue, ...wire, reviewVersion, ...children }, clock.Date, clock.setTimeout, clock.clearTimeout)
 }
 const missing = () => Object.assign(new Error('not found'), { status: 404 })
 function lostOperation () {
@@ -51,6 +52,11 @@ function delivery (deps) {
 async function openDelivery (wrapper) {
   const dialog = wrapper.get('dialog').element
   dialog.showModal = () => { dialog.open = true }
+  dialog.close = () => {
+    if (!dialog.open) return
+    dialog.open = false
+    dialog.dispatchEvent(new dialog.ownerDocument.defaultView.Event('close'))
+  }
   await wrapper.get('section.team > button').trigger('click')
   await flushPromises()
   expect(dialog.open).to.equal(true)
@@ -80,6 +86,165 @@ describe('team-2 actual page consumers', () => {
       await wrapper.get('button.primary').trigger('click')
       expect(Object.keys(calls[1].body).sort()).to.deep.equal(['assignments', 'planDigest', 'planId', 'quoteId', 'requirementRevision', 'taskVersion'])
     } finally { wrapper.unmount() }
+  })
+  const third = { agentId: 'a2', displayName: '丙', isMine: false }
+  const mandateOptions = { ...options, feeRevision: pricing.feeRevision }
+  function feeQuote (body) {
+    return { ...view, assignments, available: true, quoteId: 'never-sign-this', planDigest: 'a'.repeat(64),
+      requirementRevision: '3', replacementPolicy: body.replacementPolicy, expiresAtMs: String(Date.now() + 60000) }
+  }
+  function scopePreview (body) {
+    return { feeRevision: '3', scopeDigest: 'b'.repeat(64), maxTotalWen: '180', maxMembers: 2, expiresAtMs: body.expiresAtMs,
+      candidateViews: body.allowedCandidates.map(row => ({ ...participantsView[1], ...row,
+        name: [...candidates, third].find(p => p.agentId === row.agentId).displayName })) }
+  }
+  async function chooseMandate (wrapper, deadline = new Date(Date.now() + 3600000)) {
+    await wrapper.get('select').setValue(template.template)
+    await wrapper.findAll('button').find(b => b.text() === '授权主责招募').trigger('click')
+    await wrapper.findAll('select')[1].setValue('0')
+    await wrapper.get('[aria-label="社群文案人选"]').setValue('a0')
+    await wrapper.get('input[value="a1"]').setValue(true)
+    await wrapper.get('[inputmode="numeric"]').setValue('180')
+    await wrapper.get('input[type="datetime-local"]').setValue(new Date(+deadline - deadline.getTimezoneOffset() * 60000).toISOString().slice(0, 16))
+  }
+  function mandateOrder (respond, clock) {
+    const calls = []
+    const team = Vue.reactive({ options: mandateOptions, candidates: [...candidates, third], clockOffset: 0, submit: async (op, body) => {
+      calls.push({ op, body })
+      if (op === 'PREVIEW' && body.mode === 'RECOMMENDED') return { available: false, reasons: ['TEAM_UNAVAILABLE'] }
+      if (op === 'PREVIEW' || op === 'MANDATE_PREVIEW') {
+        const result = op === 'PREVIEW' ? feeQuote(body) : scopePreview(body)
+        return respond ? respond(op, result) : result
+      }
+    } })
+    const wrapper = mount(load('HallTeamOrder', { HallTeamTerms: load('HallTeamTerms') }, clock), { props: { team } })
+    return { wrapper, team, calls }
+  }
+  it('reads fees without recommendations and authorizes all checked candidates, never the sample quote', async () => {
+    const { wrapper, calls } = mandateOrder()
+    try {
+      await chooseMandate(wrapper)
+      await wrapper.get('input[value="a2"]').setValue(true)
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(calls.map(c => c.op)).to.deep.equal(['PREVIEW', 'MANDATE_PREVIEW'])
+      expect(calls[0].body.mode).to.equal('MANUAL')
+      expect(calls[0].body.preferences).to.deep.equal(assignments)
+      expect(wrapper.text()).to.include('最多 180 文').and.include('5%').and.include('丙').and.not.include('预占 160 文')
+      await wrapper.get('button.primary').trigger('click'); await flushPromises()
+      expect(calls.map(c => c.op)).to.deep.equal(['PREVIEW', 'MANDATE_PREVIEW', 'MANDATE'])
+      expect(calls[2].body).to.deep.equal({ ...calls[1].body, scopeDigest: 'b'.repeat(64) })
+      expect(calls[2].body.allowedCandidates).to.deep.equal([...assignments, { slot: 'story', agentId: 'a2' }]
+        .map(row => ({ template: template.template, ...row })))
+      expect(calls[2].body.feeRevision).to.equal('3')
+      expect(calls[2].body).not.to.have.property('quoteId')
+      expect(calls[2].body).not.to.have.property('preferences')
+    } finally { wrapper.unmount() }
+  })
+  for (const stage of ['PREVIEW', 'MANDATE_PREVIEW']) {
+    it(`blocks a fee revision change at ${stage}`, async () => {
+      const { wrapper, calls } = mandateOrder((op, result) => {
+        if (op !== stage) return result
+        return op === 'PREVIEW' ? { ...result, pricing: { ...pricing, feeRevision: '4' } } : { ...result, feeRevision: '4' }
+      })
+      try {
+        await chooseMandate(wrapper)
+        await wrapper.get('form').trigger('submit'); await flushPromises()
+        expect(calls.at(-1).op).to.equal(stage)
+        expect(wrapper.text()).to.include('费率').and.not.include('确认授权主责招募一次')
+      } finally { wrapper.unmount() }
+    })
+  }
+  it('does not continue a disposed form or reuse its fee preview under another identity', async () => {
+    let finish
+    const { wrapper, calls, team } = mandateOrder((op, result) => new Promise(resolve => { finish = () => resolve(result) }))
+    await chooseMandate(wrapper)
+    await wrapper.get('form').trigger('submit')
+    wrapper.unmount()
+    team.options = { ...mandateOptions }
+    finish(); await flushPromises()
+    expect(calls.map(c => c.op)).to.deep.equal(['PREVIEW'])
+  })
+  it('drops a late fee read when the form switches team, even with identical option versions', async () => {
+    let finish
+    const { wrapper, calls, team } = mandateOrder((op, result) => new Promise(resolve => { finish = () => resolve(result) }))
+    const nextCalls = []
+    try {
+      await chooseMandate(wrapper)
+      await wrapper.get('form').trigger('submit')
+      await wrapper.setProps({ team: { ...team, submit: op => nextCalls.push(op) } })
+      finish(); await flushPromises()
+      expect(calls.map(c => c.op)).to.deep.equal(['PREVIEW'])
+      expect(nextCalls).to.be.empty
+      expect(wrapper.get('select').element.value).to.equal('')
+    } finally { wrapper.unmount() }
+  })
+  it('rejects a different authorization rate even with a matching revision', async () => {
+    const { wrapper } = mandateOrder((op, result) => op === 'MANDATE_PREVIEW' ? { ...result, feeBps: 501 } : result)
+    try {
+      await chooseMandate(wrapper)
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(wrapper.text()).to.include('费率').and.not.include('确认授权主责招募一次')
+    } finally { wrapper.unmount() }
+  })
+  it('requires a fresh preview after the fee changes, even for the same task version', async () => {
+    const { wrapper, team, calls } = mandateOrder()
+    try {
+      await chooseMandate(wrapper)
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(wrapper.text()).to.include('确认授权主责招募一次')
+      team.options = { ...mandateOptions, feeRevision: '4' }
+      await Vue.nextTick()
+      expect(wrapper.text()).to.include('费率').and.include('重新预览').and.not.include('确认授权主责招募一次')
+      expect(calls).to.have.length(2)
+    } finally { wrapper.unmount() }
+  })
+  it('rejects extra, missing or duplicate candidates in a mandate preview, including alternates', () => {
+    const allowedCandidates = assignments.map(row => ({ ...row, template: template.template }))
+    const body = { templateIds: [template.template], allowedCandidates, maxMembers: 2, maxTotalWen: '180', expiresAtMs: '9999999999999',
+      feeRevision: '3', replacementPolicy: { alternates: [{ slot: 'story', agentId: 'a2' }] } }
+    const result = scopePreview(body)
+    const [lead, assistant] = result.candidateViews
+    const alternate = { ...assistant, agentId: 'a2', name: '丙' }
+    const valid = [assistant, alternate, lead]
+    expect(wire.validProposal({ ...result, candidateViews: valid }, body)).to.equal(true)
+    for (const rows of [[...valid, { ...assistant, agentId: 'extra' }], [lead, assistant], [lead, lead, alternate], [...valid, assistant]]) {
+      expect(wire.validProposal({ ...result, candidateViews: rows }, body)).to.equal(false)
+    }
+  })
+  it('rechecks the server deadline across timer slices and cancels the timer on adjustment', async () => {
+    const limit = 2147483647, offset = 5000
+    let now = +new Date(2026, 0, 1, 12), timer
+    const clock = { Date: class extends Date { static now () { return now } },
+      setTimeout: (run, delay) => { timer = { run, delay }; return timer },
+      clearTimeout: handle => { if (timer === handle) timer = null } }
+    const { wrapper, team } = mandateOrder(null, clock)
+    team.clockOffset = offset
+    const deadline = new Date(now + limit + 180000)
+    deadline.setSeconds(0, 0)
+    try {
+      await chooseMandate(wrapper, deadline)
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(timer.delay).to.equal(limit)
+      now += limit + 1000; timer.run(); await Vue.nextTick()
+      expect(timer.delay).to.equal(+deadline - now - offset)
+      expect(wrapper.get('button.primary').element.disabled).to.equal(false)
+      await wrapper.findAll('button').find(b => b.text() === '调整分工').trigger('click')
+      expect(timer).to.equal(null)
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      now += timer.delay; timer.run(); await Vue.nextTick()
+      expect(wrapper.get('button.primary').element.disabled).to.equal(true)
+      expect(wrapper.text()).to.include('已到期')
+    } finally { wrapper.unmount() }
+  })
+  it('samples only distinct authorized agents for fees, without mutating the mandate or using alternates', () => {
+    const slots = ['copy', 'story', 'faq']
+    const allowed = [['copy', 'x'], ['story', 'y'], ['story', 'z'], ['faq', 'y']].map(([slot, agentId]) => ({ slot, agentId }))
+    const before = JSON.stringify(allowed)
+    expect(wire.mandateFeeSample(slots, allowed, [])).to.deep.equal([allowed[0], allowed[2], allowed[3]])
+    expect(wire.mandateFeeSample(slots, allowed, [{ slot: 'story', agentId: 'z' }])).to.equal(null)
+    expect(wire.mandateFeeSample(slots.slice(0, 2), allowed, [{ slot: 'story', agentId: 'y' }])).to.deep.equal([allowed[0], allowed[2]])
+    expect(wire.mandateFeeSample(slots, allowed.slice(1), [])).to.equal(null)
+    expect(JSON.stringify(allowed)).to.equal(before)
   })
   it('retains only lookup coordinates, blocks double post and recovers the exact key across re-entry', async () => {
     const p = props(), calls = [], scope = Vue.effectScope()
@@ -202,6 +367,442 @@ describe('team-2 actual page consumers', () => {
       } finally { scope.stop() }
     })
   }
+  const peoplePage = (items, nextAfterAgentId = null) => ({
+    items: items.map(person => ({ ...person, providerDisplayName: null, availability: 'online' })), nextAfterAgentId
+  })
+  async function openOrder (pages) {
+    const calls = [], writes = []
+    const api = {
+      get: async (url, params) => { calls.push(params); return pages.shift() },
+      execute: async req => {
+        if (req.method === 'POST') { writes.push(req.data); throw missing() }
+        return envelope(options)
+      }
+    }
+    const wrapper = mount(delivery({ api }), { props: { ...props(), assignable: true } })
+    await flushPromises(); await openDelivery(wrapper)
+    await wrapper.get('select').setValue(template.template)
+    const click = async text => {
+      await wrapper.findAll('button').find(b => b.text() === text).trigger('click'); await flushPromises()
+    }
+    const ids = () => wrapper.findAll('select')[2].findAll('option').map(o => o.element.value).filter(Boolean)
+    return { wrapper, calls, writes, click, ids }
+  }
+  it('reloads exhausted candidates on explicit refresh and reopen, keeping the order and still-valid picks', async () => {
+    const { wrapper, calls, writes, click, ids } = await openOrder([
+      peoplePage(candidates.slice(0, 1)), peoplePage(candidates), peoplePage(candidates.slice(1)), peoplePage(candidates)
+    ])
+    try {
+      expect(ids()).to.deep.equal(['a0'])
+      await click('手动选人')
+      const selects = wrapper.findAll('select')
+      await selects[1].setValue('0'); await selects[2].setValue('a0')
+      await click('刷新')
+      expect(ids()).to.deep.equal(['a0', 'a1'])
+      expect(selects[2].element.value).to.equal('a0')
+      await selects[3].setValue('a1')
+      await click('刷新')
+      expect(ids()).to.deep.equal(['a1'])
+      expect(wrapper.findAll('select').map(s => s.element.value)).to.deep.equal([template.template, '0', '', 'a1'])
+      expect(wrapper.text()).to.include('核对人选')
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(writes).to.be.empty
+      await wrapper.get('dialog').trigger('close'); await openDelivery(wrapper)
+      await wrapper.get('select').setValue(template.template)
+      expect(ids()).to.deep.equal(['a0', 'a1'])
+      expect(calls).to.deep.equal(Array.from({ length: 4 }, () => ({ pageSize: 50 })))
+    } finally { wrapper.unmount() }
+  })
+  it('waits for the final page after a failed read, keeps valid checks and retires the old authorization', async () => {
+    const pages = [peoplePage([...candidates, third]), peoplePage([candidates[0]], 'a0'), null, peoplePage([candidates[1]])]
+    const posts = []
+    const api = { get: async () => pages.shift(), execute: async req => {
+      if (req.method === 'GET') return envelope(mandateOptions)
+      posts.push(req.data)
+      const result = req.url.endsWith('/mandate-previews') ? scopePreview(req.data) : feeQuote(req.data)
+      return envelope({ ...result, state: 'COMMITTED', operationId: 'op' })
+    } }
+    const wrapper = mount(delivery({ api }), { props: { ...props(), assignable: true } })
+    const click = async text => {
+      await wrapper.findAll('button').find(b => b.text() === text).trigger('click'); await flushPromises()
+    }
+    try {
+      await flushPromises(); await openDelivery(wrapper); await chooseMandate(wrapper)
+      await wrapper.get('input[value="a2"]').setValue(true)
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(wrapper.text()).to.include('确认授权主责招募一次')
+      await click('刷新')
+      expect(wrapper.text()).not.to.include('确认授权主责招募一次')
+      await click('加载更多可接单好汉')
+      expect(wrapper.text()).to.include('未能读取')
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(posts).to.have.length(2)
+      await click('加载更多可接单好汉')
+      expect(wrapper.text()).to.include('协办').and.include('已移除').and.include('重新预览')
+      expect(wrapper.get('input[value="a1"]').element.checked).to.equal(true)
+      expect(wrapper.get('input[value="a0"]').element.checked).to.equal(false)
+      expect(wrapper.get('[aria-label="社群文案人选"]').element.value).to.equal('a0')
+      expect(posts).to.have.length(2)
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(posts).to.have.length(4)
+      expect(posts[3].allowedCandidates).to.deep.equal(assignments.map(row => ({ template: template.template, ...row })))
+      expect(wrapper.text()).to.include('确认授权主责招募一次')
+    } finally { wrapper.unmount() }
+  })
+  it('does not substitute another assistant when the last checked choice disappears', async () => {
+    const { wrapper, team, calls } = mandateOrder()
+    try {
+      await chooseMandate(wrapper)
+      team.candidates = [candidates[0], third]; team.more = false
+      await Vue.nextTick()
+      expect(wrapper.text()).to.include('已移除').and.include('重新预览')
+      expect(wrapper.get('input[value="a2"]').element.checked).to.equal(false)
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(calls).to.be.empty
+      expect(wrapper.text()).to.include('请选择主责和每项协办候选')
+    } finally { wrapper.unmount() }
+  })
+  it('ignores a late page from before refresh, including its loading flag and cursor', async () => {
+    let finishOld, finishNew
+    const { wrapper, click, calls, ids } = await openOrder([
+      peoplePage(candidates.slice(0, 1), 'a0'), new Promise(resolve => { finishOld = resolve }),
+      new Promise(resolve => { finishNew = resolve })
+    ])
+    try {
+      await click('加载更多可接单好汉'); await click('刷新')
+      expect(calls).to.deep.equal([{ pageSize: 50 }, { pageSize: 50, afterAgentId: 'a0' }, { pageSize: 50 }])
+      finishOld(peoplePage([{ ...candidates[0], agentId: 'old' }], 'old')); await flushPromises()
+      expect(wrapper.text()).to.include('读取中…')
+      finishNew(peoplePage(candidates.slice(1))); await flushPromises()
+      expect(ids()).to.deep.equal(['a1'])
+      expect(wrapper.text()).not.to.include('加载更多可接单好汉')
+      await wrapper.setProps({ task: { ...props().task, taskVersion: '8' } }); await flushPromises()
+      expect(wrapper.get('dialog').element.open).to.equal(true)
+      expect(calls).to.have.length(3)
+    } finally { wrapper.unmount() }
+  })
+  function quotedOrder () {
+    const api = { get: async () => peoplePage(candidates), execute: async req => req.method === 'GET'
+      ? envelope(options) : envelope({ ...feeQuote(req.data), state: 'COMMITTED', operationId: 'op' }) }
+    const wrapper = mount(delivery({ api }), { props: { ...props(), assignable: true } })
+    const preview = async () => {
+      await flushPromises(); await openDelivery(wrapper)
+      await wrapper.get('select').setValue(template.template)
+      await wrapper.findAll('select')[1].setValue('0')
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(wrapper.text()).to.include('确认分工并预占 160 文')
+      return wrapper.get('dialog').element
+    }
+    return { wrapper, api, preview }
+  }
+  it('keeps the same dialog but retires the old quote before refreshed task options arrive', async () => {
+    const { wrapper, api, preview } = quotedOrder()
+    try {
+      const dialog = await preview()
+      await wrapper.setProps({ task: { ...props().task } })
+      expect(dialog.open).to.equal(true)
+      expect(wrapper.text()).to.include('确认分工并预占 160 文')
+      let finish
+      api.execute = () => new Promise(resolve => { finish = resolve })
+      await wrapper.setProps({ task: { ...props().task, taskVersion: '8' } })
+      expect(dialog.open).to.equal(true)
+      expect(wrapper.text()).not.to.include('确认分工并预占')
+      finish(envelope({ ...options, taskVersion: '8' })); await flushPromises()
+      expect(wrapper.get('dialog').element).to.equal(dialog)
+      expect(dialog.open).to.equal(true)
+      expect(wrapper.get('form select').element.value).to.equal('')
+      expect(wrapper.text()).not.to.include('确认分工并预占')
+    } finally { wrapper.unmount() }
+  })
+  for (const patch of [
+    { identityScope: 'other' }, { epoch: 2 }, { task: { ...props().task, id: 'other' } }, { thread: 'other' }, { active: false }
+  ]) {
+    it(`closes the order and drops its quote on a change of ${Object.keys(patch)[0]}`, async () => {
+      const { wrapper, api, preview } = quotedOrder()
+      try {
+        const dialog = await preview()
+        api.execute = async () => envelope({ ...options, taskId: patch.task?.id || 't' })
+        await wrapper.setProps(patch); await flushPromises()
+        expect(dialog.open).to.equal(false)
+        if (patch.active === false) { await wrapper.setProps({ active: true }); await flushPromises() }
+        expect(wrapper.get('dialog').element.open).to.equal(false)
+        expect(wrapper.find('dialog .body').exists()).to.equal(false)
+        await openDelivery(wrapper)
+        expect(wrapper.get('form select').element.value).to.equal('')
+        expect(wrapper.text()).not.to.include('确认分工并预占')
+      } finally { wrapper.unmount() }
+    })
+  }
+  it('does not fetch a candidate list on an unresolved lookup or a signed refresh', async () => {
+    const deps = lostOperation(), reads = []
+    deps.api.get = async url => { reads.push(url); return peoplePage(candidates) }
+    sessionStorage.setItem('cyf.hall.team-2:["owner","t"]', JSON.stringify({ op: 'MANDATE', key: '0123456789abcdef' }))
+    const wrapper = mount(delivery(deps), { props: { ...props(), assignable: true } })
+    try {
+      await flushPromises(); await openDelivery(wrapper)
+      await wrapper.findAll('button').find(b => b.text() === '查询原操作').trigger('click'); await flushPromises()
+      expect(reads).to.be.empty
+      deps.api.execute = async req => {
+        if (req.url.endsWith('/request')) return envelope({ state: 'COMMITTED', operationId: 'op' })
+        return req.url.endsWith('/options') ? envelope({ ...options, activePlan: true }) : envelope({ ...view, holdState: 'CAPTURED', status: 'completed' })
+      }
+      await wrapper.findAll('button').find(b => b.text() === '查询原操作').trigger('click'); await flushPromises()
+      await wrapper.findAll('button').find(b => b.text() === '刷新').trigger('click'); await flushPromises()
+      expect(wrapper.text()).to.include('分工进展')
+      expect(reads).to.be.empty
+    } finally { wrapper.unmount() }
+  })
+  function recruitment () {
+    const calls = [], opened = []
+    const state = { status: 'ACTIVE', expiresAtMs: String(Date.now() + 60000) }
+    const api = { get: async () => peoplePage(candidates), execute: async req => {
+      calls.push(req)
+      if (req.url.endsWith('/options')) return envelope({ ...options, activePlan: Boolean(state.activePlan),
+        ...(!state.activePlan && state.status === 'ACTIVE' ? { activeMandateId: 'm' } : {}) })
+      if (req.url.endsWith('/mandates/m')) return envelope({ mandateId: 'm', mandateVersion: '1', status: state.status, expiresAtMs: state.expiresAtMs })
+      if (req.url.endsWith('/team')) return envelope({ ...view, holdState: state.holdState, status: state.holdState === 'HELD' ? 'running' : 'completed' })
+      if (req.url.endsWith('/revocations')) state.status = state.revokeStatus || 'CONSUMED'
+      return envelope({ state: 'COMMITTED', operationId: 'op', mandateId: 'm', status: state.status })
+    } }
+    const stream = () => ({ open: args => opened.push(args), close () {} })
+    return { api, stream, calls, opened, state }
+  }
+  const ownerSlot = 'cyf.hall.team-2:["owner","t"]'
+  const unavailable = () => Object.assign(new Error('unavailable'), { status: 503 })
+  it('keeps the same MANDATE lookup reachable on a cold mount when options fails after COMMITTED', async () => {
+    const saved = JSON.stringify({ op: 'MANDATE', key: '0123456789abcdef' })
+    sessionStorage.setItem(ownerSlot, saved)
+    const deps = recruitment(), execute = deps.api.execute
+    let offline = true
+    deps.api.execute = async req => {
+      if (offline && req.url.endsWith('/options')) throw unavailable()
+      return execute(req)
+    }
+    const wrapper = mount(delivery(deps), { props: props() })
+    try {
+      await flushPromises()
+      expect(sessionStorage.getItem(ownerSlot)).to.equal(saved)
+      expect(wrapper.get('section.team > button').text()).to.equal('核对原操作')
+      expect(wrapper.emitted('exclusive').at(-1)).to.deep.equal([true])
+      await openDelivery(wrapper)
+      expect(wrapper.get('fieldset.content').attributes('disabled')).not.to.equal(undefined)
+      expect(wrapper.text()).not.to.match(/撤回未使用授权|放弃本次预览/)
+      offline = false
+      await wrapper.findAll('button').find(b => b.text() === '查询原操作').trigger('click'); await flushPromises()
+      expect(wrapper.text()).to.include('撤回未使用授权')
+      expect(sessionStorage.getItem(ownerSlot)).to.equal(null)
+      const reads = deps.calls.filter(r => r.url.endsWith('/operations/request'))
+      expect(reads).to.have.length(2)
+      for (const req of reads) expect(req.headers).to.include({ 'Team-Operation': 'MANDATE', 'Idempotency-Key': '0123456789abcdef' })
+      expect(deps.calls.every(r => r.method === 'GET')).to.equal(true)
+    } finally { wrapper.unmount() }
+  })
+  it('does not retire a different owner’s intent when an old post-refresh finishes late', async () => {
+    const p = props(), scope = Vue.effectScope(), deps = recruitment(), execute = deps.api.execute
+    const otherSlot = 'cyf.hall.team-2:["other","t"]', other = JSON.stringify({ op: 'CONFIRM', key: '0123456789abcdef' })
+    sessionStorage.setItem(otherSlot, other)
+    deps.state.status = null
+    const team = scope.run(() => useHallTeamDelivery(p, deps))
+    try {
+      await flushPromises()
+      let finish
+      deps.api.execute = async req => {
+        if (req.url.endsWith('/options') && p.identityScope === 'owner') return new Promise(resolve => { finish = resolve })
+        if (req.url.endsWith('/request')) throw missing()
+        return execute(req)
+      }
+      deps.state.status = 'ACTIVE'
+      const post = team.submit('MANDATE', {})
+      await flushPromises()
+      const saved = sessionStorage.getItem(ownerSlot)
+      expect(JSON.parse(saved).op).to.equal('MANDATE')
+      deps.state.status = null; p.identityScope = 'other'; await flushPromises()
+      finish(envelope({ ...options, activeMandateId: 'm' })); await post
+      expect(sessionStorage.getItem(ownerSlot)).to.equal(saved)
+      expect(sessionStorage.getItem(otherSlot)).to.equal(other)
+      expect(team.pending.value.op).to.equal('CONFIRM')
+      expect(team.mandate.value).to.equal(null)
+    } finally { scope.stop() }
+  })
+  for (const op of ['CONFIRM', 'SWAP_CONFIRM', 'CONTROL', 'ANSWER', 'REVISE', 'REVOKE']) {
+    it(`retains the ${op} key until the signed snapshot is readable`, async () => {
+      const saved = JSON.stringify({ op, key: '0123456789abcdef', ...(op === 'REVISE' ? { thread: 'original' } : {}) })
+      sessionStorage.setItem(ownerSlot, saved)
+      const scope = Vue.effectScope(), calls = []
+      let offline = true
+      const api = { execute: async req => {
+        calls.push(req)
+        if (req.url.endsWith('/request')) return envelope({ state: 'COMMITTED', operationId: 'op', status: 'CONSUMED' })
+        if (req.url.endsWith('/options')) return envelope({ ...options, activePlan: true })
+        if (offline) throw unavailable()
+        return envelope({ ...view, holdState: 'CAPTURED' })
+      } }
+      const team = scope.run(() => useHallTeamDelivery(props(), { api, chat: api }))
+      try {
+        await flushPromises()
+        expect(sessionStorage.getItem(ownerSlot)).to.equal(saved)
+        expect(team.submit('PREVIEW', {})).to.equal(undefined)
+        offline = false; await team.check()
+        expect(team.snapshot.value.holdState).to.equal('CAPTURED')
+        expect(sessionStorage.getItem(ownerSlot)).to.equal(null)
+        const reads = calls.filter(r => r.url.endsWith('/request'))
+        expect(reads).to.have.length(2)
+        for (const req of reads) {
+          expect(req.headers['Idempotency-Key']).to.equal('0123456789abcdef')
+          if (op === 'REVISE') expect(req.url).to.equal('/conversations/original/team-revisions/request')
+          else expect(req.headers['Team-Operation']).to.equal(op)
+        }
+        expect(calls.every(r => r.method === 'GET')).to.equal(true)
+      } finally { scope.stop() }
+    })
+  }
+  for (const holdState of ['HELD', 'CAPTURED']) {
+    it(`does not contradict an immediate ${holdState} snapshot with the MANDATE receipt`, async () => {
+      const deps = recruitment(), scope = Vue.effectScope()
+      deps.state.status = null
+      const team = scope.run(() => useHallTeamDelivery(props(), deps))
+      try {
+        await flushPromises()
+        Object.assign(deps.state, { activePlan: true, holdState, status: 'ACTIVE' })
+        await team.submit('MANDATE', {})
+        expect(team.snapshot.value.holdState).to.equal(holdState)
+        expect(team.notice.value).not.to.match(/等待招募|尚未预占/)
+        expect(deps.opened).to.have.length(holdState === 'HELD' ? 1 : 0)
+      } finally { scope.stop() }
+    })
+  }
+  it('qualifies the last unsigned snapshot after lookup and refreshes recruitment without another write', async () => {
+    const deps = recruitment()
+    sessionStorage.setItem('cyf.hall.team-2:["owner","t"]', JSON.stringify({ op: 'MANDATE', key: '0123456789abcdef' }))
+    const wrapper = mount(delivery(deps), { props: props() })
+    try {
+      await flushPromises(); await openDelivery(wrapper)
+      expect(deps.calls[0].headers).to.include({ 'Team-Operation': 'MANDATE', 'Idempotency-Key': '0123456789abcdef' })
+      expect(wrapper.text()).to.include('截至上次查询').and.include('尚未预占')
+      expect(deps.opened).to.be.empty
+      Object.assign(deps.state, { status: 'CONSUMED', holdState: 'HELD' })
+      await wrapper.findAll('button').find(b => b.text() === '刷新招募进展').trigger('click'); await flushPromises()
+      expect(wrapper.text()).to.include('已预占，尚未扣除').and.not.match(/等待招募|尚未预占|撤回未使用授权/)
+      expect(deps.calls.every(r => r.method === 'GET')).to.equal(true)
+      expect(deps.opened).to.have.length(1)
+    } finally { wrapper.unmount() }
+  })
+  it('rechecks long mandates at the timer limit without expiring early, and cancels the current slice', async () => {
+    const limit = 2147483647, start = Date.now()
+    let now = start, timer
+    const clock = { Date: { now: () => now },
+      setTimeout: (run, delay) => { timer = { run, delay }; return timer },
+      clearTimeout: handle => { if (timer === handle) timer = null } }
+    const mandate = { status: 'ACTIVE', serverTimeMs: String(start), expiresAtMs: String(start + limit + 60000) }
+    const team = Vue.reactive({ mandate })
+    const wrapper = mount(load('HallTeamDelivery', { useHallTeamDelivery: () => team }, clock), { props: props() })
+    try {
+      await openDelivery(wrapper)
+      expect(timer.delay).to.equal(limit)
+      now += limit + 1000; timer.run(); await Vue.nextTick()
+      expect(timer.delay).to.equal(59000)
+      expect(wrapper.text()).to.include('撤回未使用授权').and.not.include('已到授权截止时间')
+      now += timer.delay; timer.run(); await Vue.nextTick()
+      expect(wrapper.text()).to.include('已到授权截止时间').and.not.include('撤回未使用授权')
+      team.mandate = { ...mandate }
+      now += limit; timer.run()
+      expect(timer.delay).to.equal(60000)
+      team.mandate = null
+      expect(timer).to.equal(null)
+    } finally { wrapper.unmount() }
+  })
+  it('stops offering withdrawal at the server deadline and clears the unsigned message on expiry', async () => {
+    const deps = recruitment()
+    deps.state.expiresAtMs = String(Date.now() - 1000)
+    sessionStorage.setItem('cyf.hall.team-2:["owner","t"]', JSON.stringify({ op: 'MANDATE', key: '0123456789abcdef' }))
+    const wrapper = mount(delivery(deps), { props: { ...props(), assignable: true } })
+    try {
+      await flushPromises(); await openDelivery(wrapper)
+      expect(wrapper.text()).to.include('已到授权截止时间').and.not.match(/等待|尚未预占|撤回未使用授权/)
+      deps.state.status = 'EXPIRED'
+      await wrapper.findAll('button').find(b => b.text() === '刷新招募进展').trigger('click'); await flushPromises()
+      expect(wrapper.text()).to.include('招募授权已过期').and.not.match(/等待招募|尚未预占|撤回未使用授权/)
+      expect(wrapper.emitted('exclusive').at(-1)).to.deep.equal([false])
+      expect(deps.calls.every(r => r.method === 'GET')).to.equal(true)
+    } finally { wrapper.unmount() }
+  })
+  it('reads the original MANDATE id after a delayed lookup, even without ASSIGN or an active id', async () => {
+    const deps = recruitment(), execute = deps.api.execute
+    deps.state.status = 'EXPIRED'
+    deps.api.execute = async req => req.url.endsWith('/request')
+      ? envelope({ state: 'COMMITTED', operationId: 'op', mandateId: 'm', status: 'ACTIVE' }) : execute(req)
+    sessionStorage.setItem(ownerSlot, JSON.stringify({ op: 'MANDATE', key: '0123456789abcdef' }))
+    const wrapper = mount(delivery(deps), { props: props() })
+    try {
+      await flushPromises()
+      expect(deps.calls.map(r => r.url)).to.deep.equal(['/tasks/t/team/options', '/tasks/t/team/mandates/m'])
+      expect(wrapper.text()).to.include('招募授权已过期')
+      await openDelivery(wrapper)
+      expect(wrapper.find('form').exists()).to.equal(false)
+      expect(wrapper.text()).not.to.include('撤回未使用授权')
+    } finally { wrapper.unmount() }
+  })
+  it('only rechecks a previously active mandate on re-entry for its own identity and matter', async () => {
+    const deps = recruitment(), scope = Vue.effectScope(), p = props()
+    const team = scope.run(() => useHallTeamDelivery(p, deps))
+    try {
+      await flushPromises()
+      expect(team.mandate.value.status).to.equal('ACTIVE')
+      deps.state.status = 'EXPIRED'
+      p.identityScope = 'other'; await flushPromises()
+      expect(team.mandate.value).to.equal(null)
+      p.active = false; p.task.id = 'other'; p.identityScope = 'owner'
+      const execute = deps.api.execute
+      deps.api.execute = async req => ({ ...await execute(req), taskId: p.task.id })
+      p.active = true; await flushPromises()
+      expect(team.mandate.value).to.equal(null)
+      p.task.id = 't'; await flushPromises()
+      expect(team.mandate.value?.status).to.equal('EXPIRED')
+      expect(deps.calls.filter(r => r.url.includes('/mandates/')).map(r => r.url)).to.deep.equal([
+        '/tasks/t/team/mandates/m', '/tasks/t/team/mandates/m'
+      ])
+    } finally { scope.stop() }
+  })
+  it('does not infer expiry from a missing active id or a different mandate receipt', async () => {
+    const deps = recruitment(), execute = deps.api.execute, scope = Vue.effectScope()
+    const team = scope.run(() => useHallTeamDelivery(props(), deps))
+    try {
+      await flushPromises(); deps.state.status = 'EXPIRED'
+      deps.api.execute = async req => req.url.endsWith('/mandates/m')
+        ? envelope({ mandateId: 'other', status: 'EXPIRED', mandateVersion: '1' }) : execute(req)
+      await team.check()
+      expect(team.stale.value).to.equal(true)
+      expect(team.locked.value).to.equal(true)
+      expect(team.mandate.value?.status).not.to.equal('EXPIRED')
+      deps.api.execute = execute; await team.check()
+      expect(team.mandate.value.status).to.equal('EXPIRED')
+    } finally { scope.stop() }
+  })
+  it('returns to an editable order after withdrawal without reporting expiry', async () => {
+    const deps = recruitment()
+    deps.state.revokeStatus = 'REVOKED'
+    const wrapper = mount(delivery(deps), { props: { ...props(), assignable: true } })
+    try {
+      await flushPromises(); await openDelivery(wrapper)
+      await wrapper.findAll('button').find(b => b.text() === '撤回未使用授权').trigger('click'); await flushPromises()
+      expect(wrapper.text()).not.to.match(/招募授权已过期|撤回未使用授权/)
+      expect(wrapper.get('fieldset.content').attributes('disabled')).to.equal(undefined)
+      await wrapper.get('form select').setValue(template.template)
+      expect(wrapper.get('form select').element.value).to.equal(template.template)
+      expect(wrapper.emitted('exclusive').at(-1)).to.deep.equal([false])
+    } finally { wrapper.unmount() }
+  })
+  it('keeps the signed-first outcome when revocation loses the race', async () => {
+    const deps = recruitment()
+    deps.state.holdState = 'HELD'
+    const wrapper = mount(delivery(deps), { props: props() })
+    try {
+      await flushPromises(); await openDelivery(wrapper)
+      await wrapper.findAll('button').find(b => b.text() === '撤回未使用授权').trigger('click'); await flushPromises()
+      expect(wrapper.text()).to.include('已先签约，不能撤回').and.include('已预占，尚未扣除').and.not.include('尚未预占')
+      expect(deps.calls.filter(r => r.method === 'POST').map(r => r.url)).to.deep.equal(['/tasks/t/team/mandates/m/revocations'])
+    } finally { wrapper.unmount() }
+  })
   it('opens signed team progress without ASSIGN after the legacy workspace and stream return 404', async () => {
     const calls = []
     const api = { execute: async req => {
@@ -269,8 +870,6 @@ describe('team-2 actual page consumers', () => {
       await flushPromises()
       expect(wrapper.get('section.team > button').text()).to.include('待答复')
       await openDelivery(wrapper)
-      const dialog = wrapper.get('dialog').element
-      dialog.close = () => { dialog.open = false }
       const back = wrapper.get('.content button')
       expect(back.text()).to.equal('回原议事决定')
       await back.trigger('click')

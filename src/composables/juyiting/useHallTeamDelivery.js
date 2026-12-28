@@ -1,7 +1,7 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { agentApi, chatApi } from '../useHttp.js'
 import { assigneePage } from './hallAssigneeCandidates.js'
-import { reviewVersion } from './hallDeliveryReviewIntent.js'
+import { reviewId, reviewVersion } from './hallDeliveryReviewIntent.js'
 import { priced, teamErrors } from './hallTeamDelivery.js'
 import { useTaskEventStream } from './useTaskEventStream.js'
 
@@ -13,6 +13,7 @@ const protocol = { 'Team-Protocol': 'team-2' }
 const isPreview = op => ['PREVIEW', 'MANDATE_PREVIEW', 'SWAP_PREVIEW'].includes(op)
 const unknown = '尚未核实结果，查不到记录不代表操作失败。请稍后查询原操作，核对分工、授权和资金记录，不要重复提交。仍查不到请联系支持。'
 const previewUnknown = '暂未查到预览结果。预览不会签约、授权、换人或扣费，可查询原操作，也可放弃后重新预览。'
+const missingChoice = '原人选未在当前名单中，请核对人选后重新选择。'
 const mark = s => [s.planId, s.generation, s.controlVersion, s.assignmentRevision].join(':')
 const invalid = () => { throw new Error('暂时无法核对分工。') }
 const enc = encodeURIComponent
@@ -21,13 +22,16 @@ const enc = encodeURIComponent
 // The event cursor is NOT the team's eventVersion. Events invalidate, never mutate, the view.
 export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, storage, stream = useTaskEventStream, changed = () => {} } = {}) {
   const options = shallowRef(null), snapshot = shallowRef(null), mandate = shallowRef(null)
+  const knownMandateId = ref('')
   const candidates = ref([]), more = ref(true), loadingPeople = ref(false), peopleError = ref('')
+  const unlisted = new Set()
+  let peopleGeneration = 0
   const busy = ref(false), reading = ref(false), pending = ref(null), notice = ref(''), stale = ref(false), disconnected = ref(false)
   const receipt = shallowRef(null), clockOffset = ref(0)
   const scope = computed(() => props.active && props.identityScope && props.task?.id
     ? JSON.stringify([props.identityScope, props.task.id]) : '')
   const pendingPreview = computed(() => isPreview(pending.value?.op))
-  const locked = computed(() => busy.value || reading.value || Boolean(pending.value) || stale.value)
+  const locked = computed(() => busy.value || reading.value || loadingPeople.value || Boolean(pending.value) || stale.value)
   let controller, channel, timer, backoff, actor, cursor, queued, serial = 0, readToken = 0, slot, cache, taskId, base, after
   const current = token => token === serial && !controller.signal.aborted
   const request = (url, extra = {}, client = api) => client.execute({ url, method: 'GET', headers: protocol,
@@ -87,7 +91,17 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
     channel = connection
     open()
   }
-  async function refresh () {
+  // options omits expired mandates. Only retain the scoped lookup ID, never a cached status.
+  function rememberMandate (id) {
+    const previous = knownMandateId.value, key = `${slot}:mandate`
+    if (id === previous) return
+    knownMandateId.value = id
+    try {
+      if (id) cache.setItem(key, id)
+      else if (cache.getItem(key) === previous) cache.removeItem(key)
+    } catch { notice.value = '无法更新本地授权记录，请在离开事项前核对招募进展。' }
+  }
+  async function refresh (mandateReceipt) {
     if (!scope.value) return
     const token = serial, sequence = ++readToken
     const valid = () => current(token) && sequence === readToken
@@ -99,16 +113,27 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
         !reviewVersion(o.requirementRevision) || !Number.isInteger(o.maxMembers)) invalid()
       const previous = snapshot.value
       if (previous && !o.activePlan) invalid()
-      const auth = !o.activePlan && o.activeMandateId ? await read(`/mandates/${enc(o.activeMandateId)}`) : null
-      if (!valid()) return
-      const next = o.activePlan || auth?.status === 'CONSUMED' ? await read('') : null
+      // A signed plan or a newer active mandate takes precedence over an old operation receipt.
+      const signed = o.activePlan || mandateReceipt?.status === 'CONSUMED'
+      let auth = null
+      if (!signed) {
+        const revoked = mandateReceipt?.status === 'REVOKED'
+        const id = o.activeMandateId || (!revoked && (mandateReceipt?.mandateId || knownMandateId.value))
+        if (id) {
+          if (!reviewId(id)) invalid()
+          auth = await read(`/mandates/${enc(id)}`)
+          if (!valid()) return
+          if (auth.mandateId !== id || !['ACTIVE', 'CONSUMED', 'EXPIRED', 'REVOKED', 'SUPERSEDED'].includes(auth.status)) invalid()
+        } else if (mandateReceipt && !revoked) invalid()
+      }
+      const next = signed || auth?.status === 'CONSUMED' ? await read('') : null
       if (!valid()) return
       if (next && (!priced(next) || !Array.isArray(next.plan?.nodes) || !Array.isArray(next.nodes) || !Array.isArray(next.allowedActions) ||
         ![next.eventVersion, next.controlVersion, next.generation, next.taskVersion, next.assignmentRevision, next.allocationRevision].every(reviewVersion) ||
         (previous && BigInt(next.eventVersion) < BigInt(previous.eventVersion)))) invalid()
-      if (options.value && (options.value.taskVersion !== o.taskVersion || options.value.requirementRevision !== o.requirementRevision)) {
-        candidates.value = []; more.value = true; after = null
-      }
+      if ((next && !previous) || auth?.status === 'ACTIVE' || (options.value &&
+        (options.value.taskVersion !== o.taskVersion || options.value.requirementRevision !== o.requirementRevision))) resetCandidates()
+      rememberMandate(auth?.status === 'ACTIVE' ? auth.mandateId : '')
       options.value = o; mandate.value = next ? null : auth; snapshot.value = next
       clockOffset.value = Number((next || o).serverTimeMs) - Date.now()
       stale.value = false
@@ -121,28 +146,42 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
         if (pending.value?.op === 'CANCEL' && ['CAPTURED', 'RELEASED'].includes(next.holdState)) { clearIntent(); notice.value = '' }
         if (props.task.taskVersion !== next.taskVersion && previous?.taskVersion !== next.taskVersion) changed(next)
       }
+      return true
     } catch (error) {
       if (!valid()) return
       stale.value = true
       if ([401, 403, 404].includes(error.status)) {
-        snapshot.value = null; options.value = null; mandate.value = null; receipt.value = null; candidates.value = []; stopStream()
+        rememberMandate('')
+        snapshot.value = null; options.value = null; mandate.value = null; receipt.value = null; resetCandidates(); stopStream()
       }
     } finally { if (valid()) { reading.value = false; flush() } }
   }
+  // Candidate availability can change without a new task version. A reset owns a new cursor chain.
+  function resetCandidates (keepSelections = false) {
+    peopleGeneration++
+    if (notice.value === missingChoice) notice.value = ''
+    if (keepSelections) candidates.value.forEach(person => unlisted.add(person.agentId))
+    else unlisted.clear()
+    after = null; candidates.value = []; more.value = true; loadingPeople.value = false; peopleError.value = ''
+  }
   async function loadCandidates () {
-    if (!scope.value || !more.value || loadingPeople.value) return
-    const token = serial, version = options.value?.taskVersion
+    if (!scope.value || pending.value || stale.value || !more.value || loadingPeople.value) return
+    const token = serial, generation = peopleGeneration, cursor = after
+    const valid = () => current(token) && generation === peopleGeneration
     loadingPeople.value = true; peopleError.value = ''
     try {
-      const raw = await api.get(`/tasks/${enc(taskId)}/assignee-candidates`, { pageSize: 50, ...(after ? { afterAgentId: after } : {}) },
+      const raw = await api.get(`/tasks/${enc(taskId)}/assignee-candidates`, { pageSize: 50, ...(cursor ? { afterAgentId: cursor } : {}) },
         { autoLoading: false, needAuth: true, signal: controller.signal })
-      if (!current(token) || version !== options.value?.taskVersion) return
-      const page = assigneePage(raw, after)
+      if (!valid()) return
+      const page = assigneePage(raw, cursor)
       if (!page) invalid()
       candidates.value = [...new Map([...candidates.value, ...page.items].map(p => [p.agentId, p])).values()]
       after = page.nextAfterAgentId; more.value = Boolean(after)
-    } catch { if (current(token)) peopleError.value = '未能读取可接单人选，请重试。' }
-    finally { if (current(token)) loadingPeople.value = false }
+      page.items.forEach(person => unlisted.delete(person.agentId))
+      if (!unlisted.size && notice.value === missingChoice) notice.value = ''
+      if (unlisted.size) peopleError.value = more.value ? '请加载更多并核对人选。' : '可接单名单已变化，请核对人选并重新选择未显示的人选。'
+    } catch { if (valid()) peopleError.value = '未能读取可接单人选，请重试。' }
+    finally { if (valid()) loadingPeople.value = false }
   }
   // Store only the lookup coordinates. Never persist an instruction, a file, or a candidate list.
   async function transact (intent, body) {
@@ -165,23 +204,27 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
       if (!current(token)) return
       if (op !== 'CANCEL') {
         if (verify(result).state !== 'COMMITTED' || !result.operationId) invalid()
-        if (isPreview(op)) {
-          // A lookup restores no form or quote. Load current choices before releasing the recovery entry.
-          if (!post) {
-            await refresh()
-            if (!current(token) || stale.value) return
-          }
-          clearIntent()
+        // COMMITTED is historical. Only a fresh preview POST can be used without a current read.
+        const preview = isPreview(op)
+        if (!post || !preview) {
+          const mandateReceipt = op === 'MANDATE' || op === 'REVOKE' ? result : undefined
+          const refreshed = await refresh(mandateReceipt)
+          if (!current(token) || !refreshed) return
+        }
+        clearIntent()
+        if (preview) {
           if (post) receipt.value = { op, result, body }
           else notice.value = '已查到原预览，请重新选择并预览。'
           return result
         }
-        clearIntent()
-        notice.value = op === 'MANDATE' ? '已授权一次，等待招募，尚未预占。' : op === 'REVOKE'
-          ? (result.status === 'CONSUMED' ? '已先签约，不能撤回。' : '授权已失效。') : '操作已受理，进度以最新事项为准。'
+        if (op === 'REVOKE') {
+          if (result.status === 'CONSUMED') notice.value = '已先签约，不能撤回。'
+          else if (result.status === 'REVOKED') notice.value = '授权已撤回。'
+        } else if (op !== 'MANDATE') notice.value = '操作已受理，进度以最新事项为准。'
+      } else {
+        await refresh()
+        if (current(token) && pending.value?.op === 'CANCEL') notice.value = '取消和资金释放结果待核对，请稍后查询原操作，不要重复提交。'
       }
-      await refresh()
-      if (current(token) && pending.value?.op === 'CANCEL') notice.value = '取消和资金释放结果待核对，请稍后查询原操作，不要重复提交。'
       if (current(token) && snapshot.value) changed(snapshot.value)
       return result
     } catch (error) {
@@ -194,6 +237,14 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
   }
   function submit (op, body) {
     if (!scope.value || locked.value || !body || (op === 'REVISE' && !props.thread)) return
+    // A removed option can leave its old id in the order form's v-model, including delegated checkboxes.
+    if (unlisted.size && ['PREVIEW', 'MANDATE_PREVIEW', 'CONFIRM', 'MANDATE'].includes(op)) {
+      const choices = [body.preferences, body.allowedCandidates, body.assignments, body.replacementPolicy?.alternates]
+      if (unlisted.has(body.leadId) || choices.some(list => list?.some(item => unlisted.has(item.agentId)))) {
+        notice.value = missingChoice
+        return
+      }
+    }
     let intent
     try {
       intent = { op, key: globalThis.crypto.randomUUID(), ...(op === 'REVISE' ? { thread: props.thread } : {}) }
@@ -215,16 +266,19 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
   }
   watch([scope, () => props.epoch, () => props.thread], () => {
     dispose()
-    controller = new AbortController(); backoff = 1500; queued = false; after = null
+    controller = new AbortController(); backoff = 1500; queued = false
     snapshot.value = mandate.value = options.value = pending.value = receipt.value = null
-    candidates.value = []; more.value = true; notice.value = peopleError.value = ''
-    reading.value = busy.value = stale.value = disconnected.value = loadingPeople.value = false
+    knownMandateId.value = ''
+    resetCandidates(); notice.value = ''
+    reading.value = busy.value = stale.value = disconnected.value = false
     if (!scope.value) return
     slot = `cyf.hall.team-2:${scope.value}`; taskId = props.task.id; base = `/tasks/${enc(taskId)}/team`
     globalThis.window?.addEventListener('online', resume)
     globalThis.document?.addEventListener('visibilitychange', visible)
     try {
       cache = storage || globalThis.sessionStorage
+      const id = cache?.getItem(`${slot}:mandate`)
+      if (reviewId(id)) knownMandateId.value = id
       const saved = cache?.getItem(slot)
       if (saved) {
         const item = JSON.parse(saved)
@@ -237,6 +291,6 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
   }, { immediate: true, flush: 'sync' })
   watch(() => props.task?.taskVersion, () => { if (scope.value && !reading.value) invalidate() })
   onScopeDispose(dispose)
-  return { snapshot, mandate, options, candidates, more, loadingPeople, peopleError, loadCandidates,
+  return { snapshot, mandate, knownMandateId, options, candidates, more, loadingPeople, peopleError, loadCandidates, resetCandidates,
     locked, busy, pending, pendingPreview, discardPreview, notice, stale, disconnected, reading, receipt, clockOffset, refresh, submit, check }
 }
