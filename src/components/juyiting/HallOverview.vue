@@ -94,7 +94,8 @@ const emit = defineEmits(['open-item', 'open-task', 'quick-request', 'start-draf
 const model = useHallOverview({ identityScope: () => props.identityScope, identityEpoch: () => props.identityEpoch })
 const quickRequest = ref('')
 const requestInput = ref(null)
-const canFillExample = computed(() => props.active && props.enabled && !!props.identityScope && !props.quickPending && !quickRequest.value)
+const quickIdentityCurrent = () => !!props.identityScope && (!props.isOpenCurrent || props.isOpenCurrent())
+const canFillExample = computed(() => props.active && props.enabled && quickIdentityCurrent() && !props.quickPending && !quickRequest.value)
 const fillExample = async () => {
   // An input method may still have uncommitted text outside v-model.
   if (!canFillExample.value || requestInput.value?.value) return
@@ -119,7 +120,7 @@ watch(() => [props.identityScope, props.identityEpoch], ([scope], previous) => {
 }, { immediate: true, flush: 'sync' })
 watch(quickRequest, value => {
   onQuickRequestInput()
-  if (!homeDraftKey) return
+  if (!homeDraftKey || !quickIdentityCurrent()) return
   try { if (value) draftStorage()?.setItem(homeDraftKey, value); else draftStorage()?.removeItem(homeDraftKey) } catch { /* no submission side effect */ }
 }, { flush: 'sync' })
 watch(selectedMaterials, onQuickRequestInput, { deep: true, flush: 'sync' })
@@ -127,14 +128,16 @@ useHallReturnReceiver({
   context: () => ({ kind: 'home', owner: props.identityScope, draft: quickRequest.value }),
   scene: () => ({ draft: quickRequest.value, committedSelection: selectedMaterials.value, stagedSelection: selectedMaterials.value, materialContext: null, discussionContext: null }),
   apply: scene => { quickRequest.value = scene.draft; selectedMaterials.value = scene.committedSelection.map(item => ({ ...item })) },
-  ready: () => props.enabled && !!props.identityScope
+  ready: () => props.enabled && quickIdentityCurrent()
 })
 const submitQuickRequest = () => {
+  if (!props.active || !props.enabled || !quickIdentityCurrent()) return
+  const { isOpenCurrent } = props
   const value = quickRequest.value
   const generation = quickRequestGeneration.value
   const materials = selectedMaterials.value.map(({ fileId, version }) => ({ fileId, version }))
   if ((value.trim() || materials.length) && !props.quickPending) emit('quick-request', { request: value, materials }, succeeded => {
-    if (succeeded !== true || generation !== quickRequestGeneration.value) return
+    if (succeeded !== true || generation !== quickRequestGeneration.value || (isOpenCurrent && !isOpenCurrent())) return
     if (quickRequest.value === value) quickRequest.value = ''
     if (JSON.stringify(selectedMaterials.value.map(({ fileId, version }) => ({ fileId, version }))) === JSON.stringify(materials)) selectedMaterials.value = []
   })
