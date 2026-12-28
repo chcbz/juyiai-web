@@ -497,17 +497,106 @@ describe('team-2 actual page consumers', () => {
   function recruitment () {
     const calls = [], opened = []
     const state = { status: 'ACTIVE', expiresAtMs: String(Date.now() + 60000) }
-    const api = { get: async () => ({ items: candidates, nextAfterAgentId: null }), execute: async req => {
+    const api = { get: async () => peoplePage(candidates), execute: async req => {
       calls.push(req)
       if (req.url.endsWith('/options')) return envelope({ ...options, activePlan: Boolean(state.activePlan),
-        activeMandateId: state.activePlan || !state.status ? null : 'm' })
+        ...(!state.activePlan && state.status === 'ACTIVE' ? { activeMandateId: 'm' } : {}) })
       if (req.url.endsWith('/mandates/m')) return envelope({ mandateId: 'm', mandateVersion: '1', status: state.status, expiresAtMs: state.expiresAtMs })
       if (req.url.endsWith('/team')) return envelope({ ...view, holdState: state.holdState, status: state.holdState === 'HELD' ? 'running' : 'completed' })
-      if (req.url.endsWith('/revocations')) state.status = 'CONSUMED'
-      return envelope({ state: 'COMMITTED', operationId: 'op', status: state.status })
+      if (req.url.endsWith('/revocations')) state.status = state.revokeStatus || 'CONSUMED'
+      return envelope({ state: 'COMMITTED', operationId: 'op', mandateId: 'm', status: state.status })
     } }
     const stream = () => ({ open: args => opened.push(args), close () {} })
     return { api, stream, calls, opened, state }
+  }
+  const ownerSlot = 'cyf.hall.team-2:["owner","t"]'
+  const unavailable = () => Object.assign(new Error('unavailable'), { status: 503 })
+  it('keeps the same MANDATE lookup reachable on a cold mount when options fails after COMMITTED', async () => {
+    const saved = JSON.stringify({ op: 'MANDATE', key: '0123456789abcdef' })
+    sessionStorage.setItem(ownerSlot, saved)
+    const deps = recruitment(), execute = deps.api.execute
+    let offline = true
+    deps.api.execute = async req => {
+      if (offline && req.url.endsWith('/options')) throw unavailable()
+      return execute(req)
+    }
+    const wrapper = mount(delivery(deps), { props: props() })
+    try {
+      await flushPromises()
+      expect(sessionStorage.getItem(ownerSlot)).to.equal(saved)
+      expect(wrapper.get('section.team > button').text()).to.equal('核对原操作')
+      expect(wrapper.emitted('exclusive').at(-1)).to.deep.equal([true])
+      await openDelivery(wrapper)
+      expect(wrapper.get('fieldset.content').attributes('disabled')).not.to.equal(undefined)
+      expect(wrapper.text()).not.to.match(/撤回未使用授权|放弃本次预览/)
+      offline = false
+      await wrapper.findAll('button').find(b => b.text() === '查询原操作').trigger('click'); await flushPromises()
+      expect(wrapper.text()).to.include('撤回未使用授权')
+      expect(sessionStorage.getItem(ownerSlot)).to.equal(null)
+      const reads = deps.calls.filter(r => r.url.endsWith('/operations/request'))
+      expect(reads).to.have.length(2)
+      for (const req of reads) expect(req.headers).to.include({ 'Team-Operation': 'MANDATE', 'Idempotency-Key': '0123456789abcdef' })
+      expect(deps.calls.every(r => r.method === 'GET')).to.equal(true)
+    } finally { wrapper.unmount() }
+  })
+  it('does not retire a different owner’s intent when an old post-refresh finishes late', async () => {
+    const p = props(), scope = Vue.effectScope(), deps = recruitment(), execute = deps.api.execute
+    const otherSlot = 'cyf.hall.team-2:["other","t"]', other = JSON.stringify({ op: 'CONFIRM', key: '0123456789abcdef' })
+    sessionStorage.setItem(otherSlot, other)
+    deps.state.status = null
+    const team = scope.run(() => useHallTeamDelivery(p, deps))
+    try {
+      await flushPromises()
+      let finish
+      deps.api.execute = async req => {
+        if (req.url.endsWith('/options') && p.identityScope === 'owner') return new Promise(resolve => { finish = resolve })
+        if (req.url.endsWith('/request')) throw missing()
+        return execute(req)
+      }
+      deps.state.status = 'ACTIVE'
+      const post = team.submit('MANDATE', {})
+      await flushPromises()
+      const saved = sessionStorage.getItem(ownerSlot)
+      expect(JSON.parse(saved).op).to.equal('MANDATE')
+      deps.state.status = null; p.identityScope = 'other'; await flushPromises()
+      finish(envelope({ ...options, activeMandateId: 'm' })); await post
+      expect(sessionStorage.getItem(ownerSlot)).to.equal(saved)
+      expect(sessionStorage.getItem(otherSlot)).to.equal(other)
+      expect(team.pending.value.op).to.equal('CONFIRM')
+      expect(team.mandate.value).to.equal(null)
+    } finally { scope.stop() }
+  })
+  for (const op of ['CONFIRM', 'SWAP_CONFIRM', 'CONTROL', 'ANSWER', 'REVISE', 'REVOKE']) {
+    it(`retains the ${op} key until the signed snapshot is readable`, async () => {
+      const saved = JSON.stringify({ op, key: '0123456789abcdef', ...(op === 'REVISE' ? { thread: 'original' } : {}) })
+      sessionStorage.setItem(ownerSlot, saved)
+      const scope = Vue.effectScope(), calls = []
+      let offline = true
+      const api = { execute: async req => {
+        calls.push(req)
+        if (req.url.endsWith('/request')) return envelope({ state: 'COMMITTED', operationId: 'op', status: 'CONSUMED' })
+        if (req.url.endsWith('/options')) return envelope({ ...options, activePlan: true })
+        if (offline) throw unavailable()
+        return envelope({ ...view, holdState: 'CAPTURED' })
+      } }
+      const team = scope.run(() => useHallTeamDelivery(props(), { api, chat: api }))
+      try {
+        await flushPromises()
+        expect(sessionStorage.getItem(ownerSlot)).to.equal(saved)
+        expect(team.submit('PREVIEW', {})).to.equal(undefined)
+        offline = false; await team.check()
+        expect(team.snapshot.value.holdState).to.equal('CAPTURED')
+        expect(sessionStorage.getItem(ownerSlot)).to.equal(null)
+        const reads = calls.filter(r => r.url.endsWith('/request'))
+        expect(reads).to.have.length(2)
+        for (const req of reads) {
+          expect(req.headers['Idempotency-Key']).to.equal('0123456789abcdef')
+          if (op === 'REVISE') expect(req.url).to.equal('/conversations/original/team-revisions/request')
+          else expect(req.headers['Team-Operation']).to.equal(op)
+        }
+        expect(calls.every(r => r.method === 'GET')).to.equal(true)
+      } finally { scope.stop() }
+    })
   }
   for (const holdState of ['HELD', 'CAPTURED']) {
     it(`does not contradict an immediate ${holdState} snapshot with the MANDATE receipt`, async () => {
@@ -577,6 +666,72 @@ describe('team-2 actual page consumers', () => {
       expect(wrapper.text()).to.include('招募授权已过期').and.not.match(/等待招募|尚未预占|撤回未使用授权/)
       expect(wrapper.emitted('exclusive').at(-1)).to.deep.equal([false])
       expect(deps.calls.every(r => r.method === 'GET')).to.equal(true)
+    } finally { wrapper.unmount() }
+  })
+  it('reads the original MANDATE id after a delayed lookup, even without ASSIGN or an active id', async () => {
+    const deps = recruitment(), execute = deps.api.execute
+    deps.state.status = 'EXPIRED'
+    deps.api.execute = async req => req.url.endsWith('/request')
+      ? envelope({ state: 'COMMITTED', operationId: 'op', mandateId: 'm', status: 'ACTIVE' }) : execute(req)
+    sessionStorage.setItem(ownerSlot, JSON.stringify({ op: 'MANDATE', key: '0123456789abcdef' }))
+    const wrapper = mount(delivery(deps), { props: props() })
+    try {
+      await flushPromises()
+      expect(deps.calls.map(r => r.url)).to.deep.equal(['/tasks/t/team/options', '/tasks/t/team/mandates/m'])
+      expect(wrapper.text()).to.include('招募授权已过期')
+      await openDelivery(wrapper)
+      expect(wrapper.find('form').exists()).to.equal(false)
+      expect(wrapper.text()).not.to.include('撤回未使用授权')
+    } finally { wrapper.unmount() }
+  })
+  it('only rechecks a previously active mandate on re-entry for its own identity and matter', async () => {
+    const deps = recruitment(), scope = Vue.effectScope(), p = props()
+    const team = scope.run(() => useHallTeamDelivery(p, deps))
+    try {
+      await flushPromises()
+      expect(team.mandate.value.status).to.equal('ACTIVE')
+      deps.state.status = 'EXPIRED'
+      p.identityScope = 'other'; await flushPromises()
+      expect(team.mandate.value).to.equal(null)
+      p.active = false; p.task.id = 'other'; p.identityScope = 'owner'
+      const execute = deps.api.execute
+      deps.api.execute = async req => ({ ...await execute(req), taskId: p.task.id })
+      p.active = true; await flushPromises()
+      expect(team.mandate.value).to.equal(null)
+      p.task.id = 't'; await flushPromises()
+      expect(team.mandate.value?.status).to.equal('EXPIRED')
+      expect(deps.calls.filter(r => r.url.includes('/mandates/')).map(r => r.url)).to.deep.equal([
+        '/tasks/t/team/mandates/m', '/tasks/t/team/mandates/m'
+      ])
+    } finally { scope.stop() }
+  })
+  it('does not infer expiry from a missing active id or a different mandate receipt', async () => {
+    const deps = recruitment(), execute = deps.api.execute, scope = Vue.effectScope()
+    const team = scope.run(() => useHallTeamDelivery(props(), deps))
+    try {
+      await flushPromises(); deps.state.status = 'EXPIRED'
+      deps.api.execute = async req => req.url.endsWith('/mandates/m')
+        ? envelope({ mandateId: 'other', status: 'EXPIRED', mandateVersion: '1' }) : execute(req)
+      await team.check()
+      expect(team.stale.value).to.equal(true)
+      expect(team.locked.value).to.equal(true)
+      expect(team.mandate.value?.status).not.to.equal('EXPIRED')
+      deps.api.execute = execute; await team.check()
+      expect(team.mandate.value.status).to.equal('EXPIRED')
+    } finally { scope.stop() }
+  })
+  it('returns to an editable order after withdrawal without reporting expiry', async () => {
+    const deps = recruitment()
+    deps.state.revokeStatus = 'REVOKED'
+    const wrapper = mount(delivery(deps), { props: { ...props(), assignable: true } })
+    try {
+      await flushPromises(); await openDelivery(wrapper)
+      await wrapper.findAll('button').find(b => b.text() === '撤回未使用授权').trigger('click'); await flushPromises()
+      expect(wrapper.text()).not.to.match(/招募授权已过期|撤回未使用授权/)
+      expect(wrapper.get('fieldset.content').attributes('disabled')).to.equal(undefined)
+      await wrapper.get('form select').setValue(template.template)
+      expect(wrapper.get('form select').element.value).to.equal(template.template)
+      expect(wrapper.emitted('exclusive').at(-1)).to.deep.equal([false])
     } finally { wrapper.unmount() }
   })
   it('keeps the signed-first outcome when revocation loses the race', async () => {
