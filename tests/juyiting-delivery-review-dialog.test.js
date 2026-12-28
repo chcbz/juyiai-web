@@ -4,7 +4,7 @@ import * as Vue from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
 import { compileScript, parse } from '@vue/compiler-sfc'
 import { createHash } from 'node:crypto'
-import { readTeamResults } from '../src/composables/juyiting/hallTeamResults.js'
+import { presentTeamResult, readTeamResults } from '../src/composables/juyiting/hallTeamResults.js'
 
 function load (name, dependencies) {
   const filename = `${name}.vue`
@@ -19,7 +19,7 @@ async function until (ready) {
   expect(ready()).to.equal(true)
 }
 const agentApi = {}
-const Dialog = load('HallDeliveryReviewDialog', { HallTeamResults: load('HallTeamResults', { agentApi, readTeamResults }) })
+const Dialog = load('HallDeliveryReviewDialog', { HallTeamResults: load('HallTeamResults', { agentApi, presentTeamResult, readTeamResults }) })
 const batch = { summary: '固定成果', items: [
   { artifactId: 'result', artifactVersion: '1', displayRole: 'RESULT', purpose: '正文', unavailableReason: null },
   { artifactId: 'manifest', artifactVersion: '1', displayRole: 'MANIFEST', purpose: 'manifest', unavailableReason: null }

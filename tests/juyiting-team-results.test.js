@@ -5,7 +5,9 @@ import * as Vue from 'vue'
 import { compileScript, parse } from '@vue/compiler-sfc'
 import { flushPromises, mount } from '@vue/test-utils'
 import * as wire from '../src/composables/juyiting/hallTeamDelivery.js'
-import { readTeamResults } from '../src/composables/juyiting/hallTeamResults.js'
+import * as results from '../src/composables/juyiting/hallTeamResults.js'
+
+const { readTeamResults } = results
 
 function load (name, children) {
   const filename = `${name}.vue`
@@ -13,7 +15,7 @@ function load (name, children) {
   const script = compileScript(descriptor, { id: name, inlineTemplate: true }).content
     .replace(/^import\s*\{([^}]+)\} from .*$/gm, (_, keys) => `const {${keys.replace(/ as /g, ': ')}} = deps`)
     .replace(/^import (\w+) from .*$/gm, 'const $1 = deps.$1').replace('export default', 'return')
-  return new Function('deps', script)({ ...Vue, ...wire, readTeamResults, ...children })
+  return new Function('deps', script)({ ...Vue, ...wire, ...results, ...children })
 }
 const taskId = '任务/a?#', deliveryId = 'd:/一?x'
 const item = (artifactId, text) => ({ artifactId, artifactVersion: '1', purpose: `成果${artifactId}`, text,
@@ -25,6 +27,16 @@ const read = (data, rows) => readTeamResults({ execute: async () => data }, { ta
 async function rejects (data, rows) {
   const result = await read(data, rows).then(() => 'accepted', () => 'rejected')
   expect(result).to.equal('rejected')
+}
+
+const shot = { caption: '5月6日预告', endMs: 15000, startMs: 0, visual: '特写：折叠水杯展开' }
+const nextShot = { startMs: 15000, endMs: 30001, visual: '<b>轻便水杯</b>', caption: '  预约\n见群公告  ' }
+const timeline = ` ${JSON.stringify([shot, nextShot], null, 2)}\r\n`
+async function showResults (items) {
+  const agentApi = { execute: async () => ({ ...response, items }) }
+  const wrapper = mount(load('HallTeamResults', { agentApi }), { props: { target: { taskId, deliveryId } } })
+  for (let i = 0; i < 100 && !wrapper.find('pre').exists(); i++) await new Promise(resolve => setTimeout(resolve, 1))
+  return wrapper
 }
 
 describe('team-2 formal results', () => {
@@ -55,6 +67,72 @@ describe('team-2 formal results', () => {
     const limit = '🍵'.repeat(8192)
     expect((await read({ ...response, items: [item('a', limit)] }))[0].text).to.equal(limit)
     await rejects({ ...response, items: [item('a', limit + 'x')] })
+  })
+  it('names only exact final purposes and never guesses a shot list from content', async () => {
+    const purposes = ['faq', 'shots', 'social', 'notice', 'basis', 'SHOTS', 'timeline', 'constructor', '__proto__']
+    const wrapper = await showResults(purposes.map(purpose => ({ ...item(purpose, timeline), purpose })))
+    try {
+      expect(wrapper.findAll('h3').map(h => h.text().split(' · ')[1])).to.deep.equal([
+        '常见问题', '分镜脚本', '社群文案', '通知正文', '依据', ...purposes.slice(5)
+      ])
+      expect(wrapper.findAll('details')).to.have.length(1)
+      expect(wrapper.findAll('pre').map(p => p.element.textContent)).to.deep.equal(purposes.map(() => timeline))
+    } finally { wrapper.unmount() }
+  })
+  it('keeps the whole original visible on ambiguous, lossy or nonstandard shots without changing verification', async () => {
+    const row = JSON.stringify(shot)
+    const bad = ['not JSON', '{}', '[]', '[null]', `[${row},]`, `[${row},{}]`,
+      `[{"visual":"丢失",${row.slice(1)}]`, `[{"cap\\u0074ion":"丢失",${row.slice(1)}]`,
+      ...['-0', '0.00000000000000000001', '0e1'].map(value => `[${row.replace('"startMs":0', `"startMs":${value}`)}]`),
+      ...[{ caption: undefined }, { extra: '不得隐藏' }, { visual: null }, { caption: '  ' }, { visual: 1 },
+        { visual: '\u0000' }, { caption: '\ud800' }, { startMs: '0' }, { startMs: -1 }, { endMs: 0 },
+        { endMs: 2.25 }, { endMs: Number.MAX_SAFE_INTEGER + 1 }].map(patch => JSON.stringify([{ ...shot, ...patch }])),
+      ...[{ startMs: 14999 }, { startMs: 15001 }, { endMs: 14000 }, { caption: false }]
+        .map(patch => JSON.stringify([shot, { ...nextShot, ...patch }]))]
+    const wrapper = await showResults(bad.map((text, i) => ({ ...item(String(i), text), purpose: 'shots' })))
+    try {
+      expect(wrapper.emitted('verified').at(-1)[0]).to.deep.equal({ taskId, deliveryId })
+      expect(wrapper.findAll('article > pre').map(p => p.element.textContent)).to.deep.equal(bad)
+      expect(wrapper.find('details, ol').exists()).to.equal(false)
+    } finally { wrapper.unmount() }
+  })
+  it('formats shots as plain text, keeps the closed original in the DOM, exports it verbatim and clears both on switch', async () => {
+    const wrapper = await showResults([{ ...item('a', timeline), purpose: 'shots' }])
+    const original = [navigator.clipboard, URL.createObjectURL, URL.revokeObjectURL, window.HTMLAnchorElement.prototype.click]
+    let copied, blob, finishCopy
+    try {
+      expect(wrapper.text()).to.include('排版预览')
+      const shots = wrapper.findAll('ol li')
+      expect(shots).to.have.length(2)
+      for (const [i, range] of ['0–15 秒', '15–30.001 秒'].entries()) {
+        expect(shots[i].text()).to.include(`第 ${i + 1} 镜`).and.include(range).and.include('画面').and.include('字幕')
+        const { visual, caption } = [shot, nextShot][i]
+        expect(shots[i].element.textContent).to.include(visual).and.include(caption)
+      }
+      expect(wrapper.find('b').exists()).to.equal(false)
+      expect(wrapper.get('details').element.open).to.equal(false)
+      expect(wrapper.get('summary').text()).to.include('原文')
+      expect(wrapper.get('details pre').element.textContent).to.equal(timeline)
+      navigator.clipboard = { writeText: value => new Promise(resolve => { copied = value; finishCopy = resolve }) }
+      URL.createObjectURL = value => { blob = value; return 'blob:test' }
+      URL.revokeObjectURL = () => {}
+      window.HTMLAnchorElement.prototype.click = () => {}
+      const buttons = wrapper.findAll('article button')
+      expect(buttons.map(b => b.text())).to.deep.equal(['复制原文', '下载原文'])
+      await buttons[0].trigger('click')
+      await buttons[1].trigger('click')
+      expect(copied).to.equal(timeline)
+      expect(await blob.text()).to.equal(timeline)
+      await wrapper.setProps({ target: { taskId: 'other', deliveryId } })
+      finishCopy()
+      await flushPromises()
+      expect(wrapper.find('article').exists()).to.equal(false)
+      expect(wrapper.text()).not.to.include('已复制')
+      expect(wrapper.emitted('verified').at(-1)[0]).to.equal(null)
+    } finally {
+      wrapper.unmount()
+      ;[navigator.clipboard, URL.createObjectURL, URL.revokeObjectURL, window.HTMLAnchorElement.prototype.click] = original
+    }
   })
   it('reads HELD and CAPTURED only on demand, discards stale replies and copies/downloads literal text', async () => {
     const requests = []
