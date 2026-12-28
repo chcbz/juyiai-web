@@ -3032,7 +3032,8 @@ watch(() => [reviewTaskId.value, conversationId.value, apiStore.authorizationGen
   selectedOutputCandidates.value = []; selectedOutputPreview.value = null
 }, { flush: 'sync' })
 const reviewPreviewItem = ref(null); const reviewPreviewError = ref('')
-const reviewOutputs = useOutputs({ source: () => reviewTaskId.value && (deliveryReview.dialogOpen.value || (formalTaskRef.value && !['completed', 'archived'].includes(formalTaskRef.value.status)))
+const teamReviewActive = computed(() => deliveryReview.frozenContext.value?.schemaVersion === 3 || deliveryReview.context.value?.schemaVersion === 3)
+const reviewOutputs = useOutputs({ source: () => reviewTaskId.value && !teamReviewActive.value && (deliveryReview.dialogOpen.value || (formalTaskRef.value && !['completed', 'archived'].includes(formalTaskRef.value.status)))
   ? { type: 'task', id: reviewTaskId.value } : null,
   identityFingerprint: () => `${apiStore.authorizationGeneration}\u0000${hallIdentityScope.value}`, pageSize: 100 })
 const reviewInteractionLocked = () => Boolean(hallVoice?.voiceInteractionLocked || (chatMode.value === 'bounty' && conversationTask.value?.id === reviewTaskId.value && isConversationBusy.value))
@@ -3075,7 +3076,7 @@ const previewReviewOutput = async item => {
   if (!exact || !exact.canPreview) { reviewPreviewError.value = '此固定成果暂不可预览，请重新核对；不会换用其他版本。'; return }
   reviewPreviewItem.value = exact
 }
-watch(() => [reviewTaskId.value, apiStore.authorizationGeneration, hallIdentityScope.value], () => { reviewPreviewGeneration++; reviewPreviewItem.value = null; reviewPreviewError.value = '' }, { flush: 'sync' })
+watch(() => [reviewTaskId.value, apiStore.authorizationGeneration, hallIdentityScope.value, teamReviewActive.value], () => { reviewPreviewGeneration++; reviewPreviewItem.value = null; reviewPreviewError.value = '' }, { flush: 'sync' })
 let lastReviewCompletion = ''
 watch(() => deliveryReview.operation.value.receipt, receipt => {
   if (!receipt || receipt.taskId !== reviewTaskId.value || receipt.state !== 'COMMITTED' || receipt.decision !== 'ACCEPT' || receipt.taskState !== 'COMPLETED') return

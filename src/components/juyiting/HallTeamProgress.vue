@@ -11,6 +11,12 @@
     </li>
   </ol>
   <p>过程稿不等于正式提交。{{ s.deliveryRef ? `正式成果第 ${s.deliveryRef.deliveryVersion} 版` : '等待主责统一交付。' }}</p>
+  <template v-if="canRead">
+    <button type="button" :aria-expanded="!!readingTarget" @click="toggleResults">
+      {{ readingTarget ? '收起正式成果' : '查看正式成果' }}
+    </button>
+    <HallTeamResults v-if="readingTarget" :target="readingTarget" />
+  </template>
   <details :open="Boolean(s.deliveryRef) || s.holdState !== 'HELD'">
     <summary>当前分工与费用 · {{ s.totalWen }} 文 · {{ label(s.holdState) }}</summary>
     <HallTeamTerms
@@ -133,9 +139,19 @@
 import { computed, ref, watch } from 'vue'
 import { impact, label, priced, revision, revisionExamples, revisionNodes, versionOf } from '../../composables/juyiting/hallTeamDelivery.js'
 import HallTeamTerms from './HallTeamTerms.vue'
+import HallTeamResults from './HallTeamResults.vue'
 const props = defineProps({ team: { type: Object, required: true }, thread: String, discussion: Boolean })
 const emit = defineEmits(['review', 'discuss'])
 const s = computed(() => props.team.snapshot)
+const readingTarget = ref(null)
+const canRead = computed(() => !props.team.stale && s.value.deliveryRef?.deliveryId && ['HELD', 'CAPTURED'].includes(s.value.holdState))
+watch(() => [s.value, canRead.value, s.value.taskId, s.value.taskVersion, s.value.eventVersion, s.value.holdState,
+  s.value.deliveryRef?.deliveryId, s.value.deliveryRef?.deliveryVersion, s.value.deliveryRef?.batchSha256], () => {
+  readingTarget.value = null
+}, { flush: 'sync' })
+function toggleResults () {
+  readingTarget.value = readingTarget.value ? null : { taskId: s.value.taskId, deliveryId: s.value.deliveryRef.deliveryId }
+}
 const can = action => s.value.allowedActions.includes(action)
 const controls = computed(() => ['PAUSE_NEW', 'RESUME', 'DISABLE_REPLACEMENT', 'RECOVER_FAILED'].filter(can))
 const failed = computed(() => s.value.nodes.filter(n => n.status === 'failed').map(n => n.nodeId).sort())
