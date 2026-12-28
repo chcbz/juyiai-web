@@ -15,7 +15,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const modes = ['推荐搭配', '我来选人', '授权主责招募']
   // The zero-owned example uses two distinct external providers. Never display their accounts.
   const agents = [
-    ['宋江', '乙'], ['萧让', '丙'], ['燕青', '乙'], ['朱武', '丁'], ['花荣', '戊'], ['吴用', '甲'], ['林冲', '甲']
+    ['宋江', '乙'], ['萧让', '丙'], ['燕青', '乙'], ['朱武', '丁'], ['花荣', '戊', '暂不能单人承办'], ['吴用', '甲'], ['林冲', '甲']
   ]
   // Fixed, synthetic quote lines [gross, fee, net]; Web must consume the server's lines verbatim.
   const quote = t => [[101, 5, 96], t.linked ? [49, 2, 47] : [59, 2, 57], [40, 2, 38]].slice(0, t.ids.length)
@@ -39,7 +39,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const note = (text, warning = false) => `<div class="${warning ? 'warn' : 'note'}" role="${warning ? 'alert' : 'status'}">${esc(text)}</div>`
   const demo = html => `<details class="demo"><summary>离线演示 · 切换情形</summary>${row(html)}</details>`
   const pick = (key, labels, index) => `<div class="choices">${labels.map((l, i) => btn(key + ':' + i, l, '', `aria-pressed="${index === i}"`)).join('')}</div>`
-  const option = (id, current) => `<option value="${id}" ${id === current ? 'selected' : ''}>${person(id)} · ${badge(id)}</option>`
+  const option = (id, current) => `<option value="${id}" ${id === current ? 'selected' : ''}>${[person(id), badge(id), agents[id][2]].filter(Boolean).join(' · ')}</option>`
   const check = (key, text, on, disabled = false) => `<label><input type="checkbox" data-opt="${key}" ${on ? 'checked' : ''} ${disabled ? 'disabled' : ''}>${text}</label>`
   const title = text => `<h2 tabindex="-1" data-heading>${esc(text)}</h2>`
   const log = (t, text) => t.history.push(text)
@@ -165,6 +165,13 @@ document.addEventListener('DOMContentLoaded', () => {
     openSheet('调整方案', '', true)
     redrawEditor()
   }
+  function validSelection(t) {
+    const ids = [...t.ids]
+    if (t.extra != null) ids.push(t.extra)
+    if (t.auto) ids.push(t.alt)
+    const candidates = people(t)
+    return new Set(ids).size === ids.length && ids.every(id => candidates.includes(id) && id !== t.unavailable)
+  }
   function redrawEditor(key) {
     const t = edit, box = $('dialog.t22 section'), delegation = t.mode === 2
     if (delegation && t.locks[1]) t.extra = null
@@ -181,18 +188,19 @@ document.addEventListener('DOMContentLoaded', () => {
         <small>可读：${esc(reads(t, i).join('、'))}。${flow(t, i)}。</small></div>`
     }).join('')
     const fileFields = task().files.length > 1 ? `<details ${key?.startsWith('file') ? 'open' : ''}><summary>调整可读资料 · 仅本事项已关联版本</summary><div class="stack">${t.files.map((id, i) => `<label class="field">${sources[notice(t) ? 'notice' : 'campaign'][i][0]}<select data-opt="file:${i}">${task().files.map((f, j) => `<option value="${j}" ${f === id ? 'selected' : ''}>${esc(asset(f)?.name)} v1</option>`).join('')}</select></label>`).join('')}</div></details>` : ''
-    const disabled = t.ids.includes(t.unavailable) || t.extra === t.unavailable && t.extra != null
-    box.innerHTML = `${pick('mode', modes, t.mode)}<p class="hint">${t.mine ? '可混选我的与对外接单的好汉。' : '你没有自有好汉，也可直接选对外接单的好汉。'}同一人只占一个位置。</p>
+    const disabled = !validSelection(t), rejected = t.issue === 'none'
+    box.innerHTML = `${pick('mode', modes, t.mode)}<p class="hint">${t.mine ? '可混选我的与对外接单的好汉。' : '你没有自有好汉，也可直接选对外接单的好汉。'}同一人只占一个位置。单人承办状态仅供参考，能否分工以团队预览为准。</p>
       ${fileFields}${fields}
       ${delegation ? `<div class="stack panel"><h3>招募范围 · 最多 ${t.ids.length} 人</h3>
         <label class="field">${roles(t)[1]}还可选（只招一人）<select data-opt="extra" ${t.locks[1] ? 'disabled' : ''}><option value="">${t.locks[1] ? '解锁后可添加候选' : '仅限上方人选'}</option>${options(candidates.filter(n => !t.ids.includes(n)), t.extra)}</select></label>
         <label class="field">总预算上限（文，含服务费）<input inputmode="numeric" data-opt="limit" value="${esc(t.limit)}" maxlength="6"></label>
-        <small>当前组合 ${price(t)} 文。仅限本事项，示例当日 12:00 前有效。未签约可撤回。</small></div>` : ''}
+        <small>${rejected ? '暂无报价。' : `当前组合 ${price(t)} 文。`}仅限本事项，示例当日 12:00 前有效。未签约可撤回。</small></div>` : ''}
       <div class="line">${check('auto', '允许同价自动替补 · ' + roles(t)[1], t.auto, !autoEligible(t))}
       ${!autoEligible(t) ? '<small>需先解除该人选锁定，并留出合格替补。</small>' : ''}
-      ${t.auto ? `<label class="field">仅允许以下替补<select data-opt="alt">${options(unused(t), t.alt)}</select></label>${replacement(t)}` : ''}</div>
-      ${disabled ? note('请重新选择已停止接单的好汉，其他选择已保留。', true) : ''}<div role="alert" data-edit-error></div>
-      ${btn('preview', '重新预览 · 不签约', 'primary', disabled ? 'disabled' : '')}${btn('close', '放弃调整')}`
+      ${t.auto ? `<label class="field">仅允许以下替补<select data-opt="alt">${options(unused(t), t.alt)}</select></label>${rejected ? '' : replacement(t)}` : ''}</div>
+      ${disabled ? note('请检查重复或已停止接单的人选，其他选择已保留。', true) : ''}<div role="alert" data-edit-error></div>
+      ${btn('preview', '重新预览 · 不签约', 'primary', disabled ? 'disabled' : '')}${btn('close', '放弃调整')}
+      ${disabled ? '' : demo(btn('preview-none', '预览返回无合格组合'))}`
     focus(key ? $(`[data-opt="${key}"]`, box) : $('[aria-pressed=true]', box))
   }
   function changeOption(el) {
@@ -209,10 +217,22 @@ document.addEventListener('DOMContentLoaded', () => {
     else if (key === 'limit') { edit.limit = el.value; return } else edit[key] = el.value === '' ? null : n
     redrawEditor(el.dataset.opt)
   }
-  function preview(t) {
+  function preview(t, simulateNone = false) {
+    if (!edit || !validSelection(edit)) return
+    if (new Set(edit.files).size !== 2 || edit.files.some(id => !task().files.includes(id) || asset(id)?.type !== 'text')) {
+      $('[data-edit-error]').textContent = '请选择两份不同的有效文字资料。'
+      return
+    }
+    // The URL fixture always refuses. A one-off rejection holds for the same lineup, even after changing modes.
+    const sameLineup = edit.ids.every((id, i) => id === t.ids[i])
+    const rejected = simulateNone || params.get('team') === 'none' || (t.issue === 'none' && sameLineup)
     if (edit.mode === 2 && (!/^[1-9]\d{0,5}$/.test(edit.limit) || Number(edit.limit) < price(edit))) {
-      $('[data-edit-error]').textContent = `当前组合需 ${price(edit)} 文，超出上限或金额无效。可另选组合或修改预算。`
+      $('[data-edit-error]').textContent = rejected || t.issue === 'none' ? '请检查预算上限后重新预览。' : `当前组合需 ${price(edit)} 文，超出上限或金额无效。可另选组合或修改预算。`
       return focus($('[data-opt=limit]'))
+    }
+    if (rejected) {
+      Object.assign(t, edit, { issue: 'none', invalid: false, side: 1, notice: '已重新预览，保留本次选择。' })
+      closeSheet(); return repaint()
     }
     const changes = edit.ids.flatMap((id, i) => id === t.ids[i] ? [] : [person(t.ids[i]) + ' → ' + person(id)])
     if (edit.files.some((f, i) => f !== t.files[i])) changes.push('可读资料已变更')
@@ -226,10 +246,17 @@ document.addEventListener('DOMContentLoaded', () => {
     return `<div class="stack note"><strong>指定主责：${person(t.ids[0])} · 最多 ${t.ids.length} 人 / ${esc(t.limit)} 文</strong>
       <p>仅此一单，示例当日 12:00 到期。按所列人选和转交范围招募。该组合报价 ${price(t)} 文（含服务费 ${t.ids.length === 3 ? 9 : 7} 文，费率 5%）。招募时不读资料。符合条件即签约，按实际总价预占并开始办理，不再二次确认。</p></div>`
   }
+  function noCombination(t) {
+    const selection = t.invalid ? `点名主责：${person(t.named)}（暂不能接单）` : `主责：${person(t.ids[0])} · 协办：${t.ids.slice(1).map(person).join('、')}`
+    return `${note('团队预览未找到合格组合。本次没有报价，未签约、未占款，也未授权招募。', true)}
+      <p>${modes[t.mode]} · ${selection}</p>
+      <p class="hint">能否分工以团队预览为准。刷新会保留当前选择，不一定有新的人选。调整分工后需重新预览，也可先返回事项。</p>
+      ${t.notice ? note(t.notice) : ''}
+      ${row(btn('refresh-people', '刷新人选') + btn('adjust', '调整分工') + btn('retry', '重新预览', 'primary') + button('返回事项', 'complete-page-back', 'data-page="tasks"'))}`
+  }
   function offer(t) {
     const n = t.ids.length, delegated = t.mode === 2
     const reasons = {
-      none: '暂无足够的合格人选，未安排办理。可选单人或稍后查找其他接单好汉。',
       unpriced: '暂时无法报价，不能确认。人选与资料已保留。',
       stale: '人选或资料已变化，旧方案失效。请核对后重新预览。',
       limit: '目前最多 2 人，不能漏掉常见问题。可选单人或等名额开放。',
@@ -254,18 +281,19 @@ document.addEventListener('DOMContentLoaded', () => {
     const controls = pick('mode', modes, t.mode)
     if (t.files.length < 2 || inputs(t).includes('资料已失效')) return note(`请先关联${notice(t) ? '初版和变更单' : '产品简报和品牌限制'}两份资料，再预览分工。`, true) + btn('files', '选择资料')
     if (t.files.some(id => asset(id)?.type !== 'text')) return note('分工示例只支持文字资料。请改选两份文本后重新预览。', true) + btn('files', '选择文字资料')
+    if (t.issue === 'none') return noCombination(t)
     if (t.invalid) return note(`点名的${person(t.named)}暂不能接单。没有替你换人，请手选主责。`, true) + btn('mode:1', '我来选人')
-    if (t.issue) return note(reasons[t.issue], true) + (t.issue === 'stale' ? btn('adjust', '调整方案') : btn('retry', t.issue === 'none' ? '查找其他可接单好汉' : '重新预览'))
+    if (t.issue) return note(reasons[t.issue], true) + (t.issue === 'stale' ? btn('adjust', '调整方案') : btn('retry', '重新预览'))
     return `${controls}${t.notice ? note(t.notice) : ''}${roster(t)}${delegated ? mandate(t) : ledger(t)}${replacement(t)}
       <p class="hint">${delegated ? '授权不是扣款。' : '确认即预占并开始，验收扣款，取消全退。'}</p>
       ${row(btn('adjust', '调整方案') + btn(delegated ? 'grant' : 'confirm', delegated ? `授权主责 · 最多 ${n} 人 / ${esc(t.limit)} 文` : `确认 ${n} 人办理 · 共 ${price(t)} 文`, 'primary'))}
-      ${demo(btn('none', '无合格人选') + btn('unpriced', '暂无报价') + btn('stale', '协办停止接单') + btn('funds', '余额不足') + (n === 3 ? btn('limit', '上限降至两人') : '') + (delegated ? '' : btn('unknown', '确认超时')))}`
+      ${demo(btn('none', '无合格组合') + btn('unpriced', '暂无报价') + btn('stale', '协办停止接单') + btn('funds', '余额不足') + (n === 3 ? btn('limit', '上限降至两人') : '') + (delegated ? '' : btn('unknown', '确认超时')))}`
   }
   function proposal(t) {
     const choosing = t.stage === 'choose', unavailable = t.issue || t.invalid || t.files.length < 2
     return `<section class="stack panel">${title(goals(t).join('、'))}
       ${t.linked ? note('关联新事项 · 原预占已释放，按新报价独立确认。') : ''}
-      ${choosing ? pick('side', [t.only ? '单人 · 暂不可用' : `单人办理 · ${single(t)} 文`, unavailable ? '分工办理' : `分工办理 · ${price(t)} 文`], t.only && !t.side ? -1 : t.side) : ''}
+      ${choosing ? pick('side', [t.only ? '单人 · 暂不可用' : t.side && t.issue === 'none' ? '单人办理' : `单人办理 · ${single(t)} 文`, unavailable ? '分工办理' : `分工办理 · ${price(t)} 文`], t.only && !t.side ? -1 : t.side) : ''}
       ${offer(t)}</section>
       <section class="stack panel"><div class="row spread"><strong>原需求</strong>${choosing ? btn('edit', '修改需求', 'link') : ''}</div><p>${esc(task().description)}</p>
       <div class="row">${task().files.map((id, i) => btn('source:' + i, esc(asset(id)?.name || '失效资料'))).join('')}${choosing ? btn('files', '选择资料', 'link') : ''}</div>
@@ -459,6 +487,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   function action(el) {
     const [key, value, item] = el.dataset.t22.split(':'), i = Number(value), t = plan()
+    if (t?.issue === 'none' && ['confirm', 'grant', 'unknown', 'lookup', 'consume', 'race'].includes(key)) return
     switch (key) {
       case 'close': return closeSheet()
       case 'examples': return exampleDialog()
@@ -478,9 +507,14 @@ document.addEventListener('DOMContentLoaded', () => {
         edit.mode = i; return redrawEditor()
       case 'adjust': return adjust(t.mode)
       case 'preview': return preview(t)
-      case 'none': case 'unpriced': case 'limit': case 'funds': case 'budget': t.issue = key; break
+      case 'preview-none': return preview(t, true)
+      case 'none': t.issue = 'none'; t.notice = ''; break
+      case 'refresh-people':
+        t.notice = '已刷新人选，原选择已保留。尚未重新预览。'; break
+      case 'unpriced': case 'limit': case 'funds': case 'budget': t.issue = key; break
       case 'stale': t.unavailable = t.ids[1]; t.issue = key; break
       case 'retry': {
+        if (t.issue === 'none') { t.notice = '已重新预览，仍无合格组合。原选择已保留。'; break }
         el.disabled = true
         el.setAttribute('aria-busy', 'true')
         el.textContent = '正在重新核对人选与报价…'
