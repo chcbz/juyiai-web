@@ -82,6 +82,57 @@ describe('team-2 actual page consumers', () => {
       expect(Object.keys(calls[1].body).sort()).to.deep.equal(['assignments', 'planDigest', 'planId', 'quoteId', 'requirementRevision', 'taskVersion'])
     } finally { wrapper.unmount() }
   })
+  for (const drift of [false, true]) {
+    it(`can preview a mandate with recommendations disabled; fee revision drift=${drift}`, async () => {
+      const calls = []
+      const team = { options: { ...options, feeRevision: '3' }, candidates, clockOffset: 0, submit: async (op, body) => {
+        calls.push({ op, body })
+        if (op === 'PREVIEW') {
+          if (body.mode === 'RECOMMENDED') return { available: false, reasons: ['TEAM_UNAVAILABLE'] }
+          return { ...view, assignments, available: true, pricing: { ...pricing, feeRevision: drift ? '4' : '3' },
+            quoteId: 'never-sign-this', planDigest: 'a'.repeat(64), requirementRevision: '3',
+            replacementPolicy: body.replacementPolicy, expiresAtMs: String(Date.now() + 60000) }
+        }
+        if (op === 'MANDATE_PREVIEW') return { feeRevision: '3', scopeDigest: 'b'.repeat(64), maxTotalWen: '180', maxMembers: 2,
+          expiresAtMs: body.expiresAtMs, candidateViews: participantsView.map(row => ({ ...row, template: template.template })) }
+      } }
+      const wrapper = mount(load('HallTeamOrder', { HallTeamTerms: load('HallTeamTerms') }), { props: { team } })
+      try {
+        await wrapper.get('select').setValue(template.template)
+        await wrapper.findAll('button').find(b => b.text() === '授权主责招募').trigger('click')
+        await wrapper.findAll('select')[1].setValue('0')
+        await wrapper.get('[aria-label="社群文案人选"]').setValue('a0')
+        await wrapper.get('input[value="a1"]').setValue(true)
+        await wrapper.get('[inputmode="numeric"]').setValue('180')
+        const deadline = new Date(Date.now() + 3600000)
+        await wrapper.get('input[type="datetime-local"]').setValue(new Date(+deadline - deadline.getTimezoneOffset() * 60000).toISOString().slice(0, 16))
+        await wrapper.get('form').trigger('submit'); await flushPromises()
+        expect(calls[0].body.mode).to.equal('MANUAL')
+        expect(calls[0].body.preferences).to.deep.equal(assignments)
+        if (drift) {
+          expect(calls).to.have.length(1)
+          expect(wrapper.text()).to.include('费率').and.not.include('确认授权主责招募一次')
+          return
+        }
+        expect(calls.map(c => c.op)).to.deep.equal(['PREVIEW', 'MANDATE_PREVIEW'])
+        expect(wrapper.text()).to.include('最多 180 文').and.include('5%')
+        await wrapper.get('button.primary').trigger('click'); await flushPromises()
+        expect(calls.map(c => c.op)).to.deep.equal(['PREVIEW', 'MANDATE_PREVIEW', 'MANDATE'])
+        expect(calls[2].body.allowedCandidates).to.deep.equal(assignments.map(row => ({ template: template.template, ...row })))
+        expect(calls[2].body).not.to.have.property('quoteId')
+        expect(calls[2].body).not.to.have.property('preferences')
+      } finally { wrapper.unmount() }
+    })
+  }
+  it('samples only distinct authorized agents for fees, without mutating the mandate or using alternates', () => {
+    const slots = ['copy', 'story', 'faq']
+    const allowed = [['copy', 'x'], ['story', 'y'], ['story', 'z'], ['faq', 'y']].map(([slot, agentId]) => ({ slot, agentId }))
+    const before = JSON.stringify(allowed)
+    expect(wire.mandateFeeSample(slots, allowed, [])).to.deep.equal([allowed[0], allowed[2], allowed[3]])
+    expect(wire.mandateFeeSample(slots, allowed, [{ slot: 'story', agentId: 'z' }])).to.equal(null)
+    expect(wire.mandateFeeSample(slots, allowed.slice(1), [])).to.equal(null)
+    expect(JSON.stringify(allowed)).to.equal(before)
+  })
   it('retains only lookup coordinates, blocks double post and recovers the exact key across re-entry', async () => {
     const p = props(), calls = [], scope = Vue.effectScope()
     const api = { execute: async req => {
