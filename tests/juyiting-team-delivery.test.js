@@ -4,6 +4,8 @@ import { parse, compileScript } from '@vue/compiler-sfc'
 import { mount, flushPromises } from '@vue/test-utils'
 import * as Vue from 'vue'
 import { useHallTeamDelivery } from '../src/composables/juyiting/useHallTeamDelivery.js'
+import { useTaskWorkspace } from '../src/composables/juyiting/useTaskWorkspace.js'
+import { useTaskWorkspaceBinding } from '../src/composables/juyiting/useTaskWorkspaceBinding.js'
 import * as wire from '../src/composables/juyiting/hallTeamDelivery.js'
 import { reviewVersion } from '../src/composables/juyiting/hallDeliveryReviewIntent.js'
 
@@ -27,6 +29,31 @@ function load (name, children = {}) {
     .replace(/^import\s*\{([^}]+)\} from .*$/gm, (_, keys) => `const {${keys.replace(/ as /g, ': ')}} = deps`)
     .replace(/^import (\w+) from .*$/gm, 'const $1 = deps.$1').replace('export default', 'return')
   return new Function('deps', script)({ ...Vue, ...wire, reviewVersion, ...children })
+}
+const missing = () => Object.assign(new Error('not found'), { status: 404 })
+function lostOperation () {
+  const calls = []
+  const api = { execute: async req => {
+    calls.push(req)
+    if (req.url.endsWith('/options')) return envelope(options)
+    if (req.method === 'POST') throw new Error('lost')
+    throw missing()
+  } }
+  return { api, chat: api, calls }
+}
+function delivery (deps) {
+  const terms = { HallTeamTerms: load('HallTeamTerms') }
+  return load('HallTeamDelivery', {
+    useHallTeamDelivery: (props, hooks) => useHallTeamDelivery(props, { ...hooks, ...deps }),
+    HallTeamOrder: load('HallTeamOrder', terms), HallTeamProgress: load('HallTeamProgress', terms)
+  })
+}
+async function openDelivery (wrapper) {
+  const dialog = wrapper.get('dialog').element
+  dialog.showModal = () => { dialog.open = true }
+  await wrapper.get('section.team > button').trigger('click')
+  await flushPromises()
+  expect(dialog.open).to.equal(true)
 }
 describe('team-2 actual page consumers', () => {
   beforeEach(() => sessionStorage.clear())
@@ -75,6 +102,131 @@ describe('team-2 actual page consumers', () => {
       const lookup = calls.find(r => r.url.endsWith('/operations/request'))
       expect(lookup.headers).to.deep.equal({ 'Team-Protocol': 'team-2', 'Team-Operation': 'CONFIRM', 'Idempotency-Key': calls[1].headers['Idempotency-Key'] })
     } finally { scope.stop() }
+  })
+  for (const op of ['PREVIEW', 'MANDATE_PREVIEW', 'SWAP_PREVIEW']) {
+    it(`allows explicitly discarding only the unresolved ${op} after re-entry and a missing lookup`, async () => {
+      const p = props(), deps = lostOperation(), scope = Vue.effectScope()
+      const team = scope.run(() => useHallTeamDelivery(p, deps))
+      try {
+        await flushPromises()
+        const post = team.submit(op, { private: 'inputs' })
+        team.discardPreview()
+        await post
+        const saved = sessionStorage.getItem(sessionStorage.key(0))
+        expect(JSON.parse(saved)).to.deep.equal({ op, key: deps.calls[1].headers['Idempotency-Key'] })
+        p.active = false; p.active = true; await flushPromises()
+        const lookup = deps.calls.find(r => r.url.endsWith('/operations/request'))
+        expect(lookup.method).to.equal('GET')
+        expect(lookup.headers).to.include({ 'Team-Operation': op, 'Idempotency-Key': JSON.parse(saved).key })
+        expect(team.locked.value).to.equal(true)
+        expect(team.submit(op, {})).to.equal(undefined)
+        team.discardPreview()
+        expect(sessionStorage.length).to.equal(0)
+        expect(team.locked.value).to.equal(false)
+        expect(deps.calls.filter(r => r.method === 'POST')).to.have.length(1)
+        await team.submit(op, { other: 'inputs' })
+        const posts = deps.calls.filter(r => r.method === 'POST')
+        expect(posts).to.have.length(2)
+        expect(posts[1].headers['Idempotency-Key']).not.to.equal(JSON.parse(saved).key)
+        expect(posts[1].data).to.deep.equal({ other: 'inputs' })
+      } finally { scope.stop() }
+    })
+  }
+  it('does not remove a different operation that took over the preview slot', async () => {
+    const scope = Vue.effectScope()
+    const team = scope.run(() => useHallTeamDelivery(props(), lostOperation()))
+    try {
+      await flushPromises(); await team.submit('PREVIEW', {})
+      const slot = sessionStorage.key(0), other = JSON.stringify({ op: 'CONFIRM', key: '0123456789abcdef' })
+      sessionStorage.setItem(slot, other)
+      team.discardPreview()
+      expect(sessionStorage.getItem(slot)).to.equal(other)
+      expect(team.locked.value).to.equal(true)
+      expect(team.notice.value).to.include('重新进入')
+    } finally { scope.stop() }
+  })
+  it('offers a usable discard button outside the locked form, without replaying the preview', async () => {
+    const deps = lostOperation()
+    deps.api.get = async () => ({ items: candidates, nextAfterAgentId: null })
+    const wrapper = mount(delivery(deps), { props: { ...props(), assignable: true } })
+    try {
+      await flushPromises(); await openDelivery(wrapper)
+      await wrapper.get('select').setValue(template.template)
+      await wrapper.findAll('select')[1].setValue('0')
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      await wrapper.findAll('button').find(b => b.text() === '查询原操作').trigger('click'); await flushPromises()
+      const discard = wrapper.findAll('button').find(b => b.text() === '放弃本次预览')
+      expect(discard.element.closest('fieldset[disabled]')).to.equal(null)
+      await discard.trigger('click')
+      expect(wrapper.get('fieldset.content').attributes('disabled')).to.equal(undefined)
+      expect(wrapper.text()).to.include('重新预览')
+      expect(wrapper.emitted('exclusive').at(-1)).to.deep.equal([false])
+      expect(deps.calls.filter(r => r.method === 'POST')).to.have.length(1)
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(deps.calls.filter(r => r.method === 'POST')).to.have.length(2)
+    } finally { wrapper.unmount() }
+  })
+  it('restores the order form after a committed preview lookup without reusing a quote', async () => {
+    const p = props(), scope = Vue.effectScope()
+    sessionStorage.setItem('cyf.hall.team-2:["owner","t"]', JSON.stringify({ op: 'PREVIEW', key: '0123456789abcdef' }))
+    const api = { execute: async req => req.url.endsWith('/options') ? envelope(options) : envelope({ state: 'COMMITTED', operationId: 'old' }) }
+    const team = scope.run(() => useHallTeamDelivery(p, { api }))
+    try {
+      await flushPromises()
+      expect(team.pending.value).to.equal(null)
+      expect(team.receipt.value).to.equal(null)
+      expect(team.options.value?.templates).to.deep.equal([template])
+    } finally { scope.stop() }
+  })
+  for (const op of ['CONFIRM', 'MANDATE', 'SWAP_CONFIRM', 'REVOKE', 'CONTROL', 'ANSWER', 'REVISE', 'CANCEL']) {
+    it(`keeps ${op} locked and never posts again when recovery cannot establish the outcome`, async () => {
+      const p = props(), deps = lostOperation(), scope = Vue.effectScope()
+      p.thread = 'thread'
+      const team = scope.run(() => useHallTeamDelivery(p, deps))
+      try {
+        await flushPromises(); await team.submit(op, { private: 'inputs' })
+        const saved = sessionStorage.getItem(sessionStorage.key(0))
+        p.active = false; p.active = true; await flushPromises()
+        await team.check()
+        team.discardPreview()
+        expect(team.pendingPreview.value).to.equal(false)
+        expect(team.notice.value).to.include('不要重复提交')
+        expect(sessionStorage.getItem(sessionStorage.key(0))).to.equal(saved)
+        expect(team.locked.value).to.equal(true)
+        expect(team.submit(op, {})).to.equal(undefined)
+        expect(team.submit('PREVIEW', {})).to.equal(undefined)
+        expect(deps.calls.filter(r => r.method === 'POST')).to.have.length(1)
+        const reads = deps.calls.filter(r => r.url.endsWith('/request'))
+        expect(reads).to.have.length(op === 'CANCEL' ? 0 : 2)
+        for (const req of reads) expect(req.headers['Idempotency-Key']).to.equal(JSON.parse(saved).key)
+      } finally { scope.stop() }
+    })
+  }
+  it('opens signed team progress without ASSIGN after the legacy workspace and stream return 404', async () => {
+    const calls = []
+    const api = { execute: async req => {
+      calls.push(req.url)
+      if (req.url === '/tasks/t/team/options') return envelope({ ...options, activePlan: true, templates: [] })
+      if (req.url === '/tasks/t/team') return envelope({ ...view, status: 'running' })
+      throw missing()
+    } }
+    const stream = handlers => ({ open: () => handlers.onError({ error: missing() }), close: () => {} })
+    const selectedTask = Vue.ref({ ...props().task, assignedAgentIds: ['a0', 'a1'] })
+    const taskWorkspace = useTaskWorkspace({ agentApi: api })
+    const binding = useTaskWorkspaceBinding({ selectedTask, selectedAgent: Vue.ref(null), taskWorkspace })
+    const wrapper = mount(delivery({ api, stream }), { props: { ...props(), task: selectedTask.value, assignable: false } })
+    try {
+      await flushPromises()
+      binding.selectExplicitActor({ agentId: 'a0' })
+      await flushPromises()
+      expect(taskWorkspace.error.value?.status).to.equal(404)
+      expect(selectedTask.value?.id).to.equal('t')
+      expect(wrapper.get('section.team > button').text()).to.include('分工进展')
+      await openDelivery(wrapper)
+      expect(wrapper.text()).to.include('已预占，尚未扣除')
+      expect(wrapper.emitted('exclusive').at(-1)).to.deep.equal([true])
+      expect(calls).to.deep.equal(['/tasks/t/team/options', '/tasks/t/team', '/agent/tasks/t/workspace'])
+    } finally { wrapper.unmount(); binding.dispose() }
   })
   it('rejects late identity reads and old event cursors; does not use an implicit roster actor', async () => {
     const p = props(), scope = Vue.effectScope()

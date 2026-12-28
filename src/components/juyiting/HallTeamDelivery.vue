@@ -20,6 +20,12 @@
       <header><button type="button" @click="dialog.close()">返回</button><b>分工与交付</b><button type="button" :disabled="team.busy || team.reading" @click="team.check">{{ team.pending ? '查询原操作' : '刷新' }}</button></header>
       <div v-if="opened" class="body">
         <p v-if="feedback" role="status">{{ feedback }}</p>
+        <button
+          v-if="team.pendingPreview"
+          type="button"
+          :disabled="disabled || team.busy || team.reading || team.stale"
+          @click="team.discardPreview"
+        >放弃本次预览</button>
         <fieldset :disabled="team.locked || disabled" class="content">
           <HallTeamProgress
             v-if="snapshot"
@@ -55,7 +61,9 @@ const snapshot = computed(() => team.snapshot)
 const waiting = computed(() => team.mandate?.status === 'ACTIVE' || (!team.mandate && team.options?.activeMandateId))
 const visible = computed(() => props.active && (team.pending || snapshot.value || waiting.value || team.options?.activePlan ||
   (props.assignable && team.options?.templates.length)))
-const feedback = computed(() => team.busy || team.reading ? '正在核对分工…' : team.pending ? team.notice || '结果待核对，请查询原操作。'
+const feedback = computed(() => team.busy || team.reading ? '正在核对分工…'
+  : team.pendingPreview && team.stale ? '暂时无法核对当前分工，请稍后查询原操作。'
+  : team.pending ? team.notice || '结果待核对，请查询原操作。'
   : team.stale ? '进展暂时无法核对，请刷新。' : team.notice || (team.disconnected ? '实时更新已中断，请刷新核对。' : ''))
 const dialog = ref(null), trigger = ref(null), opened = ref(false)
 watch(() => Boolean(team.pending || waiting.value || snapshot.value || team.options?.activePlan), value => emit('exclusive', value), { immediate: true, flush: 'sync' })
@@ -64,8 +72,10 @@ async function open () {
   opened.value = true
   await nextTick()
   dialog.value?.showModal()
-  if (!snapshot.value && !waiting.value && !team.pending) void team.loadCandidates()
 }
+watch(() => opened.value && team.options && !snapshot.value && !waiting.value && !team.pending, ready => {
+  if (ready && !team.candidates.length) void team.loadCandidates()
+})
 function close () { opened.value = false; trigger.value?.focus() }
 function forward (event, payload) { dialog.value.close(); emit(event, payload) }
 </script>

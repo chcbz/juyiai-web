@@ -10,7 +10,9 @@ const routes = {
   MANDATE: 'mandates', MANDATE_PREVIEW: 'mandate-previews', SWAP_PREVIEW: 'replacement-previews', SWAP_CONFIRM: 'replacement-confirmations'
 }
 const protocol = { 'Team-Protocol': 'team-2' }
-const unknown = '结果尚不明确，请查询原操作，不要重新提交。'
+const isPreview = op => ['PREVIEW', 'MANDATE_PREVIEW', 'SWAP_PREVIEW'].includes(op)
+const unknown = '尚未核实结果，查不到记录不代表操作失败。请稍后查询原操作，核对分工、授权和资金记录，不要重复提交。仍查不到请联系支持。'
+const previewUnknown = '暂未查到预览结果。预览不会签约、授权、换人或扣费，可查询原操作，也可放弃后重新预览。'
 const mark = s => [s.planId, s.generation, s.controlVersion, s.assignmentRevision].join(':')
 const invalid = () => { throw new Error('暂时无法核对分工。') }
 const enc = encodeURIComponent
@@ -24,6 +26,7 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
   const receipt = shallowRef(null), clockOffset = ref(0)
   const scope = computed(() => props.active && props.identityScope && props.task?.id
     ? JSON.stringify([props.identityScope, props.task.id]) : '')
+  const pendingPreview = computed(() => isPreview(pending.value?.op))
   const locked = computed(() => busy.value || reading.value || Boolean(pending.value) || stale.value)
   let controller, channel, timer, backoff, actor, cursor, queued, serial = 0, readToken = 0, slot, cache, taskId, base, after
   const current = token => token === serial && !controller.signal.aborted
@@ -34,9 +37,17 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
     return data
   }
   const read = async path => verify(await request(base + path))
-  const clearIntent = () => {
+  const clearIntent = ({ requireMatch = false } = {}) => {
     if (cache?.getItem(slot) === JSON.stringify(pending.value)) cache.removeItem(slot)
+    else if (requireMatch) invalid()
     pending.value = null
+  }
+  function discardPreview () {
+    if (!scope.value || !pendingPreview.value || busy.value || reading.value || stale.value) return
+    try {
+      clearIntent({ requireMatch: true })
+      notice.value = '已放弃本次预览，请核对选择后重新预览。'
+    } catch { notice.value = '无法核对本地记录，请重新进入事项查询原操作。' }
   }
   const invalidate = () => {
     if (busy.value || reading.value) queued = true
@@ -106,7 +117,7 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
         if (next.holdState === 'HELD' && lead?.agentId) connect(lead.agentId)
         else stopStream()
         if (previous && mark(previous) !== mark(next)) receipt.value = null
-        if (previous && previous.assignmentRevision !== next.assignmentRevision) notice.value = '人员已调整，请核对当前名单、资料和费用。'
+        if (!pending.value && previous && previous.assignmentRevision !== next.assignmentRevision) notice.value = '人员已调整，请核对当前名单、资料和费用。'
         if (pending.value?.op === 'CANCEL' && ['CAPTURED', 'RELEASED'].includes(next.holdState)) { clearIntent(); notice.value = '' }
         if (props.task.taskVersion !== next.taskVersion && previous?.taskVersion !== next.taskVersion) changed(next)
       }
@@ -154,23 +165,30 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
       if (!current(token)) return
       if (op !== 'CANCEL') {
         if (verify(result).state !== 'COMMITTED' || !result.operationId) invalid()
-        clearIntent()
-        if (op.includes('PREVIEW')) {
+        if (isPreview(op)) {
+          // A lookup restores no form or quote. Load current choices before releasing the recovery entry.
+          if (!post) {
+            await refresh()
+            if (!current(token) || stale.value) return
+          }
+          clearIntent()
           if (post) receipt.value = { op, result, body }
-          else notice.value = '已查到原预览，未签约。请重新选择并预览。'
+          else notice.value = '已查到原预览，请重新选择并预览。'
           return result
         }
+        clearIntent()
         notice.value = op === 'MANDATE' ? '已授权一次，等待招募，尚未预占。' : op === 'REVOKE'
           ? (result.status === 'CONSUMED' ? '已先签约，不能撤回。' : '授权已失效。') : '操作已受理，进度以最新事项为准。'
       }
       await refresh()
+      if (current(token) && pending.value?.op === 'CANCEL') notice.value = '取消和资金释放结果待核对，请稍后查询原操作，不要重复提交。'
       if (current(token) && snapshot.value) changed(snapshot.value)
       return result
     } catch (error) {
       if (!current(token)) return
       if (post && Object.hasOwn(teamErrors, error.code) && [400, 409, 429].includes(error.status)) {
         clearIntent(); notice.value = teamErrors[error.code]
-      } else notice.value = unknown
+      } else notice.value = isPreview(op) ? previewUnknown : unknown
       await refresh()
     } finally { if (current(token)) { busy.value = false; flush() } }
   }
@@ -220,5 +238,5 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
   watch(() => props.task?.taskVersion, () => { if (scope.value && !reading.value) invalidate() })
   onScopeDispose(dispose)
   return { snapshot, mandate, options, candidates, more, loadingPeople, peopleError, loadCandidates,
-    locked, busy, pending, notice, stale, disconnected, reading, receipt, clockOffset, refresh, submit, check }
+    locked, busy, pending, pendingPreview, discardPreview, notice, stale, disconnected, reading, receipt, clockOffset, refresh, submit, check }
 }
