@@ -141,6 +141,36 @@ describe('JYT-UX-W05 mounted overview and message projection', () => {
     } finally { wrapper.unmount() }
   })
 
+  it('fills only an empty editable request, without submitting, selecting materials or carrying it to another owner', async () => {
+    const calls = []
+    const wrapper = mount(load({ execute: async request => { calls.push(request); return response() } }), { props, attachTo: document.body })
+    try {
+      await settle()
+      const request = wrapper.get('.quick-request-input textarea')
+      const example = wrapper.get('.quick-example button')
+      expect(example.attributes('type')).to.equal('button')
+      expect(example.text()).to.include('社群预告 + 30 秒分镜')
+      await wrapper.setProps({ quickPending: true })
+      expect(example.element.disabled).to.equal(true)
+      await wrapper.setProps({ quickPending: false })
+      await example.trigger('click')
+      await settle()
+      expect(document.activeElement).to.equal(request.element)
+      expect(request.element.value).to.include('社群预告').and.include('30 秒').and.include('分镜').and.include('两份文字').and.include('不生成视频、不发布')
+      expect(wrapper.find('.quick-material-summary').exists()).to.equal(false)
+      expect(wrapper.get('.quick-material-open').element.disabled).to.equal(false)
+      await request.setValue('我的需求')
+      expect(wrapper.find('.quick-example').exists()).to.equal(false)
+      expect(wrapper.emitted('quick-request')).to.equal(undefined)
+      expect(calls.map(call => [call.method, call.url])).to.deep.equal([['GET', '/hall/overview']])
+      await wrapper.setProps({ identityScope: 'other-owner', identityEpoch: 2 })
+      await settle()
+      expect(request.element.value).to.equal('')
+      await wrapper.setProps({ messagesOnly: true })
+      expect(wrapper.find('.quick-example').exists()).to.equal(false)
+    } finally { wrapper.unmount() }
+  })
+
   const manyItems = () => {
     const data = response()
     for (const [source, type, action, times] of [
@@ -150,7 +180,7 @@ describe('JYT-UX-W05 mounted overview and message projection', () => {
     ]) {
       const part = data.sections.recent.partitions[source]
       Object.assign(part, { status: 'complete', errorCode: null, nextCursor: 'more', hasMore: true,
-        items: times.map(updatedAt => ({ ...summary(type, `item-${updatedAt}`, action), updatedAt })) })
+        items: times.map(updatedAt => ({ ...summary(type, `item-${updatedAt}`, action), phase: type === 'TASK' ? 'PENDING_ASSIGNMENT' : null, updatedAt })) })
       data.sourceStatus.recent[source] = { status: 'complete', errorCode: null }
     }
     return data
@@ -170,6 +200,37 @@ describe('JYT-UX-W05 mounted overview and message projection', () => {
       await wrapper.findAll('.overview-tabs button')[0].trigger('click')
       expect(rowTitles(wrapper)).to.deep.equal([9, 8, 7, 6, 5].map(n => `item-${n}`))
       expect(calls).to.have.length(1)
+    } finally { wrapper.unmount() }
+  })
+  it('ranks confirmed review and reconciliation before the home caps and in messages, opening only the exact existing task', async () => {
+    const data = manyItems()
+    const [blocked, review, unknown] = data.sections.recent.partitions.task.items
+    blocked.status.code = 'blocked'
+    blocked.phase = 'IN_PROGRESS'
+    review.status.code = unknown.status.code = 'reviewing'
+    review.phase = 'PENDING_ACCEPTANCE'
+    unknown.phase = 'UNKNOWN'
+    const task = { id: review.ref.sourceId, status: 'reviewing' }
+    const calls = []
+    const wrapper = mount(load({ execute: async req => {
+      calls.push([req.method, req.url])
+      return req.url === '/hall/overview' ? data : task
+    } }), { props })
+    try {
+      await settle()
+      expect(rowTitles(wrapper)).to.deep.equal(['item-1', 'item-6', 'item-9', 'item-8', 'item-7'])
+      expect(wrapper.findAll('.overview-aside-card button small').map(status => status.text())).to.deep.equal(['待验收', '状态待核对'])
+      await wrapper.findAll('.overview-tabs button')[1].trigger('click')
+      expect(rowTitles(wrapper)).to.deep.equal(['item-1', 'item-6', 'item-7', 'item-8', 'item-9'])
+      await wrapper.setProps({ messagesOnly: true })
+      expect(rowTitles(wrapper)).to.have.length(9)
+      expect(rowTitles(wrapper).slice(0, 2)).to.deep.equal(['item-1', 'item-6'])
+      expect(wrapper.text()).not.to.include('待答复')
+      expect(calls).to.deep.equal([['GET', '/hall/overview']])
+      await wrapper.get('.overview-item button').trigger('click')
+      await settle()
+      expect(calls).to.deep.equal([['GET', '/hall/overview'], ['GET', '/tasks/item-1']])
+      expect(wrapper.emitted('open-task')).to.deep.equal([[task, null]])
     } finally { wrapper.unmount() }
   })
   it('shows only the latest five archive rows descending across private and task sources', async () => {
@@ -401,6 +462,10 @@ describe('JYT-UX-W05 mounted overview and message projection', () => {
       expect(wrapper.get('.quick-material-summary').text()).not.to.include('另一份底稿')
       expect(wrapper.get('.quick-material-summary').text()).not.to.include('v3')
 
+      await wrapper.get('.quick-example button').trigger('click')
+      expect(wrapper.get('textarea').element.value).to.include('社群预告')
+      expect(wrapper.get('.quick-material-summary').text()).to.include('v2')
+      expect(wrapper.emitted('quick-request')).to.equal(undefined)
       await wrapper.get('textarea').setValue('整理活动方案')
       await wrapper.get('.overview-quick-request').trigger('submit')
       expect(wrapper.emitted('quick-request')[0][0]).to.deep.equal({ request: '整理活动方案', materials: [{ fileId: 'file-a', version: '2' }] })

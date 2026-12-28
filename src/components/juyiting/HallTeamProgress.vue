@@ -2,6 +2,25 @@
   <h3>{{ label(s.plan.template) }} · 第 {{ s.generation }} 轮</h3>
   <p>{{ label(s.mode) }} · {{ label(s.status) }}{{ s.paused ? ' · 已暂停新步骤，在途仍可完成' : '' }}</p>
   <p v-if="s.blockedReason" role="status">{{ label(s.blockedReason) }}，请核对进展或返回事项处理。</p>
+  <button v-if="needsAnswer && !discussion && !thread" type="button" @click="emit('discuss')">回原议事决定</button>
+  <template v-if="needsAnswer && thread">
+    <h3>合稿前请你决定</h3>
+    <fieldset v-for="f in s.question.fields" :key="f.fieldId">
+      <legend>{{ f.label }}</legend>
+      <label v-for="o in f.options" :key="o.optionId"><input
+        v-model="answers[f.fieldId]"
+        type="radio"
+        :name="f.fieldId"
+        :value="o.optionId"
+      />{{ o.label }}</label>
+    </fieldset>
+    <button
+      type="button"
+      class="primary"
+      :disabled="s.question.fields.some(f => !answers[f.fieldId])"
+      @click="answer"
+    >确认答复{{ s.paused ? '（继续暂停）' : '' }}</button>
+  </template>
   <ol>
     <li v-for="node in s.nodes" :key="node.workItemId">
       {{ label(node.nodeId) }} · {{ owner(node.nodeId) }} · {{ label(node.status) }}
@@ -27,6 +46,12 @@
       :candidates="team.candidates"
     />
   </details>
+  <button
+    v-if="can('ACCEPT') && s.deliveryRef"
+    type="button"
+    class="primary"
+    @click="emit('review', s)"
+  >查看成果并整批验收</button>
   <div class="row">
     <button
       v-for="action in controls"
@@ -37,24 +62,6 @@
   </div>
   <p v-if="can('RECOVER_FAILED')">仅重办失败项及后续依赖，其他已采纳成果保留。</p>
   <p v-if="can('DISABLE_REPLACEMENT')">关闭仅影响后续替补，不撤销已完成的调整。</p>
-  <template v-if="can('ANSWER') && s.question && thread">
-    <h3>合稿前请你决定</h3>
-    <fieldset v-for="f in s.question.fields" :key="f.fieldId">
-      <legend>{{ f.label }}</legend>
-      <label v-for="o in f.options" :key="o.optionId"><input
-        v-model="answers[f.fieldId]"
-        type="radio"
-        :name="f.fieldId"
-        :value="o.optionId"
-      />{{ o.label }}</label>
-    </fieldset>
-    <button
-      type="button"
-      class="primary"
-      :disabled="s.question.fields.some(f => !answers[f.fieldId])"
-      @click="answer"
-    >确认答复{{ s.paused ? '（继续暂停）' : '' }}</button>
-  </template>
   <template v-if="can('PREVIEW_REPLACEMENT')">
     <button v-if="!swapOpen" type="button" @click="swapOpen = true; team.loadCandidates()">查看替补</button>
     <fieldset v-else>
@@ -117,13 +124,7 @@
       @click="team.submit('REVISE', request)"
     >确认提交本轮修改</button>
   </details>
-  <button v-if="!discussion && s.holdState === 'HELD'" type="button" @click="emit('discuss')">{{ can('ANSWER') ? '回原议事决定' : revisable.length ? '回原议事提修改' : '进入原议事' }}</button>
-  <button
-    v-if="can('ACCEPT') && s.deliveryRef"
-    type="button"
-    class="primary"
-    @click="emit('review', s)"
-  >查看成果并整批验收</button>
+  <button v-if="!discussion && !needsAnswer && s.holdState === 'HELD'" type="button" @click="emit('discuss')">{{ revisable.length ? '回原议事提修改' : '进入原议事' }}</button>
   <template v-if="can('CANCEL')">
     <button v-if="!cancel" type="button" @click="cancel = true">取消事项</button>
     <fieldset v-else>
@@ -137,12 +138,13 @@
 </template>
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { impact, label, priced, revision, revisionExamples, revisionNodes, versionOf } from '../../composables/juyiting/hallTeamDelivery.js'
+import { impact, label, needsTeamAnswer, priced, revision, revisionExamples, revisionNodes, versionOf } from '../../composables/juyiting/hallTeamDelivery.js'
 import HallTeamTerms from './HallTeamTerms.vue'
 import HallTeamResults from './HallTeamResults.vue'
 const props = defineProps({ team: { type: Object, required: true }, thread: String, discussion: Boolean })
 const emit = defineEmits(['review', 'discuss'])
 const s = computed(() => props.team.snapshot)
+const needsAnswer = computed(() => needsTeamAnswer(props.team))
 const readingTarget = ref(null)
 const canRead = computed(() => !props.team.stale && s.value.deliveryRef?.deliveryId && ['HELD', 'CAPTURED'].includes(s.value.holdState))
 watch(() => [s.value, canRead.value, s.value.taskId, s.value.taskVersion, s.value.eventVersion, s.value.holdState,

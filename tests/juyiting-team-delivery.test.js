@@ -254,6 +254,59 @@ describe('team-2 actual page consumers', () => {
     const wrapper = mount(load('HallTeamProgress', { HallTeamTerms: load('HallTeamTerms') }), { props: { team, thread } })
     return { wrapper, calls, select: (id, checked = true) => wrapper.get(`input[value="${id}"]`).setValue(checked) }
   }
+  const question = { questionId: 'q', basisDigest: 'a'.repeat(64), fields: [
+    { fieldId: 'place', label: '地点', options: [{ optionId: 'a', label: '甲厅' }, { optionId: 'b', label: '乙厅' }] }
+  ] }
+  it('prioritizes a permitted question and returns to the original discussion without submitting', async () => {
+    const snapshot = { ...view, status: 'blocked', deliveryRef: null, question, allowedActions: ['ANSWER', 'PAUSE_NEW'] }
+    const calls = []
+    const api = { execute: async req => {
+      calls.push([req.method, req.url])
+      return req.url.endsWith('/options') ? envelope({ ...options, activePlan: true }) : envelope(snapshot)
+    } }
+    const wrapper = mount(delivery({ api, stream: () => ({ open () {}, close () {} }) }), { props: props() })
+    try {
+      await flushPromises()
+      expect(wrapper.get('section.team > button').text()).to.include('待答复')
+      await openDelivery(wrapper)
+      const dialog = wrapper.get('dialog').element
+      dialog.close = () => { dialog.open = false }
+      const back = wrapper.get('.content button')
+      expect(back.text()).to.equal('回原议事决定')
+      await back.trigger('click')
+      expect(wrapper.emitted('discuss')).to.deep.equal([[props().task]])
+      expect(calls).to.deep.equal([['GET', '/tasks/t/team/options'], ['GET', '/tasks/t/team']])
+    } finally { wrapper.unmount() }
+  })
+  it('requires both the current question and permission, and keeps the answer an explicit action in the thread', async () => {
+    const snapshot = { ...view, deliveryRef: null, question, allowedActions: ['ANSWER', 'PAUSE_NEW'] }
+    for (const patch of [{ stale: true }, { pending: { op: 'ANSWER' } }, { snapshot: { ...snapshot, question: null } },
+      { snapshot: { ...snapshot, allowedActions: [] } }, { snapshot: { ...snapshot, holdState: 'RELEASED' } }]) {
+      expect(wire.needsTeamAnswer({ snapshot, ...patch })).to.equal(false)
+    }
+    const { wrapper, calls, select } = progress({ question, deliveryRef: null, allowedActions: snapshot.allowedActions })
+    try {
+      const confirm = wrapper.get('button')
+      expect(confirm.text()).to.equal('确认答复')
+      expect(confirm.element.disabled).to.equal(true)
+      await select('a')
+      expect(calls).to.be.empty
+      await confirm.trigger('click')
+      expect(calls).to.deep.equal([{ op: 'ANSWER', body: { ...wire.versionOf(view), questionId: 'q', basisDigest: question.basisDigest,
+        choices: [{ fieldId: 'place', optionId: 'a' }] } }])
+    } finally { wrapper.unmount() }
+  })
+  it('offers the submitted batch before secondary controls, opening review without accepting it', async () => {
+    const { wrapper, calls } = progress({ status: 'reviewing', allowedActions: ['ACCEPT', 'PAUSE_NEW'] })
+    try {
+      const review = wrapper.get('button.primary')
+      expect(review.text()).to.equal('查看成果并整批验收')
+      expect(review.element.compareDocumentPosition(wrapper.get('.row button').element) & window.Node.DOCUMENT_POSITION_FOLLOWING).not.to.equal(0)
+      await review.trigger('click')
+      expect(wrapper.emitted('review')[0][0].deliveryRef).to.deep.equal(view.deliveryRef)
+      expect(calls).to.be.empty
+    } finally { wrapper.unmount() }
+  })
   it('fills only selected revision examples, keeps the outdoor choice and requires explicit confirmation', async () => {
     const { wrapper, calls, select } = progress()
     try {
