@@ -73,7 +73,7 @@ describe('team-2 formal results', () => {
     const wrapper = await showResults(purposes.map(purpose => ({ ...item(purpose, timeline), purpose })))
     try {
       expect(wrapper.findAll('h3').map(h => h.text().split(' · ')[1])).to.deep.equal([
-        '常见问答', '视频分镜', '社群文案', '活动通知', '通知依据', ...purposes.slice(5)
+        '常见问题', '分镜脚本', '社群文案', '通知正文', '依据', ...purposes.slice(5)
       ])
       expect(wrapper.findAll('details')).to.have.length(1)
       expect(wrapper.findAll('pre').map(p => p.element.textContent)).to.deep.equal(purposes.map(() => timeline))

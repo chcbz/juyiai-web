@@ -43,3 +43,52 @@ export async function readTeamResults (api, { taskId, deliveryId, expected }, si
     return { artifactId, purpose, text }
   }))
 }
+
+const purposeNames = new Map([
+  ['faq', '常见问题'], ['shots', '分镜脚本'], ['social', '社群文案'],
+  ['notice', '通知正文'], ['basis', '依据']
+])
+
+const shotFields = new Set(['startMs', 'endMs', 'visual', 'caption'])
+const unreadable = /(?![\t\n\r])[\p{Cc}\p{Cs}\p{Bidi_Control}]/u
+const readable = value => validText(value) && !unreadable.test(value)
+
+function seconds (ms) {
+  // Split decimal digits so even large safe integers retain exact milliseconds.
+  const digits = String(ms).padStart(4, '0')
+  const fraction = digits.slice(-3).replace(/0+$/, '')
+  return digits.slice(0, -3) + (fraction ? `.${fraction}` : '')
+}
+
+function shotPreview (text) {
+  let rows
+  try { rows = JSON.parse(text) } catch { return null }
+  if (!Array.isArray(rows) || !rows.length) return null
+
+  // JSON.parse folds duplicate keys and can round numeric literals. Count all
+  // members outside strings (including escaped keys) and require integer syntax.
+  const structure = text.replace(/"(?:[^"\\]|\\.)*"/g, '')
+  if (/[-.eE]/.test(structure) || structure.split(':').length - 1 !== rows.length * shotFields.size) return null
+
+  const shots = []
+  let cursor = 0
+  for (const row of rows) {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) return null
+    const keys = Object.keys(row)
+    if (keys.length !== shotFields.size || !keys.every(key => shotFields.has(key))) return null
+    const { startMs, endMs, visual, caption } = row
+    if (startMs !== cursor || !Number.isSafeInteger(endMs) || endMs <= startMs ||
+      !readable(visual) || !readable(caption)) return null
+    shots.push({ range: `${seconds(startMs)}–${seconds(endMs)} 秒`, visual, caption })
+    cursor = endMs
+  }
+  return shots
+}
+
+export function presentTeamResult (item) {
+  return {
+    ...item,
+    label: purposeNames.get(item.purpose) ?? item.purpose,
+    shots: item.purpose === 'shots' ? shotPreview(item.text) : null
+  }
+}
