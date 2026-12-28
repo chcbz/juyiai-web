@@ -203,6 +203,89 @@ describe('team-2 actual page consumers', () => {
       } finally { scope.stop() }
     })
   }
+  const peoplePage = (items, nextAfterAgentId = null) => ({
+    items: items.map(person => ({ ...person, providerDisplayName: null, availability: 'online' })), nextAfterAgentId
+  })
+  async function openOrder (pages) {
+    const calls = [], writes = []
+    const api = {
+      get: async (url, params) => { calls.push(params); return pages.shift() },
+      execute: async req => {
+        if (req.method === 'POST') { writes.push(req.data); throw missing() }
+        return envelope(options)
+      }
+    }
+    const wrapper = mount(delivery({ api }), { props: { ...props(), assignable: true } })
+    await flushPromises(); await openDelivery(wrapper)
+    await wrapper.get('select').setValue(template.template)
+    const click = async text => {
+      await wrapper.findAll('button').find(b => b.text() === text).trigger('click'); await flushPromises()
+    }
+    const ids = () => wrapper.findAll('select')[2].findAll('option').map(o => o.element.value).filter(Boolean)
+    return { wrapper, calls, writes, click, ids }
+  }
+  it('reloads exhausted candidates on explicit refresh and reopen, keeping the order and still-valid picks', async () => {
+    const { wrapper, calls, writes, click, ids } = await openOrder([
+      peoplePage(candidates.slice(0, 1)), peoplePage(candidates), peoplePage(candidates.slice(1)), peoplePage(candidates)
+    ])
+    try {
+      expect(ids()).to.deep.equal(['a0'])
+      await click('手动选人')
+      const selects = wrapper.findAll('select')
+      await selects[1].setValue('0'); await selects[2].setValue('a0')
+      await click('刷新')
+      expect(ids()).to.deep.equal(['a0', 'a1'])
+      expect(selects[2].element.value).to.equal('a0')
+      await selects[3].setValue('a1')
+      await click('刷新')
+      expect(ids()).to.deep.equal(['a1'])
+      expect(wrapper.findAll('select').map(s => s.element.value)).to.deep.equal([template.template, '0', '', 'a1'])
+      expect(wrapper.text()).to.include('核对人选')
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(writes).to.be.empty
+      await wrapper.get('dialog').trigger('close'); await openDelivery(wrapper)
+      await wrapper.get('select').setValue(template.template)
+      expect(ids()).to.deep.equal(['a0', 'a1'])
+      expect(calls).to.deep.equal(Array.from({ length: 4 }, () => ({ pageSize: 50 })))
+    } finally { wrapper.unmount() }
+  })
+  it('ignores a late page from before refresh, including its loading flag and cursor', async () => {
+    let finishOld, finishNew
+    const { wrapper, click, calls, ids } = await openOrder([
+      peoplePage(candidates.slice(0, 1), 'a0'), new Promise(resolve => { finishOld = resolve }),
+      new Promise(resolve => { finishNew = resolve })
+    ])
+    try {
+      await click('加载更多可接单好汉'); await click('刷新')
+      expect(calls).to.deep.equal([{ pageSize: 50 }, { pageSize: 50, afterAgentId: 'a0' }, { pageSize: 50 }])
+      finishOld(peoplePage([{ ...candidates[0], agentId: 'old' }], 'old')); await flushPromises()
+      expect(wrapper.text()).to.include('读取中…')
+      finishNew(peoplePage(candidates.slice(1))); await flushPromises()
+      expect(ids()).to.deep.equal(['a1'])
+      expect(wrapper.text()).not.to.include('加载更多可接单好汉')
+      await wrapper.setProps({ task: { ...props().task, taskVersion: '8' } }); await flushPromises()
+      expect(calls).to.have.length(3)
+    } finally { wrapper.unmount() }
+  })
+  it('does not fetch a candidate list on an unresolved lookup or a signed refresh', async () => {
+    const deps = lostOperation(), reads = []
+    deps.api.get = async url => { reads.push(url); return peoplePage(candidates) }
+    sessionStorage.setItem('cyf.hall.team-2:["owner","t"]', JSON.stringify({ op: 'MANDATE', key: '0123456789abcdef' }))
+    const wrapper = mount(delivery(deps), { props: { ...props(), assignable: true } })
+    try {
+      await flushPromises(); await openDelivery(wrapper)
+      await wrapper.findAll('button').find(b => b.text() === '查询原操作').trigger('click'); await flushPromises()
+      expect(reads).to.be.empty
+      deps.api.execute = async req => {
+        if (req.url.endsWith('/request')) return envelope({ state: 'COMMITTED', operationId: 'op' })
+        return req.url.endsWith('/options') ? envelope({ ...options, activePlan: true }) : envelope({ ...view, holdState: 'CAPTURED', status: 'completed' })
+      }
+      await wrapper.findAll('button').find(b => b.text() === '查询原操作').trigger('click'); await flushPromises()
+      await wrapper.findAll('button').find(b => b.text() === '刷新').trigger('click'); await flushPromises()
+      expect(wrapper.text()).to.include('分工进展')
+      expect(reads).to.be.empty
+    } finally { wrapper.unmount() }
+  })
   function recruitment () {
     const calls = [], opened = []
     const state = { status: 'ACTIVE', expiresAtMs: String(Date.now() + 60000) }
