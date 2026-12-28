@@ -52,6 +52,11 @@ function delivery (deps) {
 async function openDelivery (wrapper) {
   const dialog = wrapper.get('dialog').element
   dialog.showModal = () => { dialog.open = true }
+  dialog.close = () => {
+    if (!dialog.open) return
+    dialog.open = false
+    dialog.dispatchEvent(new dialog.ownerDocument.defaultView.Event('close'))
+  }
   await wrapper.get('section.team > button').trigger('click')
   await flushPromises()
   expect(dialog.open).to.equal(true)
@@ -472,9 +477,62 @@ describe('team-2 actual page consumers', () => {
       expect(ids()).to.deep.equal(['a1'])
       expect(wrapper.text()).not.to.include('加载更多可接单好汉')
       await wrapper.setProps({ task: { ...props().task, taskVersion: '8' } }); await flushPromises()
+      expect(wrapper.get('dialog').element.open).to.equal(true)
       expect(calls).to.have.length(3)
     } finally { wrapper.unmount() }
   })
+  function quotedOrder () {
+    const api = { get: async () => peoplePage(candidates), execute: async req => req.method === 'GET'
+      ? envelope(options) : envelope({ ...feeQuote(req.data), state: 'COMMITTED', operationId: 'op' }) }
+    const wrapper = mount(delivery({ api }), { props: { ...props(), assignable: true } })
+    const preview = async () => {
+      await flushPromises(); await openDelivery(wrapper)
+      await wrapper.get('select').setValue(template.template)
+      await wrapper.findAll('select')[1].setValue('0')
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(wrapper.text()).to.include('确认分工并预占 160 文')
+      return wrapper.get('dialog').element
+    }
+    return { wrapper, api, preview }
+  }
+  it('keeps the same dialog but retires the old quote before refreshed task options arrive', async () => {
+    const { wrapper, api, preview } = quotedOrder()
+    try {
+      const dialog = await preview()
+      await wrapper.setProps({ task: { ...props().task } })
+      expect(dialog.open).to.equal(true)
+      expect(wrapper.text()).to.include('确认分工并预占 160 文')
+      let finish
+      api.execute = () => new Promise(resolve => { finish = resolve })
+      await wrapper.setProps({ task: { ...props().task, taskVersion: '8' } })
+      expect(dialog.open).to.equal(true)
+      expect(wrapper.text()).not.to.include('确认分工并预占')
+      finish(envelope({ ...options, taskVersion: '8' })); await flushPromises()
+      expect(wrapper.get('dialog').element).to.equal(dialog)
+      expect(dialog.open).to.equal(true)
+      expect(wrapper.get('form select').element.value).to.equal('')
+      expect(wrapper.text()).not.to.include('确认分工并预占')
+    } finally { wrapper.unmount() }
+  })
+  for (const patch of [
+    { identityScope: 'other' }, { epoch: 2 }, { task: { ...props().task, id: 'other' } }, { thread: 'other' }, { active: false }
+  ]) {
+    it(`closes the order and drops its quote on a change of ${Object.keys(patch)[0]}`, async () => {
+      const { wrapper, api, preview } = quotedOrder()
+      try {
+        const dialog = await preview()
+        api.execute = async () => envelope({ ...options, taskId: patch.task?.id || 't' })
+        await wrapper.setProps(patch); await flushPromises()
+        expect(dialog.open).to.equal(false)
+        if (patch.active === false) { await wrapper.setProps({ active: true }); await flushPromises() }
+        expect(wrapper.get('dialog').element.open).to.equal(false)
+        expect(wrapper.find('dialog .body').exists()).to.equal(false)
+        await openDelivery(wrapper)
+        expect(wrapper.get('form select').element.value).to.equal('')
+        expect(wrapper.text()).not.to.include('确认分工并预占')
+      } finally { wrapper.unmount() }
+    })
+  }
   it('does not fetch a candidate list on an unresolved lookup or a signed refresh', async () => {
     const deps = lostOperation(), reads = []
     deps.api.get = async url => { reads.push(url); return peoplePage(candidates) }
@@ -812,8 +870,6 @@ describe('team-2 actual page consumers', () => {
       await flushPromises()
       expect(wrapper.get('section.team > button').text()).to.include('待答复')
       await openDelivery(wrapper)
-      const dialog = wrapper.get('dialog').element
-      dialog.close = () => { dialog.open = false }
       const back = wrapper.get('.content button')
       expect(back.text()).to.equal('回原议事决定')
       await back.trigger('click')
