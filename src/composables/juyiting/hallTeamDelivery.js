@@ -13,6 +13,11 @@ const text = {
   PAUSE_NEW: '暂停新步骤', RESUME: '恢复办理', DISABLE_REPLACEMENT: '关闭自动替补', RECOVER_FAILED: '原人重办失败项'
 }
 export const label = key => Object.hasOwn(text, key) ? text[key] : '待核对'
+export function needsTeamAnswer ({ snapshot, stale, pending }) {
+  const question = snapshot?.question
+  return !stale && !pending && snapshot?.holdState === 'HELD' && snapshot.allowedActions.includes('ANSWER') &&
+    Boolean(question?.questionId && question.basisDigest && Array.isArray(question.fields) && question.fields.length)
+}
 export const leadSlot = template => template === 'notice:1' ? 'base' : 'copy'
 export const timeText = value => new Date(Number(value)).toLocaleString('zh-CN', { hour12: false })
 export const teamErrors = {

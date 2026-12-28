@@ -6,10 +6,10 @@
       :disabled="disabled"
       @click="open"
     >
+      <span v-if="needsTeamAnswer(team)">待答复 · </span>
       {{ snapshot ? `分工进展 · ${label(snapshot.status)} · ${snapshot.totalWen} 文` : waiting ? '查看招募授权' : team.pending ? '核对原操作' : '比较分工办理' }}
     </button>
-    <span v-if="snapshot?.question"> 等你决定</span>
-    <small v-else-if="!snapshot && !waiting && !team.pending"> 可继续单人办理，预览不收费</small>
+    <small v-if="!snapshot && !waiting && !team.pending"> 可继续单人办理，预览不收费</small>
     <p v-if="team.pending || team.stale || team.disconnected" role="status">{{ feedback }}</p>
     <dialog
       ref="dialog"
@@ -50,7 +50,7 @@
 <script setup>
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useHallTeamDelivery } from '../../composables/juyiting/useHallTeamDelivery.js'
-import { label, timeText } from '../../composables/juyiting/hallTeamDelivery.js'
+import { label, needsTeamAnswer, timeText } from '../../composables/juyiting/hallTeamDelivery.js'
 import HallTeamOrder from './HallTeamOrder.vue'
 import HallTeamProgress from './HallTeamProgress.vue'
 const props = defineProps({ task: { type: Object, required: true }, active: Boolean, identityScope: String, epoch: Number,

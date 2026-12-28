@@ -11,11 +11,15 @@
           <label class="quick-request-field">
             <span class="visually-hidden">需求描述</span>
             <span class="quick-request-input">
-              <textarea v-model="quickRequest" maxlength="200" rows="3" placeholder="例如：整理一份明天活动的执行方案，要能直接发给团队。" :disabled="quickPending"></textarea>
+              <textarea ref="requestInput" v-model="quickRequest" maxlength="200" rows="3" placeholder="例如：整理一份明天活动的执行方案，要能直接发给团队。" :disabled="quickPending"></textarea>
               <small>{{ [...quickRequest].length }}/200</small>
             </span>
           </label>
           <p>先保存需求，确认承办后才交给好汉。</p>
+          <p v-if="!quickRequest" class="quick-example">
+            <button type="button" :disabled="!canFillExample" @click="fillExample">填入示例：社群预告 + 30 秒分镜</button>
+            只交两份文字，不生成视频、不发布。
+          </p>
           <HallMaterialPicker
             v-model="selectedMaterials"
             :identity-scope="identityScope"
@@ -88,6 +92,15 @@ const props = defineProps({
 const emit = defineEmits(['open-item', 'open-task', 'quick-request', 'start-draft', 'start-chat', 'open-board', 'open-workspace', 'open-agents', 'set-home-mode'])
 const model = useHallOverview({ identityScope: () => props.identityScope, identityEpoch: () => props.identityEpoch })
 const quickRequest = ref('')
+const requestInput = ref(null)
+const canFillExample = computed(() => props.active && props.enabled && !!props.identityScope && !props.quickPending && !quickRequest.value)
+const fillExample = async () => {
+  // An input method may still have uncommitted text outside v-model.
+  if (!canFillExample.value || requestInput.value?.value) return
+  quickRequest.value = '请根据我提供的活动资料，写一条社群预告和一份 30 秒竖屏视频分镜脚本。两份文字的时间、地点和报名方式要一致。不生成视频、不发布。'
+  await nextTick()
+  requestInput.value?.focus()
+}
 const selectedMaterials = ref([])
 const quickRequestGeneration = ref(0)
 const onQuickRequestInput = () => { quickRequestGeneration.value++ }
@@ -140,15 +153,22 @@ const statusText = item => item.ref.sourceType === 'TASK'
     FAILED: '执行未完成', CANCELLED: '事项已取消', INPUTS_REVOKED: '资料授权已撤销'
   })[item.status.code] || '状态待核对'
 
-const sortedRowsFor = view => sourcesFor(view).flatMap(source => model.sections.value[view].partitions[source].items).sort((a, b) => b.updatedAt - a.updatedAt)
-const rowsFor = view => {
-  const rows = sortedRowsFor(view)
-  if (props.messagesOnly) return rows
-  // Select the newest five across sources before changing the display order.
-  const latest = rows.slice(0, 5)
-  return view === 'needsAction' ? latest.reverse() : latest
+// Overview has verified phases, not team questions. A blocked task alone is not a request for an answer.
+const attentionRank = item => {
+  if (item.ref.sourceType !== 'TASK' || !canOpenHallItem(item)) return 0
+  return item.phase === 'PENDING_ACCEPTANCE' ? 2 : item.phase === 'UNKNOWN' ? 1 : 0
 }
-const attentionItems = computed(() => sortedRowsFor('needsAction').slice(0, 2))
+const sortedRowsFor = (view, limit = Infinity, oldestFirst = false) => {
+  const { partitions } = model.sections.value[view]
+  const rows = sourcesFor(view).flatMap(source => partitions[source].items)
+  const prioritize = view !== 'archive' && !partitions.task.readError && partitions.task.status !== 'error'
+  const rank = (a, b) => prioritize ? attentionRank(b) - attentionRank(a) : 0
+  const latest = rows.sort((a, b) => rank(a, b) || b.updatedAt - a.updatedAt).slice(0, limit)
+  // Keep the home action tab oldest-first within each priority group.
+  return oldestFirst ? latest.sort((a, b) => rank(a, b) || a.updatedAt - b.updatedAt) : latest
+}
+const rowsFor = view => props.messagesOnly ? sortedRowsFor(view) : sortedRowsFor(view, 5, view === 'needsAction')
+const attentionItems = computed(() => sortedRowsFor('needsAction', 2))
 const hasMore = view => sourcesFor(view).some(source => model.sections.value[view].partitions[source].nextCursor)
 const isComplete = view => sourcesFor(view).every(source => model.sections.value[view].partitions[source].status === 'complete')
 const issuesFor = view => sourcesFor(view).filter(source => {
@@ -289,6 +309,10 @@ onBeforeUnmount(() => {
 .hall-overview:not(.is-messages) .overview-hero-actions .var-icon { font-size: 16px; }
 .hall-overview:not(.is-messages) button { min-height: 42px; border-radius: 7px; border-color: #e3e5dc; color: #242e2b; font-size: 14px; font-weight: 500; }
 .hall-overview:not(.is-messages) button:hover:not(:disabled) { background: #f0f1ea; border-color: #c4cabe; }
+.hall-overview:not(.is-messages) .quick-example button {
+  min-height: var(--hall-control-height, 44px); max-width: 100%; padding: 4px 6px; border: 0;
+  color: var(--hall-brand, #923f30); font-size: inherit; white-space: normal; text-align: left;
+}
 .hall-overview:not(.is-messages) button.primary { background: #923f30; border-color: #923f30; color: #fffefa; }
 .hall-overview:not(.is-messages) button.primary:hover { background: #793326; }
 .hall-overview:not(.is-messages) button:focus-visible { outline: 3px solid #923f3080; outline-offset: 3px; }
