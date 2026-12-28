@@ -202,6 +202,78 @@ describe('team-2 actual page consumers', () => {
       } finally { scope.stop() }
     })
   }
+  function recruitment () {
+    const calls = [], opened = []
+    const state = { status: 'ACTIVE', expiresAtMs: String(Date.now() + 60000) }
+    const api = { get: async () => ({ items: candidates, nextAfterAgentId: null }), execute: async req => {
+      calls.push(req)
+      if (req.url.endsWith('/options')) return envelope({ ...options, activePlan: Boolean(state.activePlan),
+        activeMandateId: state.activePlan || !state.status ? null : 'm' })
+      if (req.url.endsWith('/mandates/m')) return envelope({ mandateId: 'm', mandateVersion: '1', status: state.status, expiresAtMs: state.expiresAtMs })
+      if (req.url.endsWith('/team')) return envelope({ ...view, holdState: state.holdState, status: state.holdState === 'HELD' ? 'running' : 'completed' })
+      if (req.url.endsWith('/revocations')) state.status = 'CONSUMED'
+      return envelope({ state: 'COMMITTED', operationId: 'op', status: state.status })
+    } }
+    const stream = () => ({ open: args => opened.push(args), close () {} })
+    return { api, stream, calls, opened, state }
+  }
+  for (const holdState of ['HELD', 'CAPTURED']) {
+    it(`does not contradict an immediate ${holdState} snapshot with the MANDATE receipt`, async () => {
+      const deps = recruitment(), scope = Vue.effectScope()
+      deps.state.status = null
+      const team = scope.run(() => useHallTeamDelivery(props(), deps))
+      try {
+        await flushPromises()
+        Object.assign(deps.state, { activePlan: true, holdState, status: 'ACTIVE' })
+        await team.submit('MANDATE', {})
+        expect(team.snapshot.value.holdState).to.equal(holdState)
+        expect(team.notice.value).not.to.match(/等待招募|尚未预占/)
+        expect(deps.opened).to.have.length(holdState === 'HELD' ? 1 : 0)
+      } finally { scope.stop() }
+    })
+  }
+  it('qualifies the last unsigned snapshot after lookup and refreshes recruitment without another write', async () => {
+    const deps = recruitment()
+    sessionStorage.setItem('cyf.hall.team-2:["owner","t"]', JSON.stringify({ op: 'MANDATE', key: '0123456789abcdef' }))
+    const wrapper = mount(delivery(deps), { props: props() })
+    try {
+      await flushPromises(); await openDelivery(wrapper)
+      expect(deps.calls[0].headers).to.include({ 'Team-Operation': 'MANDATE', 'Idempotency-Key': '0123456789abcdef' })
+      expect(wrapper.text()).to.include('截至上次查询').and.include('尚未预占')
+      expect(deps.opened).to.be.empty
+      Object.assign(deps.state, { status: 'CONSUMED', holdState: 'HELD' })
+      await wrapper.findAll('button').find(b => b.text() === '刷新招募进展').trigger('click'); await flushPromises()
+      expect(wrapper.text()).to.include('已预占，尚未扣除').and.not.match(/等待招募|尚未预占|撤回未使用授权/)
+      expect(deps.calls.every(r => r.method === 'GET')).to.equal(true)
+      expect(deps.opened).to.have.length(1)
+    } finally { wrapper.unmount() }
+  })
+  it('stops offering withdrawal at the server deadline and clears the unsigned message on expiry', async () => {
+    const deps = recruitment()
+    deps.state.expiresAtMs = String(Date.now() - 1000)
+    sessionStorage.setItem('cyf.hall.team-2:["owner","t"]', JSON.stringify({ op: 'MANDATE', key: '0123456789abcdef' }))
+    const wrapper = mount(delivery(deps), { props: { ...props(), assignable: true } })
+    try {
+      await flushPromises(); await openDelivery(wrapper)
+      expect(wrapper.text()).to.include('已到授权截止时间').and.not.match(/等待|尚未预占|撤回未使用授权/)
+      deps.state.status = 'EXPIRED'
+      await wrapper.findAll('button').find(b => b.text() === '刷新招募进展').trigger('click'); await flushPromises()
+      expect(wrapper.text()).to.include('招募授权已过期').and.not.match(/等待招募|尚未预占|撤回未使用授权/)
+      expect(wrapper.emitted('exclusive').at(-1)).to.deep.equal([false])
+      expect(deps.calls.every(r => r.method === 'GET')).to.equal(true)
+    } finally { wrapper.unmount() }
+  })
+  it('keeps the signed-first outcome when revocation loses the race', async () => {
+    const deps = recruitment()
+    deps.state.holdState = 'HELD'
+    const wrapper = mount(delivery(deps), { props: props() })
+    try {
+      await flushPromises(); await openDelivery(wrapper)
+      await wrapper.findAll('button').find(b => b.text() === '撤回未使用授权').trigger('click'); await flushPromises()
+      expect(wrapper.text()).to.include('已先签约，不能撤回').and.include('已预占，尚未扣除').and.not.include('尚未预占')
+      expect(deps.calls.filter(r => r.method === 'POST').map(r => r.url)).to.deep.equal(['/tasks/t/team/mandates/m/revocations'])
+    } finally { wrapper.unmount() }
+  })
   it('opens signed team progress without ASSIGN after the legacy workspace and stream return 404', async () => {
     const calls = []
     const api = { execute: async req => {
