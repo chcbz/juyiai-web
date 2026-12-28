@@ -136,8 +136,7 @@
             :enabled="Boolean(hallIdentityScope)"
             :lists-enabled="homeListsActive"
             :active="homeActivated && homeListsActive && homeMode === 'overview' && !renderedPanel"
-            :identity-scope="hallIdentityScope"
-            :identity-epoch="apiStore.authorizationGeneration"
+            v-bind="overviewOpenBindings"
             :agents="operableRosterAgents"
             :quick-pending="requirementCreateBusy"
             :quick-message="requirementCreateState.error || ''"
@@ -148,8 +147,6 @@
             @open-agents="openPanel('agents')"
             @start-chat="startContextConversation"
             @start-draft="openDefaultRequirementCreate()"
-            @open-item="openOverviewItem"
-            @open-task="openOverviewTask"
           />
         </template>
       </HallPortraitHome>
@@ -641,10 +638,7 @@
             :aria-hidden="renderedPanel !== 'messages' ? 'true' : null"
             messages-only
             :enabled="Boolean(hallIdentityScope)"
-            :identity-scope="hallIdentityScope"
-            :identity-epoch="apiStore.authorizationGeneration"
-            @open-item="openOverviewItem"
-            @open-task="openOverviewTask"
+            v-bind="overviewOpenBindings"
           />
 
           <HallDraftEditor
@@ -2132,10 +2126,11 @@ const openBabaoBox = () => {
   return openPanel('treasure')
 }
 
-const openOverviewItem = ref => {
-  if (guardPanelLeave(() => openOverviewItem(ref))) return false
+const openOverviewItem = (ref, current = null) => {
+  if (current && !current()) return false
+  if (guardPanelLeave(() => openOverviewItem(ref, current))) return false
   if (!ref || !['DRAFT', 'PRIVATE_CASE', 'LEGACY_EXECUTION'].includes(ref.sourceType)) return false
-  if (!openPanel('item', { restore: true })) return false
+  if (!openPanel('item', { restore: true }) || (current && !current())) return false
   overviewItemRef.value = { ...ref }
   return true
 }
@@ -2160,6 +2155,7 @@ const openOverviewTask = async (task, review = null, options = {}, selection = n
   if (selection && !selection.current()) return false
   if (guardPanelLeave(() => openOverviewTask(task, review, options, selection))) return false
   if (!task?.id || !openPanel('tasks', { ...options, restore: true })) return false
+  if (selection && !selection.current()) return false
   taskReviewRef.value = review ? { ...review, taskId: task.id } : null
   selectedTask.value = task
   await nextTick()
@@ -2169,6 +2165,18 @@ const openOverviewTask = async (task, review = null, options = {}, selection = n
   formalTaskRef.value = null
   return true
 }
+
+// Bind both overview instances to the identity that rendered their rows. Store
+// changes are synchronous; a child can still have the old props until Vue flushes.
+const overviewOpenBindings = computed(() => {
+  const identityScope = hallIdentityScope.value, identityEpoch = apiStore.authorizationGeneration
+  const current = () => !panelDisposed && !!identityScope && identityScope === hallIdentityScope.value && identityEpoch === apiStore.authorizationGeneration
+  return {
+    identityScope, identityEpoch, isOpenCurrent: current,
+    onOpenItem: ref => openOverviewItem(ref, current),
+    onOpenTask: (task, review) => openOverviewTask(task, review, {}, { current })
+  }
+})
 
 const scheduleNotices = ref([])
 const scheduleOutcome = { COMPLETED: '已完成', CANCELLED: '已取消', FAILED: '未完成', REJECTED: '未派单' }

@@ -128,6 +128,46 @@ describe('JYT-UX-W05 independent Hall read model', () => {
     } finally { model.dispose() }
   })
 
+  for (const read of ['overview', 'partition', 'task']) {
+    it(`discards ${read} when the owner changes after request validation but before projection`, async () => {
+      const pending = deferred()
+      const { model, owner } = harness(() => pending.promise)
+      const formal = item('TASK', 'task-a')
+      try {
+        const loading = read === 'overview' ? model.refresh() : read === 'partition'
+          ? model.loadPartition('recent', 'task') : model.loadTask(formal)
+        pending.resolve(read === 'overview' ? overview() : read === 'partition'
+          ? page('task', part([formal])) : { id: 'task-a', status: 'reviewing' })
+        await Promise.resolve() // request() has returned; its caller is still queued.
+        owner.value = 'owner-b'
+        expect(await loading).to.equal(read === 'task' ? null : false)
+        expect(model.state.value).to.equal('idle')
+        expect(model.sections.value.recent.partitions.task.items).to.deep.equal([])
+        expect(model.openError.value).to.equal('')
+      } finally { model.dispose() }
+    })
+  }
+
+  it('ignores a late task response while the new owner opens the same ID', async () => {
+    const first = deferred(), second = deferred()
+    const replies = [first.promise, second.promise]
+    const { model, owner, calls } = harness(() => replies.shift())
+    const formal = item('TASK', 'task-a')
+    try {
+      const stale = model.loadTask(formal)
+      owner.value = 'owner-b'
+      const active = model.loadTask(formal)
+      expect(calls[0].signal.aborted).to.equal(true)
+      first.resolve({ id: 'task-a', title: '旧身份', status: 'reviewing' })
+      expect(await stale).to.equal(null)
+      expect(model.openingRef.value).to.deep.equal(formal.ref)
+      expect(model.openError.value).to.equal('')
+      second.resolve({ id: 'task-a', title: '新身份', status: 'reviewing' })
+      expect((await active).title).to.equal('新身份')
+      expect(model.openingRef.value).to.equal(null)
+    } finally { model.dispose() }
+  })
+
   it('does not fetch without a stable scope and clears data on lifecycle identity cleanup', async () => {
     const { model, owner, calls } = harness(async () => overview(), ref(''))
     try {
