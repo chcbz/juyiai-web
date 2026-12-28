@@ -136,11 +136,10 @@
             :enabled="Boolean(hallIdentityScope)"
             :lists-enabled="homeListsActive"
             :active="homeActivated && homeListsActive && homeMode === 'overview' && !renderedPanel"
-            v-bind="overviewOpenBindings"
+            v-bind="overviewHomeBindings"
             :agents="operableRosterAgents"
             :quick-pending="requirementCreateBusy"
             :quick-message="requirementCreateState.error || ''"
-            @quick-request="handleQuickRequest"
             @set-home-mode="setHomeMode"
             @open-board="openPanel('tasks')"
             @open-workspace="openBabaoBox"
@@ -2175,6 +2174,16 @@ const overviewOpenBindings = computed(() => {
     identityScope, identityEpoch, isOpenCurrent: current,
     onOpenItem: ref => openOverviewItem(ref, current),
     onOpenTask: (task, review) => openOverviewTask(task, review, {}, { current })
+  }
+})
+
+// Only the home form can create. Check its rendered identity before creation
+// synchronously persists the intent and starts the POST under the live identity.
+const overviewHomeBindings = computed(() => {
+  const bindings = overviewOpenBindings.value
+  return {
+    ...bindings,
+    onQuickRequest: (request, settle) => bindings.isOpenCurrent() && handleQuickRequest(request, settle)
   }
 })
 

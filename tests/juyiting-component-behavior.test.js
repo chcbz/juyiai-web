@@ -2,6 +2,9 @@ import { armoryDraftSource } from "../src/components/tools/armoryDraftSource.js"
 import * as pageReturn from '../src/composables/juyiting/useHallPageReturn.js'
 import * as returnState from '../src/utils/pageReturnState.js'
 import { randomUUID } from 'node:crypto'
+import { compile } from './helpers/compile-vue-component.js'
+import { useHallRequirementCreate } from '../src/composables/juyiting/useHallRequirementCreate.js'
+import { createRequirementCreateIntentStore } from '../src/composables/juyiting/hallRequirementCreateIntent.js'
 import { useHallTerminalTextHistory } from '../src/composables/juyiting/useHallTerminalTextHistory.js'
 import * as historyWindowHelpers from '../src/composables/juyiting/hallHistoryWindow.js'
 import * as recommendationHelpers from '../src/composables/juyiting/hallAssigneeRecommendation.js'
@@ -3821,6 +3824,82 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
       expect(state.panelFrames).to.deep.equal(['tasks'])
       expect(bounty.emitted('create-task')).to.equal(undefined)
     } finally { wrapper.unmount() }
+  })
+
+  it('rejects stale quick requests before props flush without persisting an intent or posting as the next owner', async () => {
+    const counters = { panelHelpers: await import('../src/composables/juyiting/useHallPanels.js') }
+    const mocks = createActualHallMocks({ mode: Vue.ref('portrait-command'), mounts: { library: 0, archive: 0 }, counters })
+    const globalStore = Vue.reactive({ ...mocks.useGlobalStore(), user: { tenantId: 'quick-test', id: 'owner-a' } })
+    const apiStore = Vue.reactive({ oauthClientId: 'client-a', authorizationGeneration: 1, token: async () => 'test-token' })
+    mocks.useGlobalStore = () => globalStore
+    mocks.useApiStore = () => apiStore
+    mocks.useHallHomeMode = () => ({ homeMode: Vue.ref('overview'), isOverviewHome: Vue.ref(true), setHomeMode: () => {} })
+    mocks.HallPortraitHome = Vue.defineComponent({ setup: (_, { slots }) => () => Vue.h('main', slots.overview?.()) })
+    const overview = await import('../src/composables/juyiting/useHallOverview.js')
+    mocks.HallOverview = compile('src/components/juyiting/HallOverview.vue', 'quick-request-owner', {
+      '../../composables/juyiting/useHallPageReturn.js': pageReturn,
+      '../../constants/juyiting.js': await import('../src/constants/juyiting.js'),
+      '@/composables/juyiting/useHallOverview': { ...overview, useHallOverview: options => overview.useHallOverview({ ...options, api: { execute: async () => null } }) },
+      './HallMaterialPicker.vue': { template: '<div><slot /></div>' }
+    })
+    const records = new Map(), posts = [], response = deferred()
+    const storage = { getItem: key => records.get(key) ?? null, setItem: (key, value) => records.set(key, value), removeItem: key => records.delete(key) }
+    mocks.useHallRequirementCreate = options => useHallRequirementCreate({ ...options, storage, createIdempotencyKey: randomUUID })
+    mocks.agentApi.create = (path, body) => { posts.push({ path, body }); return response.promise }
+    mocks.BountyPanel = { template: '<section />', methods: { openTask: () => true } }
+    const wrapper = mount(loadActualJuyiHall(mocks), { attachTo: document.body, global: { stubs } })
+    const draftKey = scope => `cyf:hall:home-draft:${encodeURIComponent(scope)}`
+    const scopeA = createHydratedIdentityScope(globalStore.user, apiStore.oauthClientId)
+    const scopeB = createHydratedIdentityScope({ ...globalStore.user, id: 'owner-b' }, apiStore.oauthClientId)
+    const intentB = createRequirementCreateIntentStore({ storage, scope: scopeB })
+    try {
+      await flushPromises()
+      for (const boundary of ['owner', 'epoch']) {
+        const source = wrapper.findComponent(mocks.HallOverview)
+        expect(source.props('isOpenCurrent')()).to.equal(true)
+        const form = source.get('.overview-quick-request')
+        const input = form.get('textarea')
+        const text = `切换前的纯文本需求-${boundary}`
+        await input.setValue(text)
+        const key = draftKey(source.props('identityScope'))
+        expect(window.sessionStorage.getItem(key)).to.equal(text)
+        const emitted = source.emitted('quick-request')?.length ?? 0
+        if (boundary === 'owner') globalStore.user.id = 'owner-b'
+        else apiStore.authorizationGeneration++
+        // No tick here: the live store is B, but this form still has its previous listeners.
+        expect(wrapper.vm.$.setupState.hallIdentityScope).to.equal(scopeB)
+        expect(source.props('isOpenCurrent')()).to.equal(false)
+        form.element.requestSubmit()
+        expect(source.emitted('quick-request')?.length ?? 0).to.equal(emitted)
+        // Bypass the child guard to exercise the parent's rendered listener independently.
+        source.vm.$emit('quick-request', { request: text, materials: [] })
+        input.element.value = '过期输入'
+        input.element.dispatchEvent(new window.Event('input', { bubbles: true }))
+        expect(window.sessionStorage.getItem(key)).to.equal(text)
+        await flushPromises()
+        expect(intentB.read().state).to.equal('ABSENT')
+        expect(records.size).to.equal(0)
+        expect(posts).to.deep.equal([])
+        expect(wrapper.get('.overview-quick-request textarea').element.value).to.equal('')
+      }
+      const form = wrapper.get('.overview-quick-request')
+      await form.get('textarea').setValue('当前身份的新需求')
+      form.element.requestSubmit()
+      expect(posts).to.have.length(1)
+      expect(posts[0].path).to.equal('/tasks/creation-operations/v2')
+      expect(posts[0].body.description).to.equal('当前身份的新需求')
+      expect(intentB.read().record.body).to.deep.equal(posts[0].body)
+      response.resolve({ schemaVersion: 2, operationId: 'op-b', taskId: 'task-b', requirementRevision: '1',
+        state: 'COMMITTED', attachments: [], task: { id: 'task-b', status: 'open' } })
+      await new Promise(resolve => setImmediate(resolve))
+      expect(posts).to.have.length(1)
+      expect(intentB.read().state).to.equal('ABSENT')
+      expect(window.sessionStorage.getItem(draftKey(scopeB))).to.equal(null)
+    } finally {
+      wrapper.unmount()
+      window.sessionStorage.removeItem(draftKey(scopeA))
+      window.sessionStorage.removeItem(draftKey(scopeB))
+    }
   })
 
   it('rejects stale home and message events before child props flush and rechecks identity after opening the panel', async () => {
