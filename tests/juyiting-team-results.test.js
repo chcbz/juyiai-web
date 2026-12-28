@@ -96,6 +96,19 @@ describe('team-2 formal results', () => {
       expect(wrapper.find('details, ol').exists()).to.equal(false)
     } finally { wrapper.unmount() }
   })
+  it('falls back to the original for invisible or forbidden shot text in either field', () => {
+    for (const field of ['caption', 'visual']) {
+      for (const value of ['\u200b', ' \t\n', '\u200d\ufe0f\u{e0100}', ' \u2060\t\u00ad ', '字\u202e', '字\u0000']) {
+        const text = JSON.stringify([shot, { ...nextShot, [field]: value }])
+        expect(results.presentTeamResult({ purpose: 'shots', text })).to.include({ text, shots: null })
+      }
+    }
+  })
+  it('preserves visible shot text and joined emoji verbatim', () => {
+    const visual = ' \u200b特写\u2060 ', caption = '👩\u200d💻'
+    const text = JSON.stringify([{ ...shot, visual, caption }])
+    expect(results.presentTeamResult({ purpose: 'shots', text }).shots[0]).to.include({ visual, caption })
+  })
   it('formats shots as plain text, keeps the closed original in the DOM, exports it verbatim and clears both on switch', async () => {
     const wrapper = await showResults([{ ...item('a', timeline), purpose: 'shots' }])
     const original = [navigator.clipboard, URL.createObjectURL, URL.revokeObjectURL, window.HTMLAnchorElement.prototype.click]
