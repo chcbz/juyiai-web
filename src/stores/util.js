@@ -1,5 +1,10 @@
 import { defineStore } from 'pinia'
 import { log } from '../utils/logger.js'
+import { browserLogoutPending, browserSession, identityKeys } from '../utils/browserSessionBoundary.js'
+
+function currentIdentity (generation) {
+  return !browserLogoutPending(generation) && generation === browserSession()
+}
 
 export const useUtilStore = defineStore('util', {
   state: () => ({
@@ -12,17 +17,31 @@ export const useUtilStore = defineStore('util', {
       const data = localStorage.getItem(key)
       if (data) {
         const dataObj = JSON.parse(data)
+        // Untagged envelopes only belong to browsers with no logout history.
+        const identity = identityKeys.includes(key)
+        if (identity && !currentIdentity(dataObj?.generation ?? null)) return null
         if (new Date().getTime() > dataObj.expTime) {
           log.debug('信息已过期')
-          localStorage.removeItem(key)
+          if (!identity || localStorage.getItem(key) === data) localStorage.removeItem(key)
         } else {
           return dataObj.data
         }
       }
       return null
     },
-    setLocalStorage (key, value, expTime) {
-      localStorage.setItem(key, JSON.stringify({ data: value, expTime }))
+    setLocalStorage (key, value, expTime, generation = null) {
+      if (!identityKeys.includes(key)) {
+        localStorage.setItem(key, JSON.stringify({ data: value, expTime }))
+        return
+      }
+      // Never infer a generation at commit time: a late callback could adopt the next login.
+      const envelope = JSON.stringify({ data: value, expTime, generation: generation ?? undefined })
+      if (!currentIdentity(generation)) throw new DOMException('Identity changed', 'AbortError')
+      localStorage.setItem(key, envelope)
+      // A competing login may already own the key. Never roll back by deleting it.
+      if (localStorage.getItem(key) !== envelope || !currentIdentity(generation)) {
+        throw new DOMException('Identity changed', 'AbortError')
+      }
     },
     removeLocalStorage (key) {
       localStorage.removeItem(key)

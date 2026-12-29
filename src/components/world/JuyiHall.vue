@@ -1027,6 +1027,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } fr
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import { useGlobalStore } from '@/stores/global'
 import { useApiStore } from '@/stores/api'
+import { browserLogoutPending } from '@/utils/browserSessionBoundary.js'
 import { agentApi, chatApi } from '@/composables/useHttp'
 import { assignedTaskTarget } from '@/composables/juyiting/hallAssigneeCandidates.js'
 import { useExternalServicePolicy } from '@/composables/juyiting/useExternalServicePolicy.js'
@@ -3565,6 +3566,12 @@ onMounted(async () => {
   globalStore.setShowMore(false)
   try {
     await nextTick()
+    // Both a direct visit and a RouterLink entry mount the Hall; background token reads must not navigate.
+    if (panelDisposed) return
+    if (browserLogoutPending()) {
+      await router.replace('/profile')
+      return
+    }
     experienceReady.value = true
     document.addEventListener?.('visibilitychange', handleDocumentVisibility)
     handleDocumentVisibility()

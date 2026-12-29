@@ -6,6 +6,7 @@ import { assessReadOnlyPreviewCapabilities } from '../src/utils/economyReadOnlyP
 import * as profileNavigation from '../src/utils/profileNavigation.js'
 import { useApiStore } from '../src/stores/api.js'
 import { useGlobalStore } from '../src/stores/global.js'
+import { BROWSER_SESSION_KEY } from '../src/utils/browserSessionBoundary.js'
 import { useAccountSecuritySession } from '../src/composables/useAccountSecuritySession.js'
 import * as displayName from '../src/utils/displayName.js'
 
@@ -99,8 +100,21 @@ describe('profile navigation mounted behavior', () => {
     }), { global: { plugins: [router], stubs: { 'var-icon': true } } })
     wrappers.push(wrapper)
     await flushPromises()
-    await wrapper.findAll('button').find(button => button.text() === '退出当前设备').trigger('click')
-    await flushPromises()
+    const original = global.fetch
+    const requests = []
+    global.fetch = async (url, options) => {
+      requests.push([url, options.method])
+      return { ok: true, status: 200, redirected: true, url: `${location.origin}/login/index.html?logout` }
+    }
+    try {
+      await wrapper.findAll('button').find(button => button.text() === '退出当前设备').trigger('click')
+      await flushPromises()
+      expect(requests).to.deep.equal([[`${location.origin}/logout`, 'POST']])
+    } finally {
+      global.fetch = original
+      localStorage.removeItem(`${BROWSER_SESSION_KEY}.confirmed:${apiStore.browserSessionId}`)
+      localStorage.removeItem(BROWSER_SESSION_KEY)
+    }
     expect(apiStore.authorizationGeneration).to.equal(1)
     expect(globalStore.user.id).to.equal(null)
     expect(authorizationCalls).to.equal(0)

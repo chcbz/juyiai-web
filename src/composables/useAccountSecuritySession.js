@@ -1,5 +1,14 @@
 import { getCurrentScope, onScopeDispose, ref } from 'vue'
 import { useApiStore } from '../stores/api.js'
+import { browserLogoutConfigured, browserLogoutPending, browserLogoutUnshared } from '../utils/browserSessionBoundary.js'
+
+function currentDeviceFailure (apiStore) {
+  if (apiStore.browserSessionId === 'blocked' || browserLogoutUnshared() ||
+      !browserLogoutConfigured(apiStore.oauthRuntimeConfig?.().authorizationServer)) {
+    return '本站无法确认是否退出。请勿交接此浏览器，请联系管理员处理后再重试。'
+  }
+  return '无法确认是否退出。请再次点击「退出当前设备」重试。'
+}
 
 const revokedCredential = error => error?.status === 401 ||
   (error?.status === 409 && error?.code === 'SESSION_EPOCH_CONFLICT')
@@ -18,7 +27,7 @@ function retryMessage (error) {
 
 export function useAccountSecuritySession ({ router, apiStore = useApiStore() } = {}) {
   const busy = ref(false)
-  const error = ref('')
+  const error = ref(browserLogoutPending() ? currentDeviceFailure(apiStore) : '')
   const status = ref('')
   let disposed = false
   let revokeController = null
@@ -30,8 +39,7 @@ export function useAccountSecuritySession ({ router, apiStore = useApiStore() } 
     })
   }
 
-  const clearAndReturnHome = async (message) => {
-    await apiStore.clearIdentity()
+  const returnHome = async (message) => {
     if (disposed) return
     status.value = message
     try {
@@ -41,13 +49,23 @@ export function useAccountSecuritySession ({ router, apiStore = useApiStore() } 
     }
   }
 
+  const clearAndReturnHome = async (message) => {
+    await apiStore.clearIdentity()
+    await returnHome(message)
+  }
+
   const signOutCurrentDevice = async () => {
     if (busy.value || disposed) return false
     busy.value = true
     error.value = ''
+    status.value = ''
     try {
-      await clearAndReturnHome('已退出当前设备。')
+      await apiStore.logoutCurrentDevice()
+      await returnHome('已退出当前设备。')
       return true
+    } catch {
+      if (!disposed) error.value = currentDeviceFailure(apiStore)
+      return false
     } finally {
       if (!disposed) busy.value = false
     }
