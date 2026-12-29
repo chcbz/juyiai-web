@@ -857,7 +857,9 @@ function refreshAllPageSurfaces(){
    ${button('退出当前设备','complete-account-signout','aria-describedby="signout-error"')}
    ${button('退出所有设备','complete-account-signout-all')}
    <div id="signout-error" role="alert"></div>
-  </section></main>`}
+  </section></main>`
+  syncDeviceSignout()
+ }
 
  if(page==='map'&&root){root.classList.add('all-map');document.body.append(root);root.innerHTML=`<section class="all-scene" aria-label="厅中实景静态原型"><img src="assets/hall-base-v3.webp" alt="现有梁山厅堂游戏底图；静态原型，非实时地图"><nav class="all-scene-tools" aria-label="实景工具"><strong>聚义</strong>${button('办事概览','complete-go','data-page="home"')}${button('个人中心','complete-go','data-page="account"')}${button('百宝箱','complete-go','data-page="workspace"')}${button('使用帮助','complete-go','data-page="help"')}</nav><div class="all-scene-spots">${button('好汉名册','complete-go','data-page="agents" class="scene-roster"')}${button('忠义堂公议','complete-go','data-page="public" class="scene-public"')}${button('事项','complete-go','data-page="tasks" class="scene-board"')}${button('典籍阁','complete-go','data-page="library" class="scene-library"')}</div><p class="all-scene-note">静态实景与入口演示 · 不运行游戏、坐标或联网好汉</p></section>`;}
  if(page==='workspace'){
@@ -868,31 +870,41 @@ function refreshAllPageSurfaces(){
  }
  const note=$('.baseline-provenance');if(note)note.textContent='离线示例';
 }
-function previewDeviceSignout(trigger) {
-  const profile = trigger.closest('.profile-demo')
-  const offline = $('[data-signout-offline]', profile)
-  const error = $('#signout-error', profile)
-  const controls = $$('section button:enabled, input:enabled', profile)
-  error.textContent = ''
-  controls.forEach(control => { control.disabled = true })
-  trigger.setAttribute('aria-busy', 'true')
-  trigger.textContent = '正在退出…'
-  setTimeout(() => {
-    if (!trigger.isConnected) return
-    if (offline.checked) {
-      offline.checked = false
-      controls.forEach(control => { control.disabled = false })
-      trigger.removeAttribute('aria-busy')
-      trigger.textContent = '退出当前设备'
-      error.textContent = '模拟断网：无法确认是否退出。请再次点击「退出当前设备」重试。'
-      trigger.focus()
-      return
-    }
+// P18 is rebuilt on viewport changes. Keep the demo in memory, not on the old button.
+const deviceSignoutDemo = { stage: 'idle', offline: false }
+function syncDeviceSignout(focus = false) {
+  const profile = $('.profile-demo')
+  if (!profile) return
+  const { stage, offline } = deviceSignoutDemo
+  if (stage === 'done') {
     profile.innerHTML = `<h1 tabindex="-1">公开首页（离线示意）</h1>
       <section><p>示例：当前设备已退出，其他设备仍可使用。未更改真实登录状态。</p>
       <p>再次进入个人中心，请重新登录验证身份。</p>
       ${button('再次进入个人中心','complete-go','data-page="login"')}</section>`
-    $('h1', profile).focus()
+    if (focus) $('h1', profile).focus()
+    return
+  }
+  const busy = stage === 'pending'
+  const trigger = $('[data-action="complete-account-signout"]', profile)
+  const simulate = $('[data-signout-offline]', profile)
+  simulate.checked = offline
+  simulate.onchange = () => { deviceSignoutDemo.offline = simulate.checked }
+  $$('section button, input', profile).forEach(control => { control.disabled = busy })
+  if (busy) trigger.setAttribute('aria-busy', 'true')
+  else trigger.removeAttribute('aria-busy')
+  trigger.textContent = busy ? '正在退出…' : '退出当前设备'
+  $('#signout-error', profile).textContent = stage === 'failed'
+    ? '模拟断网：无法确认是否退出。请再次点击「退出当前设备」重试。' : ''
+  if (focus) trigger.focus()
+}
+function previewDeviceSignout() {
+  if (deviceSignoutDemo.stage === 'pending' || deviceSignoutDemo.stage === 'done') return
+  deviceSignoutDemo.stage = 'pending'
+  syncDeviceSignout()
+  setTimeout(() => {
+    deviceSignoutDemo.stage = deviceSignoutDemo.offline ? 'failed' : 'done'
+    deviceSignoutDemo.offline = false
+    if (page === 'account') syncDeviceSignout(true)
   }, 650)
 }
 function handleAllPageAction(action,t){
@@ -903,7 +915,8 @@ function handleAllPageAction(action,t){
   // Redrawing reserves page geometry: hiding the page must not remove its scrollbar.
   root.setAttribute('aria-busy','true');root.style.position='relative';const oldPage=root.querySelector('.pdf-text-page');if(oldPage)oldPage.style.visibility='hidden';root.insertAdjacentHTML('afterbegin','<p role="status" style="position:absolute;top:0;left:0;margin:0">正在读取 PDF…</p>');
   requestAnimationFrame(()=>{if(!root.isConnected)return;root.replaceWith(region);const next=[...region.querySelectorAll('button')].find(e=>e.textContent===t.textContent&&!e.disabled)||region.querySelector('button:not(:disabled)');next?.focus();});persist();return true;}
- if(action==='complete-account-signout'){previewDeviceSignout(t);return true;}
+ if(action==='complete-account-signout'){previewDeviceSignout();return true;}
+ if(action==='complete-go'&&page==='account'&&t.dataset.page==='login')deviceSignoutDemo.stage='idle';
  if(action==='complete-account-signout-all'){dialog('退出所有设备', '<p>所有设备（包括当前设备）都需要重新登录。此处仅作离线说明，不会实际退出。</p>',button('返回个人中心','close-dialog'));return true;}
  if(action==='complete-wallet'){dialog('钱袋 · 文',`<p>可用 <strong>3499文</strong> · 已预占 <strong>0文</strong></p><p>预占中的文暂不能用于其他事项；验收扣除，取消退回。</p><h3>收支记录</h3><p>内测赠送 +3500文 · 事项扣款 −1文（离线示例）</p><p>首次加载：正在核对钱袋…；无记录：暂无收支记录；读取失败：显示错误并提供重试，不显示假余额。</p><p>钱袋为个人中心常规入口，不放在开发预览下；生产数据及开放状态以服务端为准。</p>`,button('返回个人中心','close-dialog'));return true;}
  if(action==='complete-catalog-profile'){dialog(t.dataset.name+' · 本领示例',`<p>${esc(t.dataset.ability)}</p><p>离线布局示例，不表示当前账号已拥有、安装或授权此Agent。</p>`,button('返回名册','close-dialog'));return true;}
