@@ -1,6 +1,7 @@
 import { armoryDraftSource } from "../src/components/tools/armoryDraftSource.js"
 import * as pageReturn from '../src/composables/juyiting/useHallPageReturn.js'
 import * as returnState from '../src/utils/pageReturnState.js'
+import { BROWSER_SESSION_KEY, browserLogoutPending } from '../src/utils/browserSessionBoundary.js'
 import { randomUUID } from 'node:crypto'
 import { compile } from './helpers/compile-vue-component.js'
 import { useHallRequirementCreate } from '../src/composables/juyiting/useHallRequirementCreate.js'
@@ -3043,7 +3044,7 @@ const loadActualJuyiHall = (mocks) => {
     .replace(/import\.meta\.env/g, 'mocks.env')
     .replace(/^import\s+WorkspaceWriteRecovery\s+from\s+['"][^'"]+['"];?\s*$/gm, "var WorkspaceWriteRecovery = { template: '<section />', props: ['pending'], emits: ['retry'] }")
   .replace('export default', 'return')
-  const component = new Function('Vue', 'mocks', body)(Vue, { armoryDraftSource, ...pageReturn, ...returnState, useHallTerminalTextHistory, HallMessageWindow, useHallSelectedOutputReview, selectionKey, useHallDeliveryReview, useHallAgentProfileCapabilities, useHallAgentAbilitiesEditor, useExternalServicePolicy, ...assigneeCandidates, useHallSkillCapabilities, currentBountyAssignmentRevision, ...mocks })
+  const component = new Function('Vue', 'mocks', body)(Vue, { armoryDraftSource, browserLogoutPending, ...pageReturn, ...returnState, useHallTerminalTextHistory, HallMessageWindow, useHallSelectedOutputReview, selectionKey, useHallDeliveryReview, useHallAgentProfileCapabilities, useHallAgentAbilitiesEditor, useExternalServicePolicy, ...assigneeCandidates, useHallSkillCapabilities, currentBountyAssignmentRevision, ...mocks })
   const renderBody = template.code
     .replace(/^import\s+\{([^}]+)\}\s+from\s+['"]vue['"];?\s*$/gm, vueImportToVar)
     .replace('export function render', 'return function render')
@@ -3135,6 +3136,35 @@ const createActualHallMocks = ({ mode, mounts, counters = {}, taskActions = null
 }
 
 describe('JuyiHall restored-identity initialization', () => {
+  it('replaces the route with /profile without authorization or Hall loads when logout is pending at mount', async () => {
+    const counters = { panelHelpers: await import('../src/composables/juyiting/useHallPanels.js') }
+    const replacements = []
+    const authCalls = []
+    const mocks = createActualHallMocks({
+      mode: Vue.ref('portrait-command'), mounts: { library: 0, archive: 0 }, counters,
+      navigation: { router: { replace: async path => { replacements.push(path) } } }
+    })
+    mocks.useApiStore = () => ({
+      token: async () => { authCalls.push('token'); return 'retained-token' },
+      getUserInfo: async () => { authCalls.push('getUserInfo') }
+    })
+    const previous = window.localStorage.getItem(BROWSER_SESSION_KEY)
+    let wrapper
+    try {
+      window.localStorage.setItem(BROWSER_SESSION_KEY, `pending:${randomUUID()}`)
+      wrapper = mount(loadActualJuyiHall(mocks), { attachTo: document.body, global: { stubs } })
+      await flushPromises()
+      expect(replacements).to.deep.equal(['/profile'])
+      expect(authCalls).to.deep.equal([])
+      expect(counters.loads).to.deep.equal({ agents: 0, tasks: 0, messages: 0 })
+      expect(wrapper.emitted('onboarding-auth-ready')).to.equal(undefined)
+    } finally {
+      if (previous === null) window.localStorage.removeItem(BROWSER_SESSION_KEY)
+      else window.localStorage.setItem(BROWSER_SESSION_KEY, previous)
+      wrapper?.unmount()
+    }
+  })
+
   it('does not activate Hall loaders after the profile request has initiated reauthentication for 401', async () => {
     const counters = { panelHelpers: await import('../src/composables/juyiting/useHallPanels.js') }
     const mocks = createActualHallMocks({ mode: Vue.ref('portrait-command'), mounts: { library: 0, archive: 0 }, counters })
