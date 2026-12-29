@@ -64,6 +64,113 @@ describe('explicit whole-batch review contract and immutable recovery', () => {
       expect(calls[2].headers).to.deep.equal({ 'Team-Protocol': 'team-2' })
     } finally { client.dispose() }
   })
+  it('keeps a losing team tab read-only without treating the winner’s accepted batch as its own receipt', async () => {
+    let data = { ...context(), schemaVersion: 3, planId: 'p', allocationRevision: '2', allocationDigest: 'd'.repeat(64) }
+    const calls = []; const storage = memory()
+    const api = { get: async () => clone(data), execute: async request => {
+      calls.push(request)
+      if (request.method === 'POST') {
+        data = { ...data, taskState: 'COMPLETED', taskVersion: '8', currentDelivery: {
+          ...data.currentDelivery, deliveryVersion: '1', state: 'ACCEPTED', allowedActions: ['VIEW'] } }
+        data.currentDelivery.batchSha256 = await batchDigest(data.taskId, data.currentDelivery)
+        throw Object.assign(new Error(), { status: 409, code: 'PLAN_STALE' })
+      }
+      throw Object.assign(new Error(), { status: 404, code: 'TEAM_NOT_FOUND' })
+    } }
+    let s = setup({ api, storage })
+    try {
+      expect(await s.client.openConfirmation()).to.equal(true)
+      await s.client.confirmAcceptance()
+      const saved = [...storage.map.values()][0]
+      const verify = async () => {
+        expect(s.client.recoveryMessage.value).to.include('这批成果已验收，无需再次提交')
+        expect(s.client.operation.value).to.include({ state: 'UNKNOWN', receipt: null })
+        expect(s.client.recoveryNeeded.value).to.equal(true)
+        expect(s.client.canResumeOriginal.value).to.equal(false)
+        await s.client.resumeOriginal()
+        expect(await s.client.settleOriginal()).to.equal(false)
+        expect([...storage.map.values()]).to.deep.equal([saved])
+      }
+      await verify(); s.client.dispose(); s = setup({ api, storage })
+      await ready(s.client); await verify(); await s.client.checkOriginal(); await verify()
+      expect(calls.map(c => c.method)).to.deep.equal(['POST', 'GET', 'GET'])
+      expect(calls.slice(1).every(c => c.url.endsWith('/request') && c.headers['Idempotency-Key'] === calls[0].headers['Idempotency-Key'])).to.equal(true)
+      const accepted = clone(data)
+      for (const change of [
+        c => { c.planId = 'other' }, c => { c.assignmentRevision = '2' }, c => { c.allocationRevision = '3' },
+        c => { c.allocationDigest = 'f'.repeat(64) }, c => { c.taskVersion = '7' }, c => { c.currentDelivery.deliveryId = 'other' },
+        c => { c.currentDelivery.deliveryVersion = '2' }, c => { c.currentDelivery.items[0].contentHash = 'e'.repeat(64) }
+      ]) {
+        data = clone(accepted); change(data); data.currentDelivery.batchSha256 = await batchDigest(data.taskId, data.currentDelivery)
+        expect(await s.client.refresh()).not.to.equal(null)
+        expect(s.client.recoveryMessage.value).not.to.include('这批成果已验收')
+        expect(s.client.canResumeOriginal.value).to.equal(false)
+        expect([...storage.map.values()]).to.deep.equal([saved])
+      }
+      data = accepted; await s.client.refresh(); await verify()
+      s.scope.value = 'auth-2:owner-b'; await ready(s.client)
+      expect(s.client.recoveryNeeded.value).to.equal(false); expect(s.client.recoveryMessage.value).to.equal('')
+      expect([...storage.map.values()]).to.deep.equal([saved])
+    } finally { s.client.dispose() }
+  })
+  it('never infers team completion from a missing receipt; only the unchanged review permits explicit same-key resumption', async () => {
+    const data = { ...context(), schemaVersion: 3, planId: 'p', allocationRevision: '2', allocationDigest: 'd'.repeat(64) }
+    const calls = []; let readable = true
+    const { client, storage } = setup({ api: {
+      get: async () => { if (!readable) throw new Error('offline'); return data },
+      execute: async request => { calls.push(request); throw Object.assign(new Error(), { status: request.method === 'GET' ? 404 : 503 }) }
+    } })
+    try {
+      await client.openConfirmation(); await client.confirmAcceptance(); await client.checkOriginal()
+      expect(client.recoveryMessage.value).not.to.include('这批成果已验收'); expect(client.canResumeOriginal.value).to.equal(true)
+      readable = false; await client.refresh(); await client.resumeOriginal(); expect(calls).to.have.length(2)
+      readable = true; await client.checkOriginal(); expect(client.canResumeOriginal.value).to.equal(true)
+      await client.resumeOriginal()
+      expect(calls.map(c => c.method)).to.deep.equal(['POST', 'GET', 'GET', 'POST'])
+      expect(calls[3].data).to.deep.equal(calls[0].data); expect(calls[3].headers).to.deep.equal(calls[0].headers)
+      data.taskState = 'COMPLETED'; data.taskVersion = '8'
+      Object.assign(data.currentDelivery, { state: 'ACCEPTED', deliveryVersion: '1', allowedActions: ['VIEW'] })
+      data.currentDelivery.batchSha256 = await batchDigest(data.taskId, data.currentDelivery)
+      await client.resumeOriginal(); expect(calls).to.have.length(4)
+      expect(client.recoveryMessage.value).to.include('这批成果已验收')
+      expect(storage.map.size).to.equal(1); expect(client.operation.value.state).to.equal('UNKNOWN')
+    } finally { client.dispose() }
+  })
+  for (const state of ['COMMITTED', 'REJECTED']) it(`retains a verified ${state} team receipt on a failed lookup`, async () => {
+    const data = { ...context(), schemaVersion: 3, planId: 'p', allocationRevision: '2', allocationDigest: 'd'.repeat(64) }
+    const receipt = state === 'COMMITTED' ? fixture.acceptResponse.data : { ...fixture.acceptResponse.data, state,
+      taskState: 'REVIEWING', taskVersion: '7', deliveryState: 'SUBMITTED', deliveryVersion: '0', errorCode: 'DELIVERY_REVIEW_CONFLICT' }
+    const { client, storage } = setup({ api: { get: async () => clone(data), execute: async request => {
+      if (request.method === 'POST') return receipt
+      throw new Error('offline')
+    } } })
+    try {
+      await client.openConfirmation(); await client.confirmAcceptance(); await client.checkOriginal()
+      expect(client.operation.value.state).to.equal(state); expect(client.operation.value.receipt).to.deep.equal(receipt)
+      expect(client.recoveryMessage.value).to.include('本次查询失败'); expect(client.canResumeOriginal.value).to.equal(false)
+      expect(storage.map.size).to.equal(1)
+    } finally { client.dispose() }
+  })
+  it('does not publish a late team reconciliation after switching identities', async () => {
+    const data = { ...context(), schemaVersion: 3, planId: 'p', allocationRevision: '2', allocationDigest: 'd'.repeat(64) }
+    const terminal = clone(data); terminal.taskState = 'COMPLETED'; terminal.taskVersion = '8'
+    Object.assign(terminal.currentDelivery, { deliveryVersion: '1', state: 'ACCEPTED', allowedActions: ['VIEW'] })
+    terminal.currentDelivery.batchSha256 = await batchDigest(data.taskId, terminal.currentDelivery)
+    let delayed = false; let release; let reading
+    const pending = new Promise(resolve => { reading = resolve })
+    const { client, storage, scope } = setup({ api: {
+      get: async () => delayed ? new Promise(resolve => { release = resolve; reading() }) : clone(data),
+      execute: async () => { delayed = true; throw new Error('lost response') }
+    } })
+    try {
+      await client.openConfirmation(); const result = client.confirmAcceptance(); await pending
+      delayed = false; scope.value = 'auth-2:owner-b'; await ready(client)
+      release(terminal); expect(await result).to.equal(null)
+      expect(client.context.value.taskState).to.equal('REVIEWING'); expect(client.recoveryMessage.value).to.equal('')
+      expect(client.operation.value).to.include({ state: 'idle', intent: null, receipt: null })
+      expect([...storage.map.keys()]).to.have.length(1); expect([...storage.map.keys()][0]).to.include('owner-a')
+    } finally { client.dispose() }
+  })
   it('accepts additive display metadata without changing immutable digest or acceptance commands', async () => {
     const c = context(); const original = reviewBody(c); const digest = await batchDigest(c.taskId, c.currentDelivery)
     c.currentDelivery.items[0].display = { title: '固定版本.txt', contentMimeType: 'text/plain', contentByteLength: 12, unavailableReason: null }

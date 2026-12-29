@@ -6,6 +6,23 @@ const read = value => typeof value === 'function' ? value() : unref(value)
 const browserStorage = () => { try { return globalThis.sessionStorage || globalThis.window?.sessionStorage || null } catch { return null } }
 const keyFactory = () => { if (!globalThis.crypto?.randomUUID) throw new Error('无法生成验收标识，未提交。'); return `review-${globalThis.crypto.randomUUID()}` }
 
+function sameTeamReview (next, intent) {
+  const body = intent?.body
+  return body?.schemaVersion === 2 && next?.schemaVersion === 3 && next.taskId === intent.taskId &&
+    next.assignmentRevision === body.expectedAssignmentRevision && next.currentDelivery?.deliveryId === body.deliveryId &&
+    next.planId === body.planId && next.allocationRevision === body.allocationRevision && next.allocationDigest === body.allocationDigest
+}
+
+async function matchesAcceptedTeamSubmission (next, intent) {
+  if (!sameTeamReview(next, intent) || next.taskState !== 'COMPLETED' || next.pendingOperation) return false
+  const batch = next.currentDelivery; const body = intent.body
+  if (batch.state !== 'ACCEPTED' || BigInt(next.taskVersion) <= BigInt(body.expectedTaskVersion) ||
+    BigInt(batch.deliveryVersion) !== BigInt(body.expectedDeliveryVersion) + 1n) return false
+  // The accepted row has a new version, which is also part of the digest. Compare the
+  // full authoritative manifest at the submitted version, not just the delivery ID.
+  return await batchDigest(next.taskId, { ...batch, deliveryVersion: body.expectedDeliveryVersion }) === body.batchSha256
+}
+
 /** One instance per task projection in the page shell; reads and remounts never submit. */
 export function useHallDeliveryReview ({ api = createApi('/agent'), taskId, identityScope, authorizationGeneration = 0, enabled = true, storage = browserStorage(), idempotencyKeyFactory = keyFactory } = {}) {
   const context = ref(null); const loading = ref(false); const error = ref(''); const dialogOpen = ref(false); const frozenContext = ref(null)
@@ -20,6 +37,8 @@ export function useHallDeliveryReview ({ api = createApi('/agent'), taskId, iden
     historyError.value = ''; historyHasMore.value = false; historyCursor = null
   }
   const operation = ref({ state: 'idle', busy: false, intent: null, receipt: null, message: '' })
+  // A different tab may settle the batch without creating a receipt for our key.
+  const acceptedSubmission = ref(null)
   const scope = computed(() => read(identityScope)); const task = computed(() => read(taskId))
   const slot = computed(() => read(enabled) && typeof scope.value === 'string' && scope.value && scope.value.length <= 1024 && reviewId(task.value)
     ? `cyf.hall.delivery-review.v1:${encodeURIComponent(scope.value)}:${task.value}` : '')
@@ -50,7 +69,10 @@ export function useHallDeliveryReview ({ api = createApi('/agent'), taskId, iden
       const raw = await api.get(`/tasks/${encodeURIComponent(id)}/delivery-review-context`, {}, options(c))
       const next = validateContext(raw, id)
       for (const batch of [next.currentDelivery, ...next.history].filter(Boolean)) if (await batchDigest(id, batch) !== batch.batchSha256) throw new Error('成果批次摘要不一致，请重新核对。')
+      const intent = operation.value.intent
+      const accepted = await matchesAcceptedTeamSubmission(next, intent)
       if (!current(version, c) || serial !== readEpoch) return null
+      acceptedSubmission.value = accepted ? intent.body : null
       const frozen = frozenContext.value
       if (frozen && JSON.stringify([frozen.taskVersion, frozen.assignmentRevision, frozen.planId, frozen.allocationRevision, frozen.allocationDigest, frozen.currentDelivery]) !== JSON.stringify([next.taskVersion, next.assignmentRevision, next.planId, next.allocationRevision, next.allocationDigest, next.currentDelivery])) {
         dialogOpen.value = false; frozenContext.value = null; error.value = '成果或事项已更新，请重新查看后再验收。'
@@ -61,7 +83,7 @@ export function useHallDeliveryReview ({ api = createApi('/agent'), taskId, iden
       context.value = next
       return next
     } catch (cause) {
-      if (current(version, c) && serial === readEpoch) { context.value = null; error.value = cause.message || '读取成果失败，请重新读取。' }
+      if (current(version, c) && serial === readEpoch) { acceptedSubmission.value = null; context.value = null; error.value = cause.message || '读取成果失败，请重新读取。' }
       return null
     } finally { controllers.delete(c); if (current(version, c) && serial === readEpoch) loading.value = false }
   }
@@ -115,12 +137,48 @@ export function useHallDeliveryReview ({ api = createApi('/agent'), taskId, iden
       await refresh()
       return current(version, c) ? receipt : null
     } catch (cause) {
+      if (current(version, c) && intent.body.schemaVersion === 2) {
+        // A lookup can fail after settlement elsewhere or while reconnecting. The
+        // latest business state and the receipt for this key are independent.
+        await refresh()
+        if (!current(version, c)) return null
+        const receipt = operation.value.receipt
+        if (receipt && ['COMMITTED', 'REJECTED'].includes(receipt.state)) {
+          const message = receipt.state === 'COMMITTED' ? '原验收已确认，本次查询失败。' : '原验收未通过，本次查询失败。'
+          operation.value = { ...operation.value, state: receipt.state, message }
+          return null
+        }
+      }
       if (current(version, c)) operation.value = { ...operation.value, state: 'UNKNOWN', message: intent.body.schemaVersion === 2 ? '请查询原验收结果，不要重复提交。' : cause.message || '尚未确认结果；请查询结果，不要重复创建。' }
       return null
     } finally { controllers.delete(c); if (current(version, c)) operation.value = { ...operation.value, busy: false } }
   }
   const checkOriginal = () => requestOriginal('GET')
-  const resumeOriginal = () => requestOriginal('POST')
+  const canResumeOriginal = computed(() => {
+    const { intent, state } = operation.value
+    if (!intent || !['UNKNOWN', 'PROCESSING'].includes(state)) return false
+    if (intent.body.schemaVersion !== 2) return true
+    const next = context.value; const batch = next?.currentDelivery; const body = intent.body
+    return !loading.value && sameTeamReview(next, intent) && next.taskState === 'REVIEWING' &&
+      next.taskVersion === body.expectedTaskVersion && batch.allowedActions.includes('ACCEPT') &&
+      batch.deliveryVersion === body.expectedDeliveryVersion && batch.batchSha256 === body.batchSha256
+  })
+  const recoveryMessage = computed(() => {
+    const op = operation.value
+    if (op.state === 'UNKNOWN' && !op.busy && op.intent?.body === acceptedSubmission.value) {
+      return '这批成果已验收，无需再次提交。本页的操作回执尚未查到。'
+    }
+    return op.message
+  })
+  const resumeOriginal = async () => {
+    const { intent, busy } = operation.value
+    if (busy || !canResumeOriginal.value) return null
+    if (intent.body.schemaVersion === 2) {
+      const fresh = await refresh()
+      if (!fresh || operation.value.intent !== intent || !canResumeOriginal.value) return null
+    }
+    return requestOriginal('POST')
+  }
   const openConfirmation = async expected => {
     if (operation.value.busy || operation.value.intent || operation.value.state === 'recovery_error') { if (operation.value.intent) await checkOriginal(); return false }
     const version = epoch; const next = await refresh()
@@ -164,7 +222,7 @@ export function useHallDeliveryReview ({ api = createApi('/agent'), taskId, iden
   const reset = () => {
     epoch++; readEpoch++; for (const c of controllers) c.abort(); controllers.clear()
     resetHistory()
-    context.value = null; error.value = ''; loading.value = false; dialogOpen.value = false; frozenContext.value = null
+    acceptedSubmission.value = null; context.value = null; error.value = ''; loading.value = false; dialogOpen.value = false; frozenContext.value = null
     operation.value = { state: 'idle', busy: false, intent: null, receipt: null, message: '' }
     if (slot.value && !disposed) { recover(); void refresh(); if (operation.value.intent) void checkOriginal() }
   }
@@ -183,5 +241,5 @@ export function useHallDeliveryReview ({ api = createApi('/agent'), taskId, iden
       next.currentDelivery?.deliveryId === receipt.deliveryId && next.currentDelivery?.state === 'ACCEPTED' &&
       BigInt(next.currentDelivery.deliveryVersion) >= BigInt(receipt.deliveryVersion))
   })
-  return { recoveryNeeded, context, historyContext, historyLoaded, historyLoading, historyError, historyHasMore, loadHistory, ensureHistory, loading, error, dialogOpen, frozenContext, operation, canReview, refresh, openConfirmation, confirmAcceptance, checkOriginal, resumeOriginal, settleOriginal, close, dispose }
+  return { recoveryNeeded, recoveryMessage, canResumeOriginal, context, historyContext, historyLoaded, historyLoading, historyError, historyHasMore, loadHistory, ensureHistory, loading, error, dialogOpen, frozenContext, operation, canReview, refresh, openConfirmation, confirmAcceptance, checkOriginal, resumeOriginal, settleOriginal, close, dispose }
 }

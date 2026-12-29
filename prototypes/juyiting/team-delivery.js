@@ -369,7 +369,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     if (t.stage === 'merge' && !t.paused) actions.push(btn('deliver', '模拟提交正式成果'))
     if (t.stage === 'question') actions.push(btn('stale-answer', '依据已更新'))
-    if (t.stage === 'review') actions.push(btn('pay-fail', '分账失败'), btn('accept-unknown', '验收回执丢失'))
+    if (t.stage === 'review') actions.push(btn('pay-fail', '分账失败'), btn('accept-unknown', '验收回执丢失'), btn('accept-elsewhere', '另一页先验收'))
     return `<section class="panel stack"><small>离线演示 · 仅模拟办理回执，不执行真实操作。</small>${row(actions.join(''))}</section>`
   }
   function contents(t) {
@@ -442,7 +442,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const closed = terminal(t)
     const waiting = t.disconnected || t.pendingAccept
     const top = `<section class="panel stack"><div class="row spread"><strong>${person(t.ids[0])} · 主责议事</strong><span class="badge">${closed ? '已结束' : `已预占 ${price(t)} 文`}</span></div>${title(summary(t))}
-      ${t.notice ? note(t.notice) : ''}${waiting ? '' : progress(t)}
+      ${t.notice ? note(t.notice) : ''}${t.otherAcceptance ? btn('read-original', '查询原验收') : ''}${waiting ? '' : progress(t)}
       ${!waiting && !closed && t.stage !== 'review' && !['failed', 'dispute'].includes(t.stage) ? row(btn('pause', t.paused ? '恢复办理' : '暂停新步骤')) + '<small>暂停不终止已发出的办理请求。</small>' : ''}
       </section>`
     if (waiting) return top + `<section class="panel stack">${note(t.pendingAccept ? '验收结果核对中。暂不重复扣款或取消，请查询原验收。' : '连接中断，当前进展可能已过时。请刷新核对，不会重新交办。', true)}${btn('refresh', t.pendingAccept ? '查询原验收' : '刷新进展', 'primary')}</section>`
@@ -586,6 +586,13 @@ document.addEventListener('DOMContentLoaded', () => {
       case 'accept': return confirmClose(t, false)
       case 'cancel-confirm': case 'accept-confirm': t.rebid = value === 'release'; finish(t, key === 'cancel-confirm'); break
       case 'pay-fail': t.notice = '本次结算未完成，仍为待验收。预占保留，未向任何人分账。'; break
+      case 'accept-elsewhere':
+        if (t.stage !== 'review') return
+        finish(t, false); t.otherAcceptance = true
+        t.notice = '这批成果已验收，无需再次提交。本页的操作回执尚未查到。'; break
+      case 'read-original':
+        if (!t.otherAcceptance) return
+        t.notice = '暂未查到本页回执。这批成果已验收，无需再次提交。'; break
       case 'accept-unknown': t.pendingAccept = true; break
       default: return
     }
