@@ -8,7 +8,7 @@ import { useApiStore } from '../../src/stores/api.js'
 import { useGlobalStore } from '../../src/stores/global.js'
 import { useUtilStore } from '../../src/stores/util.js'
 import { redirectLoggedInHome } from '../../src/router/homeLoginRedirect.js'
-import { BROWSER_SESSION_KEY, browserLogoutPending, confirmBrowserLogout, startBrowserLogout } from '../../src/utils/browserSessionBoundary.js'
+import { BROWSER_SESSION_KEY, browserLogoutPending, browserSession, confirmBrowserLogout, startBrowserLogout } from '../../src/utils/browserSessionBoundary.js'
 import { registerIdentityCleanup } from '../../src/utils/identityLifecycle.js'
 import { initiateReauthentication } from '../../src/utils/reauthentication.js'
 import { consumeOAuthTransaction, OAUTH_TRANSACTION_STORAGE_KEY } from '../../src/utils/oauthTransaction.js'
@@ -246,7 +246,7 @@ describe('current browser session logout', () => {
     it(`rejects a ${legacy ? 'legacy' : 'bound'} callback writing after another tab checked cleanup`, async () => {
       if (!legacy) await store.logoutCurrentDevice()
       const transaction = await authorize()
-      const prior = localStorage.getItem(BROWSER_SESSION_KEY)
+      const prior = browserSession()
       const storage = browser.Storage.prototype
       const set = storage.setItem
       const logoutResponse = deferred()
@@ -330,7 +330,7 @@ describe('current browser session logout', () => {
       expect(util.getLocalStorage(key)).to.equal('legacy')
     }
     await store.logoutCurrentDevice()
-    const generation = localStorage.getItem(BROWSER_SESSION_KEY)
+    const generation = browserSession()
     for (const key of identityKeys) {
       localStorage.setItem(key, JSON.stringify({ data: 'legacy', expTime: expiry }))
       expect(util.getLocalStorage(key)).to.equal(null)
@@ -605,5 +605,102 @@ describe('current browser session logout', () => {
     expect(await previous).to.equal(false)
     expect(await store.beginAuthorization()).to.equal(false)
     expect(routes).to.deep.equal([])
+  })
+
+  for (const locked of [false, true]) {
+    it(`preserves a failed logout published between the final check and write ${locked ? 'with' : 'without'} Web Locks`, async () => {
+      const original = global.navigator
+      const storage = browser.Storage.prototype
+      const set = storage.setItem
+      let commits = 0
+      global.navigator = locked ? { locks: { request: async (_, options, commit) => { commits++; return commit() } } } : {}
+      let second, marker
+      try {
+        const first = session.signOutCurrentDevice()
+        global.fetch = async () => ({ ...confirmed, status: 500 })
+        // A has published and fetched. Interrupt its next native write, not its
+        // network response: even an exclusive commit lock cannot stop B starting.
+        storage.setItem = function (key, value) {
+          if (this === localStorage) {
+            storage.setItem = set
+            reload()
+            second = session.signOutCurrentDevice()
+            marker = localStorage.getItem(BROWSER_SESSION_KEY)
+          }
+          set.call(this, key, value)
+        }
+        expect(await first).to.equal(false)
+        expect(await second).to.equal(false)
+      } finally {
+        storage.setItem = set
+        global.navigator = original
+      }
+      expect(commits).to.equal(locked ? 1 : 0)
+      expect(marker).to.equal(`pending:${store.browserSessionId}`)
+      expect(localStorage.getItem(BROWSER_SESSION_KEY)).to.equal(marker)
+      sessionStorage.clear()
+      reload()
+      expect(session.error.value).to.include('重试')
+      expect(await store.token()).to.equal(null)
+      expect(await store.beginAuthorization()).to.equal(false)
+      expect(redirects).to.deep.equal([])
+      expect(routes).to.deep.equal([])
+    })
+  }
+
+  it('does not displace a newer confirmation or credential with a late confirmation', async () => {
+    const storage = browser.Storage.prototype
+    const set = storage.setItem
+    const first = session.signOutCurrentDevice()
+    const next = webcrypto.randomUUID()
+    storage.setItem = function (key, value) {
+      if (this === localStorage) {
+        storage.setItem = set
+        set.call(this, BROWSER_SESSION_KEY, `pending:${next}`)
+        set.call(this, `${BROWSER_SESSION_KEY}.confirmed:${next}`, next)
+        useUtilStore().setLocalStorage('api_token', 'next', Date.now() + 60000, next)
+      }
+      set.call(this, key, value)
+    }
+    try {
+      expect(await first).to.equal(false)
+    } finally { storage.setItem = set }
+    reload()
+    expect(browserSession()).to.equal(next)
+    expect(await store.token()).to.equal('next')
+    expect(redirects).to.deep.equal([])
+  })
+
+  it('rejects a confirmation if the latest logout changes during the read', async () => {
+    await store.logoutCurrentDevice()
+    const id = browserSession()
+    const storage = browser.Storage.prototype
+    const get = storage.getItem
+    const next = `pending:${webcrypto.randomUUID()}`
+    storage.getItem = function (key) {
+      const value = get.call(this, key)
+      if (this === localStorage && key === `${BROWSER_SESSION_KEY}.confirmed:${id}`) this.setItem(BROWSER_SESSION_KEY, next)
+      return value
+    }
+    try {
+      expect(browserLogoutPending()).to.equal(true)
+    } finally { storage.getItem = get }
+    expect(browserSession()).to.equal(next)
+  })
+
+  it('keeps a failed confirmation fenced and prunes obsolete confirmations on retry', async () => {
+    const storage = browser.Storage.prototype
+    const set = storage.setItem
+    storage.setItem = function (key, value) {
+      if (key.startsWith(`${BROWSER_SESSION_KEY}.confirmed:`)) throw new DOMException('full', 'QuotaExceededError')
+      set.call(this, key, value)
+    }
+    try {
+      expect(await session.signOutCurrentDevice()).to.equal(false)
+    } finally { storage.setItem = set }
+    reload()
+    expect(await store.beginAuthorization()).to.equal(false)
+    for (let i = 0; i < 4; i++) await store.logoutCurrentDevice()
+    expect(Object.keys(localStorage)).to.have.members([BROWSER_SESSION_KEY, `${BROWSER_SESSION_KEY}.confirmed:${browserSession()}`])
   })
 })

@@ -112,6 +112,7 @@ describe('profile navigation mounted behavior', () => {
       expect(requests).to.deep.equal([[`${location.origin}/logout`, 'POST']])
     } finally {
       global.fetch = original
+      localStorage.removeItem(`${BROWSER_SESSION_KEY}.confirmed:${apiStore.browserSessionId}`)
       localStorage.removeItem(BROWSER_SESSION_KEY)
     }
     expect(apiStore.authorizationGeneration).to.equal(1)

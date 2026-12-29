@@ -5,6 +5,7 @@ import { OAUTH_HISTORY_STORAGE_KEY, OAUTH_RESUME_STORAGE_KEY } from './oauthNavi
 export const BROWSER_SESSION_KEY = 'cyf.browser-session.v1'
 export const identityKeys = Object.freeze(['api_token', 'userId', 'jiacn', 'openid'])
 const BINDING_KEY = 'cyf.oauth.binding.v1'
+const CONFIRMED = `${BROWSER_SESSION_KEY}.confirmed:`
 const PENDING = 'pending:'
 const LOCAL_PENDING = PENDING + 'local'
 
@@ -18,11 +19,19 @@ function fallbackPending () {
   return document.cookie.split(/;\s*/).includes(fallbackCookie())
 }
 
-// No marker means a legacy session. Only a confirmed logout leaves a bare UUID.
+// Legacy sessions have no marker or a bare UUID. New logouts keep the latest
+// pending marker even after success; only its own confirmation can release it.
 export function browserSession () {
   try {
+    const storage = window.localStorage
+    const marker = storage.getItem(BROWSER_SESSION_KEY)
+    let session = marker
+    if (marker?.startsWith(PENDING)) {
+      const id = marker.slice(PENDING.length)
+      if (!browserLogoutPending(id) && storage.getItem(CONFIRMED + id) === id) session = id
+    }
     if (window.sessionStorage.getItem(BROWSER_SESSION_KEY) !== null || fallbackPending()) return LOCAL_PENDING
-    return window.localStorage.getItem(BROWSER_SESSION_KEY)
+    return storage.getItem(BROWSER_SESSION_KEY) === marker ? session : 'blocked'
   } catch {
     return 'blocked'
   }
@@ -48,10 +57,29 @@ export function withIdentityWriteLock (signal, commit) {
   return locks?.request ? locks.request(BROWSER_SESSION_KEY, { signal }, commit) : commit()
 }
 
+// Sweep on logout, not on every read. Check the live marker *after* finding
+// each key so a concurrent newer confirmation is never collected. UUIDs are
+// single-use; obsolete records (including interrupted writes) cannot reactivate.
+function pruneConfirmations () {
+  try {
+    const storage = window.localStorage
+    for (let i = storage.length - 1; i >= 0; i--) {
+      const key = storage.key(i)
+      if (!key?.startsWith(CONFIRMED)) continue
+      const id = key.slice(CONFIRMED.length)
+      if (!browserLogoutPending(id) && storage.getItem(BROWSER_SESSION_KEY) !== PENDING + id) storage.removeItem(key)
+    }
+  } catch {
+    // A later logout can retry cleanup; stale records never authorize another ID.
+  }
+}
+
 function publishPending (marker) {
   try {
     window.localStorage.setItem(BROWSER_SESSION_KEY, marker)
-    return window.localStorage.getItem(BROWSER_SESSION_KEY) === marker
+    // Verify after cleanup. Only a failed write may be retried, never a
+    // successful publication already superseded by another tab.
+    return true
   } catch {
     return false
   }
@@ -70,6 +98,7 @@ export function startBrowserLogout (clearIdentity) {
   clearIdentity()
   // Removing the four identity entries may have freed the missing quota.
   if (published || publishPending(marker)) {
+    pruneConfirmations()
     try {
       window.sessionStorage.removeItem(BROWSER_SESSION_KEY)
       if (fallbackPending()) document.cookie = `${fallbackCookie()}; Path=/; Max-Age=0; SameSite=Strict`
@@ -144,8 +173,13 @@ export async function confirmBrowserLogout (authorizationServer, id, timeout) {
     await withIdentityWriteLock(signal, () => {
       throwIfAborted(signal)
       if (browserSession() !== PENDING + id) throw new Error('Browser logout superseded')
-      window.localStorage.setItem(BROWSER_SESSION_KEY, id)
-      if (browserSession() !== id) throw new Error('Browser logout not persisted')
+      // Another tab can start even inside this lock. Never rewrite the latest
+      // marker or a shared confirmation slot from a late response.
+      window.localStorage.setItem(CONFIRMED + id, id)
+      if (browserSession() !== id) {
+        pruneConfirmations()
+        throw new Error('Browser logout not persisted')
+      }
     })
   } finally {
     signal.removeEventListener('abort', onAbort)
