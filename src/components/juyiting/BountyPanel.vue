@@ -70,10 +70,10 @@
         <p>旧资金榜已停止操作；原结果仍待核对，不会重发、转换或删除此记录。</p>
       </section>
 
-      <p v-if="!loading && errorMessage" class="task-data-state is-error" role="alert">{{ errorMessage }}</p>
-      <div v-if="!countsLoading && countsErrorMessage && countsErrorMessage !== errorMessage" class="task-data-state is-error task-count-error">
-        <span role="alert">{{ countsErrorMessage }}</span>
-        <button v-if="!errorMessage" type="button" class="hall-action-surface" :disabled="loading" @click="$emit('load-tasks')">重试加载状态计数</button>
+      <p v-if="!loading && errorMessage" class="task-data-state is-error" role="alert">{{ taskReadNotice }}</p>
+      <div v-if="!countsLoading && countsErrorMessage && (loading || hasMore || countsErrorMessage !== errorMessage)" class="task-data-state is-error task-count-error">
+        <span role="alert">状态计数暂时无法读取，请重试。</span>
+        <button v-if="!errorMessage || hasMore" type="button" class="hall-action-surface" :disabled="loading" @click="$emit('load-tasks')">重试加载状态计数</button>
       </div>
 
       <div ref="statusStrip" class="task-status-tabs" role="group" aria-label="事项状态" :aria-busy="countsLoading">
@@ -635,6 +635,11 @@ watch([() => props.identityScope, () => props.authorizationGeneration, () => det
 const taskListEnd = ref(null)
 let taskListObserver = null
 const stopTaskListObserver = () => { taskListObserver?.disconnect(); taskListObserver = null }
+const taskReadNotice = computed(() => {
+  if (props.errorMessage === '事项详情版本尚未核对，请重查') return props.errorMessage
+  if (!props.hasMore && !props.countsLoading && props.errorMessage === props.countsErrorMessage) return '事项列表和状态计数暂时无法读取，请重试。'
+  return props.hasMore ? '更多事项暂时无法读取，请重试。' : '事项暂时无法读取，请重试。'
+})
 watch([taskListEnd, () => props.loading, () => props.hasMore, () => props.errorMessage, () => props.resourcesActive, detailTask], () => {
   stopTaskListObserver()
   if (!taskListEnd.value || props.loading || !props.hasMore || props.errorMessage || !props.resourcesActive || detailTask.value) return

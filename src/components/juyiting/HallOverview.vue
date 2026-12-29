@@ -180,7 +180,14 @@ const issuesFor = view => sourcesFor(view).filter(source => {
   return part.readError || part.errorCode || part.status === 'error' || part.status === 'partial'
 })
 const listHeading = ref(null)
-const openView = view => { archiveView.value = false; selectedView.value = view }
+const openView = view => {
+  // An archive access denial invalidates every partition, even if it arrives after tab exit.
+  const reload = archiveView.value && (model.state.value === 'error' ||
+    sourcesFor('archive').some(source => model.sections.value.archive.partitions[source].loading))
+  archiveView.value = false
+  selectedView.value = view
+  if (reload) void refresh()
+}
 const openAttentionList = async () => {
   openView('needsAction')
   await nextTick()
@@ -226,7 +233,9 @@ const refresh = () => {
     do {
       pendingRefresh = false
       const refreshed = await model.refresh()
-      if (refreshed && readable() && archiveView.value && !props.messagesOnly) await refreshArchive()
+      // Keep cancelable archive partitions out of the overview flight: a slow
+      // source must not block an immediate refresh when leaving the archive.
+      if (refreshed && readable() && archiveView.value && !props.messagesOnly) void refreshArchive()
     } while (pendingRefresh && readable())
   })().finally(() => { refreshFlight = null })
   return refreshFlight

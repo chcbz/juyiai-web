@@ -45,10 +45,11 @@
       <template v-else-if="workspace.detail.value">
         <div class="treasure-file-heading"><div><h2 ref="detailTitleRef" tabindex="-1">{{ workspace.detail.value.file.displayName }}</h2><p>{{ originText(workspace.detail.value.file.originKind) }} · {{ workspace.detail.value.file.state === 'TRASHED' ? '已回收' : '资料由你管理' }}</p></div><button v-if="treasureView === 'preview'" type="button" @click="treasureView = 'manage'" class="hall-tool" aria-label="更多文件管理" title="更多文件管理"><svg class="hall-control-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button></div>
         <template v-if="treasureView === 'preview'">
-          <div class="treasure-preview-tools treasure-version-tools"><label><span class="treasure-version-label">版本</span><select v-model="selectedVersion" @change="preview(selectedVersion)"><option v-for="version in workspace.detail.value.versions" :key="version.version" :value="version.version">v{{ version.version }} · {{ version.originalFilename }}</option></select></label><button type="button" @click="download(selectedVersion)" class="hall-tool" :aria-label="`下载 v${selectedVersion}`" :title="`下载 v${selectedVersion}`"><svg class="hall-control-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3v12m-5-5 5 5 5-5M5 16v5h14v-5"/></svg></button></div>
-          <template v-if="workspace.hasMoreVersions.value"><button type="button" :disabled="workspace.versionsState.value === 'loading'" @click="workspace.loadMoreVersions">{{ workspace.versionsState.value === 'loading' ? '正在读取历史版本…' : '读取更早版本' }}</button></template><p v-if="workspace.versionsError.value" role="alert">{{ workspace.versionsError.value }}</p>
-          <p class="treasure-note">当前查看版本 {{ selectedVersion }}；上传新版本不会替换已提交事项中的资料。</p>
-          <section class="treasure-preview" aria-label="文件预览" aria-live="polite">
+          <div class="treasure-preview-tools treasure-version-tools"><label><span class="treasure-version-label">版本</span><select v-model="selectedVersion" @change="preview(selectedVersion)"><option v-if="!selectedExecutionVersion" :value="selectedVersion" disabled>v{{ selectedVersion }} · 待读取</option><option v-for="version in workspace.detail.value.versions" :key="version.version" :value="version.version">v{{ version.version }} · {{ version.originalFilename }}</option></select></label><button type="button" :disabled="!selectedExecutionVersion" @click="download(selectedVersion)" class="hall-tool" :aria-label="`下载 v${selectedVersion}`" :title="`下载 v${selectedVersion}`"><svg class="hall-control-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3v12m-5-5 5 5 5-5M5 16v5h14v-5"/></svg></button></div>
+          <template v-if="workspace.hasMoreVersions.value"><button type="button" :disabled="workspace.versionsState.value === 'loading'" @click="loadTreasureVersions">{{ workspace.versionsState.value === 'loading' ? '正在读取历史版本…' : '读取更早版本' }}</button></template><p v-if="workspace.versionsError.value" role="alert">{{ workspace.versionsError.value }}</p>
+          <p v-if="!selectedExecutionVersion" class="treasure-note" role="status">所选版本不在当前列表中，请读取更早版本或重新选择。</p>
+          <p v-else class="treasure-note">当前查看版本 {{ selectedVersion }}；上传新版本不会替换已提交事项中的资料。</p>
+          <section v-if="selectedExecutionVersion" class="treasure-preview" aria-label="文件预览" aria-live="polite">
             <p v-if="workspace.actionState.value === 'loading-preview'">正在读取预览…</p>
             <FilePreview v-else-if="workspace.preview.value.kind === 'file'" :source="workspace.preview.value.source" />
             <p v-else>{{ workspace.preview.value.message || '请选择固定版本预览。' }}</p>
@@ -60,12 +61,12 @@
             <label><span>处理说明</span><textarea v-model="executionInstruction" maxlength="4000" placeholder="说明需要怎样处理此版本。"></textarea></label>
             <button type="button" :disabled="!canCreateExecution || !selectedExecutionVersion" @click="openProcessingConversation(executionInstruction, [{ fileId: workspace.detail.value.file.fileId, version: selectedVersion }])">在密议中处理</button>
           </details>
-          <div class="treasure-actions"><button v-if="workspace.detail.value.file.state === 'ACTIVE'" class="treasure-primary" type="button" @click="useForDraft">用此资料提需求</button><button v-else type="button" @click="treasureView = 'manage'">恢复文件</button></div>
+          <div class="treasure-actions"><button v-if="workspace.detail.value.file.state === 'ACTIVE'" class="treasure-primary" type="button" :disabled="!selectedExecutionVersion" @click="useForDraft">用此资料提需求</button><button v-else type="button" @click="treasureView = 'manage'">恢复文件</button></div>
         </template>
         <section v-else class="treasure-management">
           <template v-if="workspace.detail.value.file.state === 'ACTIVE'">
             <form class="treasure-form" @submit.prevent="rename"><label><span>文件名称</span><input v-model="renameValue" maxlength="255" /></label><button type="submit" :disabled="workspace.actionState.value === 'saving'">保存名称</button></form>
-            <div class="treasure-form"><label><span>上传新版本</span><input type="file" :accept="acceptTypes" @change="onVersionFile" /></label><p>旧版本及已有事项的资料引用会保留。</p><p v-if="!nextVersion" role="status">已达到文件版本上限。</p><button type="button" :disabled="!versionFile || !nextVersion || workspace.actionState.value === 'appending-version'" @click="appendVersion">上传为新版本</button></div>
+            <div class="treasure-form"><label><span>上传新版本</span><input type="file" :accept="acceptTypes" @change="onVersionFile" /></label><p>旧版本及已有事项的资料引用会保留。</p><p v-if="savedVersion" role="status">已保存 v{{ savedVersion }}，可返回预览。</p><p v-if="!nextVersion" role="status">已达到文件版本上限。</p><button type="button" :disabled="!versionFile || !nextVersion || appendPending || workspace.actionState.value === 'appending-version'" @click="appendVersion">上传为新版本</button></div>
             <div class="treasure-manage-danger"><button v-if="!trashUsage" type="button" @click="prepareTrash">移入回收站</button><div v-else role="group" aria-label="回收确认"><p>{{ trashConfirmationText(trashUsage) }}</p><div class="treasure-actions"><button type="button" @click="trashUsage = null">取消</button><button type="button" :disabled="workspace.actionState.value === 'saving'" @click="confirmTrash">移入回收站</button></div></div></div>
           </template>
           <template v-else><p>恢复后可继续在资料列表中使用。本版不提供永久删除。</p><button class="treasure-primary" type="button" @click="restoreTreasure">恢复文件</button></template>
@@ -159,7 +160,7 @@
           :class="{ active: detailPane === 'execution' }"
           @click="detailPane = 'execution'"
         >办事笺</button></nav>
-        <section v-if="detailPane === 'summary'" class="detail-pane"><dl class="file-details"><div><dt>最新版本</dt><dd>v{{ workspace.detail.value.file.latestVersion }}</dd></div><div><dt>状态</dt><dd>{{ workspace.detail.value.file.state === 'TRASHED' ? '回收站' : '可用' }}</dd></div><div><dt>来源</dt><dd>{{ originText(workspace.detail.value.file.originKind) }}</dd></div></dl><template v-if="workspace.detail.value.file.state === 'ACTIVE'"><form class="inline-form" @submit.prevent="rename"><label><span>显示名</span><input v-model="renameValue" maxlength="255" /></label><button type="submit" :disabled="workspace.actionState.value === 'saving'">保存名称</button></form><div class="version-upload"><label class="file-picker"><span>追加新版本</span><input type="file" :accept="acceptTypes" @change="onVersionFile" /></label><span v-if="versionFile && nextVersion">将创建 v{{ nextVersion }}：{{ versionFile.name }}</span><button type="button" :disabled="!versionFile || !nextVersion || workspace.actionState.value === 'appending-version'" @click="appendVersion">上传为新版本</button></div></template><div class="danger-zone"><template v-if="workspace.detail.value.file.state === 'ACTIVE'"><p>移入回收站后仍可恢复。</p><button
+        <section v-if="detailPane === 'summary'" class="detail-pane"><dl class="file-details"><div><dt>最新版本</dt><dd>v{{ workspace.detail.value.file.latestVersion }}</dd></div><div><dt>状态</dt><dd>{{ workspace.detail.value.file.state === 'TRASHED' ? '回收站' : '可用' }}</dd></div><div><dt>来源</dt><dd>{{ originText(workspace.detail.value.file.originKind) }}</dd></div></dl><template v-if="workspace.detail.value.file.state === 'ACTIVE'"><form class="inline-form" @submit.prevent="rename"><label><span>显示名</span><input v-model="renameValue" maxlength="255" /></label><button type="submit" :disabled="workspace.actionState.value === 'saving'">保存名称</button></form><div class="version-upload"><label class="file-picker"><span>追加新版本</span><input type="file" :accept="acceptTypes" @change="onVersionFile" /></label><span v-if="versionFile && nextVersion">将创建 v{{ nextVersion }}：{{ versionFile.name }}</span><button type="button" :disabled="!versionFile || !nextVersion || appendPending || workspace.actionState.value === 'appending-version'" @click="appendVersion">上传为新版本</button></div></template><div class="danger-zone"><template v-if="workspace.detail.value.file.state === 'ACTIVE'"><p>移入回收站后仍可恢复。</p><button
           type="button"
           class="danger"
           :disabled="workspace.actionState.value === 'saving'"
@@ -246,8 +247,13 @@ const viewSnapshot = () => ({ generation: viewGeneration, epoch: identityEpoch.v
 const ownsView = snapshot => !disposed && snapshot.generation === viewGeneration && snapshot.epoch === identityEpoch.value
 const selectedId = ref('')
 const selectedVersion = ref('1')
+const savedVersion = ref('')
+let versionChoice = 0
 const uploadFile = ref(null)
 const versionFile = ref(null)
+let pendingAppend = null
+watch([selectedId, identityEpoch], () => { pendingAppend = null; savedVersion.value = '' }, { flush: 'sync' })
+watch(versionFile, () => { savedVersion.value = '' }, { flush: 'sync' })
 const uploadDisplayName = ref('')
 const renameValue = ref('')
 const executionInstruction = ref('')
@@ -266,6 +272,7 @@ const recentExecutionText = computed(() => {
 const acceptTypes = '.json,application/json,.html,.htm,.md,.markdown,text/html,text/markdown,text/x-markdown,.webp,.gif,.mp3,.ogg,.oga,.wav,.m4a,.mp4,.webm,image/webp,image/gif,audio/mpeg,audio/ogg,audio/wav,audio/mp4,audio/webm,.png,.jpg,.jpeg,.txt,.pdf,.docx,.xlsx,.pptx,image/png,image/jpeg,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation'
 
 const byteText = workspaceByteText
+const appendPending = computed(() => workspace.pendingWrites.value.some(item => item.target === selectedId.value))
 const nextVersion = computed(() => { const value = workspace.detail.value?.file.latestVersion; return validMaterialVersion(value) && BigInt(value) < 2147483647n ? String(BigInt(value) + 1n) : null })
 const formatDate = value => Number.isFinite(value) ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '时间未知'
 const familyText = value => ({ IMAGE: '图片', AUDIO: '音频', TEXT: '文本', DOCUMENT: '文档', SPREADSHEET: 'Excel 表格', PRESENTATION: 'PPT 演示', PDF: 'PDF' })[value] || '文件'
@@ -335,19 +342,47 @@ const closeDetail = () => { viewGeneration += 1; selectedId.value = ''; versionF
 const retrySavedDetail = async () => {
   const snapshot = viewSnapshot()
   const detail = await workspace.retryDetail()
-  if (detail && ownsView(snapshot)) { selectedId.value = detail.file.fileId; selectedVersion.value = detail.latestVersion.version; renameValue.value = detail.file.displayName }
+  if (!detail || !ownsView(snapshot)) return
+  selectedId.value = detail.file.fileId
+  if (!embedded || treasureView.value === 'list') selectedVersion.value = detail.latestVersion.version
+  renameValue.value = detail.file.displayName
+  restoreTreasurePreview()
 }
 const rename = async () => {
   const snapshot = viewSnapshot(), name = renameValue.value
   const result = await workspace.rename(name)
   if (result && ownsView(snapshot) && renameValue.value === name) renameValue.value = result.displayName
 }
-const appendVersion = async () => {
-  const snapshot = viewSnapshot(), file = versionFile.value
-  const result = await workspace.appendVersion(file)
-  if (result && ownsView(snapshot)) { if (versionFile.value === file) versionFile.value = null; selectedVersion.value = result.version.version; await refresh() }
+const finishAppend = async (intent, result) => {
+  if (!intent || intent !== pendingAppend || !ownsView(intent.snapshot)) return
+  if (!result && workspace.pendingWrites.value.some(item => item.target === intent.fileId)) return
+  pendingAppend = null
+  if (!result?.version || result.file.fileId !== intent.fileId) return
+  if (versionFile.value === intent.file) {
+    versionFile.value = null
+    savedVersion.value = result.version.version
+  }
+  if (intent.choice === versionChoice) selectedVersion.value = result.version.version
+  restoreTreasurePreview()
+  await refresh()
 }
-const preview = version => { selectedVersion.value = version; void workspace.previewVersion(version) }
+const appendVersion = async () => {
+  if (pendingAppend || !versionFile.value) return
+  const intent = { snapshot: viewSnapshot(), fileId: selectedId.value, file: versionFile.value, choice: versionChoice }
+  pendingAppend = intent
+  await finishAppend(intent, await workspace.appendVersion(intent.file))
+}
+const preview = version => { versionChoice++; selectedVersion.value = version; void workspace.previewVersion(version) }
+// A committed write rereads detail and revokes its old preview. Never fetch content in management.
+const restoreTreasurePreview = () => {
+  if (!embedded || !detailAllowed || treasureView.value !== 'preview' || !selectedId.value ||
+    workspace.detail.value?.file.fileId !== selectedId.value || !selectedExecutionVersion.value) return
+  void workspace.previewVersion(selectedVersion.value)
+}
+const loadTreasureVersions = async () => {
+  const snapshot = viewSnapshot(), choice = versionChoice, missing = !selectedExecutionVersion.value
+  if (await workspace.loadMoreVersions() && missing && ownsView(snapshot) && choice === versionChoice) restoreTreasurePreview()
+}
 const download = async version => {
   const snapshot = viewSnapshot(), fileId = selectedId.value, selection = selectedVersion.value
   const exactVersion = version
@@ -442,7 +477,7 @@ const openTreasureFile = async fileId => {
   const detail = await openFile(fileId)
   if (!detail || !detailAllowed) return
   treasureView.value = 'preview'
-  preview(selectedVersion.value)
+  restoreTreasurePreview()
   await nextTick()
   detailTitleRef.value?.focus({ preventScroll: true })
 }
@@ -492,7 +527,9 @@ const uploadTreasure = async () => {
 }
 const retryWorkspaceWrite = async target => {
   const snapshot = viewSnapshot(), row = target === 'CREATE' && uploadRows.value.find(item => item.status === '等待确认')
+  const intent = pendingAppend?.fileId === target ? pendingAppend : null
   const result = await workspace.retryWrite(target)
+  if (intent) return finishAppend(intent, result)
   if (!row || !ownsView(snapshot)) return
   if (result) {
     row.status = '已上传'
@@ -516,7 +553,12 @@ const logicalDepth = computed(() => !embedded || treasureView.value === 'list' ?
 const windowTitle = computed(() => !embedded ? '' : ({ list: '资料', upload: '上传资料', preview: '资料详情', manage: '文件管理' })[treasureView.value])
 const back = () => {
   if (!canGoBack.value) return false
-  if (embedded && treasureView.value === 'manage') { treasureView.value = 'preview'; trashUsage.value = null; return true }
+  if (embedded && treasureView.value === 'manage') {
+    treasureView.value = 'preview'
+    trashUsage.value = null
+    if (workspace.preview.value.kind !== 'file') restoreTreasurePreview()
+    return true
+  }
   const leavingUpload = treasureView.value === 'upload'
   if (leavingUpload) {
     resetTreasureUpload()

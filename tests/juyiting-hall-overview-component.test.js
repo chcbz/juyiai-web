@@ -74,6 +74,57 @@ const settle = async () => { await flushPromises(); await Vue.nextTick() }
 const props = { enabled: true, identityScope: 'tenant\u0000client\u0000owner-a', identityEpoch: 1 }
 
 describe('JYT-UX-W05 mounted overview and message projection', () => {
+  for (const delayed of [false, true]) {
+    it(`reloads recent matters when leaving ${delayed ? 'pending' : 'denied'} archive without reviving stale rows`, async () => {
+      const pending = []
+      let reads = 0
+      const w = mount(load({ execute: async ({ url }) => {
+        if (url === '/hall/items') return new Promise((resolve, reject) => pending.push(reject))
+        const data = response()
+        data.sections.recent.partitions.task.items[0].title = `read-${++reads}`
+        return data
+      } }), { props })
+      const deny = () => pending.forEach(reject => reject(Object.assign(new Error('denied'), { status: 403 })))
+      try {
+        await settle()
+        const [recent, action, archive] = w.findAll('.overview-tabs button')
+        await action.trigger('click'); await recent.trigger('click'); await settle()
+        expect(reads).to.equal(1)
+        await archive.trigger('click'); await settle()
+        expect(pending).to.have.length(2)
+        if (!delayed) { deny(); await settle(); expect(w.text()).to.include('当前身份无法访问') }
+        await recent.trigger('click'); await settle()
+        if (delayed) { deny(); await settle() }
+        expect(reads).to.equal(2)
+        expect(w.get('.overview-section').text()).to.include('read-2').and.not.include('read-1')
+        expect(w.text()).not.to.include('当前身份无法访问')
+      } finally { w.unmount() }
+    })
+  }
+
+  it('does not wait for an archive refresher to settle before returning to needs-action', async () => {
+    let reads = 0
+    const pending = []
+    const w = mount(load({ execute: ({ url, signal }) => {
+      if (url === '/hall/items') return new Promise((resolve, reject) => pending.push({ reject, signal }))
+      reads++
+      return response()
+    } }), { props })
+    try {
+      await settle()
+      await w.findAll('.overview-tabs button')[2].trigger('click')
+      await w.get('[aria-label="刷新事项"]').trigger('click'); await settle()
+      expect(pending).to.have.length(4)
+      await w.get('.overview-aside-link').trigger('click'); await settle()
+      expect(reads).to.equal(3)
+      expect(pending.every(p => p.signal.aborted)).to.equal(true)
+      pending.forEach(p => p.reject(Object.assign(new Error('denied'), { status: 403 })))
+      await settle()
+      expect(w.get('.overview-section').text()).to.include('task-a')
+      expect(reads).to.equal(3)
+    } finally { w.unmount() }
+  })
+
   it('locates and focuses needs-action only from the overview shortcut', async () => {
     const component = load({ execute: async () => response() })
     const wrapper = mount(component, { props, attachTo: document.body })

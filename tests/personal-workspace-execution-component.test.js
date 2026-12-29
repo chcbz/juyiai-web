@@ -344,6 +344,103 @@ describe('personal workspace execution receipt presentation', () => {
     }
   })
 
+  for (const mode of ['saved', 'early', 'retry', 'leave', 'reselect', 'unknown', 'history']) {
+    it(`restores only the visible, verified fixed preview after append: ${mode}`, async () => {
+      const workspace = workspaceMock(), versions = []
+      let finish
+      workspace.previewVersion = async v => {
+        versions.push(v)
+        workspace.preview.value = originalFilePreview('text/markdown', `# edition-${v}`, `edition:${v}:${versions.length}`)
+      }
+      workspace.appendVersion = async () => {
+        const old = workspace.detail.value
+        const version = { ...old.latestVersion, version: ['reselect', 'history'].includes(mode) ? '3' : '2', originalFilename: 'second.md' }
+        const saved = { file: { ...old.file, latestVersion: version.version }, latestVersion: version, versions: [version, ...old.versions] }
+        if (mode === 'unknown') {
+          workspace.pendingWrites.value = [{ target: old.file.fileId, state: 'UNKNOWN' }]
+          workspace.retryWrite = async target => {
+            assert.equal(target, old.file.fileId)
+            workspace.pendingWrites.value = []
+            workspace.preview.value = { kind: 'none' }
+            workspace.detail.value = saved
+            return { file: saved.file, version }
+          }
+          return null
+        }
+        await new Promise(resolve => { finish = resolve })
+        if (mode === 'leave') return { version }
+        workspace.preview.value = { kind: 'none' }
+        workspace.detail.value = null
+        await Vue.nextTick()
+        if (mode === 'retry') {
+          workspace.detailRetryFileId.value = old.file.fileId
+          workspace.writeNotice.value = '已保存，请重新加载。'
+          workspace.retryDetail = async () => (workspace.detail.value = saved)
+        } else if (mode === 'history') {
+          const older = saved.versions.pop()
+          workspace.detail.value = saved
+          workspace.hasMoreVersions.value = true
+          workspace.loadMoreVersions = async () => { workspace.detail.value.versions.push(older); return true }
+        } else workspace.detail.value = saved
+        return { file: saved.file, version }
+      }
+      const component = new Function('Vue', 'deps', 'FilePreview', script)(Vue, {
+        workspaceByteText, validMaterialVersion, deliveryTypeText, useApiStore: () => ({ authorizationGeneration: 1 }),
+        useGlobalStore: () => ({ user: { id: 'owner' } }), usePersonalWorkspace: () => workspace, usePersonalWorkspaceExecutionHistory: executionMock
+      }, FilePreview)
+      const w = mount(component, { props: { embedded: true } })
+      try {
+        await w.get('.treasure-file-row button').trigger('click'); await flushPromises()
+        if (['reselect', 'history'].includes(mode)) {
+          const detail = workspace.detail.value
+          detail.versions.unshift({ version: '2', originalFilename: 'another.md' })
+          detail.latestVersion = detail.versions[0]
+          detail.file.latestVersion = '2'
+          await Vue.nextTick(); await w.get('.treasure-version-tools select').setValue('2')
+        }
+        await w.get('[aria-label="更多文件管理"]').trigger('click')
+        const input = w.get('.treasure-management [type=file]')
+        Object.defineProperty(input.element, 'files', { value: [new window.File(['next'], 'second.md')] })
+        await input.trigger('change')
+        await w.findAll('button').find(b => b.text() === '上传为新版本').trigger('click')
+        if (mode === 'unknown') {
+          await flushPromises()
+          const submit = () => w.findAll('button').find(b => b.text() === '上传为新版本')
+          assert.ok(submit().element.disabled)
+          w.getComponent({ name: 'WorkspaceWriteRecovery' }).vm.$emit('retry', 'file_1')
+          await flushPromises()
+          assert.ok(submit().element.disabled)
+          assert.match(w.get('.treasure-management').text(), /已保存 v2/)
+          w.vm.back(); await flushPromises()
+          assert.match(w.get('iframe').attributes('srcdoc'), /edition-2/)
+          return
+        }
+        if (mode !== 'saved') { w.vm.back(); await Vue.nextTick() }
+        if (mode === 'leave') w.vm.back()
+        if (['reselect', 'history'].includes(mode)) await w.get('.treasure-version-tools select').setValue('1')
+        finish(); await flushPromises()
+        if (mode === 'leave') { assert.equal(w.vm.logicalDepth, 1); assert.ok(!versions.includes('2')); return }
+        if (mode === 'retry') {
+          assert.ok(!versions.includes('2'))
+          await w.get('.workspace-page-message button').trigger('click'); await flushPromises()
+        }
+        if (mode === 'saved') { assert.deepEqual(versions, ['1']); w.vm.back(); await flushPromises() }
+        if (mode === 'history') {
+          assert.ok(w.get('.treasure-version-tools button').element.disabled)
+          assert.match(w.text(), /所选版本不在当前列表中/)
+          await w.findAll('button').find(b => b.text() === '读取更早版本').trigger('click'); await flushPromises()
+        }
+        const target = ['reselect', 'history'].includes(mode) ? '1' : '2'
+        assert.equal(w.get('.treasure-version-tools select').element.value, target)
+        assert.match(w.get('iframe').attributes('srcdoc'), new RegExp(`edition-${target}`))
+        assert.equal(versions.filter(v => v === '2').length, 1)
+        assert.ok(!versions.includes('3'))
+        await w.get('.treasure-version-tools select').setValue('1'); await flushPromises()
+        assert.match(w.get('iframe').attributes('srcdoc'), /edition-1/)
+      } finally { w.unmount() }
+    })
+  }
+
   it('prototype keeps cursor continuation honest and management is a third logical layer with inline recycle confirmation', async () => {
     const workspace = workspaceMock(); const calls = []; workspace.nextCursor.value = 'next-page'
     workspace.loadMore = async () => { calls.push('more'); workspace.items.value.push({ fileId: 'out-1', displayName: '成果.pdf', originKind: 'AGENT_DELIVERY', latestVersion: '1', state: 'ACTIVE' }); workspace.nextCursor.value = null }

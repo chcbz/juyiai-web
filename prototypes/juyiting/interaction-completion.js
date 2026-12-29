@@ -178,7 +178,17 @@ function openListedMatter(key){
 }
 let taskSearchDraft=null,taskSecondaryExpanded=null;
 const taskStatusLabel=name=>name==='待确认承办'?'待承办':name;
+let readErrorDemo=new URLSearchParams(location.search).get('readError');
 function applyTaskFilters(){
+ if(readErrorDemo==='page'){
+  const list=$('.task-list');if(list)list.insertAdjacentHTML('afterbegin',`<div role="alert">状态计数暂时无法读取，请重试。${button('重试加载状态计数','complete-task-refresh')}</div><div role="alert">更多事项暂时无法读取，请重试。${button('重试加载','complete-retry-page')}</div>`);
+  $$('.task-status-tabs small,.task-secondary-filters small').forEach(item=>{item.textContent='—';});return;
+ }
+ if(readErrorDemo==='tasks'){
+  const list=$('.task-list');if(list)list.innerHTML=`<div role="alert">事项列表和状态计数暂时无法读取，请重试。</div>${button('重试加载','complete-task-refresh')}`;
+  $$('.task-status-tabs small,.task-secondary-filters small').forEach(item=>{item.textContent='—';});
+  const count=$('[data-task-list-count]');if(count)count.textContent='';return;
+ }
  const rows=listedMatters(),query=(state.taskSearch||'').trim().toLowerCase();let visible=0;
  const results=rows.filter(({ctx})=>matchesMatterFilter(ctx,state.taskFilter)&&(!state.taskAgent||String(ctx.agent?.id??'')===state.taskAgent)&&(!query||[ctx.task.id,ctx.task.title,ctx.task.description,ctx.task.createdAt].join(' ').toLowerCase().includes(query)));
  const keys=new Set(results.map(r=>r.key));
@@ -213,7 +223,11 @@ function simplifyHome(){
  const rows=listedMatters().filter(({ctx})=>tab===0||tab===2&&ctx.task.archived||tab===1&&!ctx.task.archived&&(['待确认承办','进行中'].includes(listedMatterStatus(ctx))||!ctx.pending&&ctx.operation?.stage!=='pending'&&(listedMatterStatus(ctx)==='待验收'||!!matterAttentionReason(ctx))))
   .sort((a,b)=>(b.ctx.task.updatedAt||0)-(a.ctx.task.updatedAt||0)).slice(0,5);
  if(tab===1)rows.reverse();
- const section=$('.overview-section');if(section){section.innerHTML=rows.map(({key,ctx})=>`<article class="overview-item"><div class="overview-item-copy"><div class="overview-item-title"><strong>${esc(ctx.task.title)}</strong><span class="overview-status">${esc(listedMatterStatus(ctx))}</span></div><p>事项 · ${esc(ctx.agent?.name||'待安排')}</p><details class="overview-technical"><summary>事项信息</summary><small>离线示例 · 不读取真实任务</small></details></div>${button('查看事项','complete-open-matter',`data-matter-key="${esc(key)}"`)}</article>`).join('')||`<p class="simplify-home-empty" role="status">${tab===1?'暂时没有需要你处理的事项。':tab===2?'暂无已归档事项。':'还没有事项，从上方提出第一个需求。'}</p>`;scoped(section,'data-v-d13db084');}
+ const section=$('.overview-section');
+ if(section&&tab===2&&readErrorDemo==='archive'){
+  section.innerHTML=`<div role="alert">当前身份无法访问，请重新授权后刷新。${button('重试此来源','complete-task-refresh')}</div>`;return;
+ }
+ if(section){section.innerHTML=rows.map(({key,ctx})=>`<article class="overview-item"><div class="overview-item-copy"><div class="overview-item-title"><strong>${esc(ctx.task.title)}</strong><span class="overview-status">${esc(listedMatterStatus(ctx))}</span></div><p>事项 · ${esc(ctx.agent?.name||'待安排')}</p><details class="overview-technical"><summary>事项信息</summary><small>离线示例 · 不读取真实任务</small></details></div>${button('查看事项','complete-open-matter',`data-matter-key="${esc(key)}"`)}</article>`).join('')||`<p class="simplify-home-empty" role="status">${tab===1?'暂时没有需要你处理的事项。':tab===2?'暂无已归档事项。':'还没有事项，从上方提出第一个需求。'}</p>`;scoped(section,'data-v-d13db084');}
 }
 function renderInteractiveList(){
  if(page==='home'){simplifyHome();return;}
@@ -333,8 +347,9 @@ async function addLocalFiles(selected){
 function renderFileDetail(){
  const root=$('.baseline-page'),a=asset(state.fileId||'ref-brief');if(!root||!a)return;const meta=state.fileMeta[a.id]||{};
  const selected=meta.demoVersion||String(meta.versions?.length?meta.versions.length+1:1),versionAsset=asset(meta.versions?.find(v=>String(v.version)===selected)?.id)||a,versions=meta.demoHistory?(meta.demoHistoryLoaded?Array.from({length:102},(_,i)=>String(102-i)):Array.from({length:100},(_,i)=>String(102-i))):meta.versions?[...meta.versions.map(v=>String(v.version)).reverse(),'1']:['1'];
+ const missingVersion=!versions.includes(selected);
  root.classList.add('all-file-detail','personal-workspace','is-hall-treasure');
- root.innerHTML=`<div class="treasure-content"><div class="treasure-file-heading"><div><h2>${esc(a.name)}</h2><p>${state.saved.includes(a.id)?'成果':'资料'} · ${meta.recycled?'已回收':'资料由你管理'} · 离线示例</p></div>${button(state.fileManage?'返回预览':'更多管理','complete-file-manage')}</div><div class="file-preview-body" ${state.fileManage?'hidden':''}><div class="treasure-preview-tools treasure-version-tools"><label>版本 <select aria-label="文件版本" data-workspace-version>${versions.map(v=>`<option value="${v}" ${selected===v?'selected':''}>v${v} · ${esc(a.name)}</option>`).join('')}</select></label>${button('下载','download',`data-id="${versionAsset.id}"`)}</div>${meta.demoHistory&&!meta.demoHistoryLoaded?button('读取更早版本','complete-workspace-history-more'):''}<p class="treasure-note">当前查看版本 ${selected}；已有事项中的资料引用不会随新版本替换。</p>${meta.demoPartial?'<p class="treasure-note" role="status">预览内容不完整；请下载原文件查看。（离线状态示例）</p>':''}${meta.demoDetailError?`<p class="treasure-note" role="status">上传已保存，但详情读取失败；请重新加载，不要重复提交。（离线状态示例） ${button('重新加载','complete-workspace-detail-retry')}</p>`:''}<section class="treasure-preview" aria-label="文件预览">${media(versionAsset)}</section><div class="treasure-actions">${!meta.recycled?button('用此资料提需求','complete-use-file','class="treasure-primary"'):''}${button('预览','preview',`data-id="${versionAsset.id}"`)}</div><details class="treasure-note"><summary>离线修复状态演示</summary><p>以下历史分页为布局示例，历史102版使用同一份示例内容；自行选择的新文件另存本地字节，不代表服务端写入。</p><div class="treasure-actions">${button('演示历史分页','complete-workspace-history-demo')}${button('演示部分预览','complete-workspace-partial-demo')}${button('演示保存后详情失败','complete-workspace-detail-demo')}${button('演示提交结果未知','complete-workspace-unknown-demo')}</div></details></div><section class="treasure-management ${state.fileManage?'is-open':''}" ${state.fileManage?'':'hidden'} aria-label="文件管理"><h3>文件管理</h3><p>旧版本及已有事项引用保留。本原型只修改示例文件，不上传到服务器。</p><div class="treasure-form"><label>上传新版本<input type="file" data-file-new-version aria-label="选择新版本文件"></label><small data-version-status role="status">${esc(meta.versionStatus||'尚未选择新文件；旧版本和事项引用保持不变。')}</small>${button('上传为新版本','complete-file-version-submit','disabled class="mmd-primary"')}<label><input type="checkbox" data-version-fail>演示保存失败（不写入）</label></div>${button('重命名','complete-rename')}${button(meta.recycled?'恢复':'移到回收站','complete-recycle')}</section></div>`;
+ root.innerHTML=`<div class="treasure-content"><div class="treasure-file-heading"><div><h2>${esc(a.name)}</h2><p>${state.saved.includes(a.id)?'成果':'资料'} · ${meta.recycled?'已回收':'资料由你管理'} · 离线示例</p></div>${button(state.fileManage?'返回预览':'更多管理','complete-file-manage')}</div><div class="file-preview-body" ${state.fileManage?'hidden':''}><div class="treasure-preview-tools treasure-version-tools"><label>版本 <select aria-label="文件版本" data-workspace-version>${missingVersion?`<option selected disabled>v${esc(selected)} · 待读取</option>`:''}${versions.map(v=>`<option value="${v}" ${selected===v?'selected':''}>v${v} · ${esc(asset(meta.versions?.find(item=>String(item.version)===v)?.id)?.name||a.name)}</option>`).join('')}</select></label>${button('下载','download',`data-id="${versionAsset.id}" ${missingVersion?'disabled':''}`)}</div>${meta.demoHistory&&!meta.demoHistoryLoaded?button('读取更早版本','complete-workspace-history-more'):''}<p class="treasure-note">当前查看版本 ${selected}；已有事项中的资料引用不会随新版本替换。</p>${meta.demoPartial?'<p class="treasure-note" role="status">预览内容不完整；请下载原文件查看。（离线状态示例）</p>':''}${meta.demoDetailError?`<p class="treasure-note" role="status">上传已保存，但详情读取失败；请重新加载，不要重复提交。（离线状态示例） ${button('重新加载','complete-workspace-detail-retry')}</p>`:''}<section class="treasure-preview" aria-label="文件预览">${missingVersion?'所选版本不在当前列表中，请读取更早版本或重新选择。':media(versionAsset)}</section><div class="treasure-actions" ${missingVersion?'hidden':''}>${!meta.recycled?button('用此资料提需求','complete-use-file','class="treasure-primary"'):''}${button('预览','preview',`data-id="${versionAsset.id}"`)}</div><details class="treasure-note"><summary>离线修复状态演示</summary><p>以下历史分页为布局示例，历史102版使用同一份示例内容；自行选择的新文件另存本地字节，不代表服务端写入。</p><div class="treasure-actions">${button('演示历史分页','complete-workspace-history-demo')}${button('演示部分预览','complete-workspace-partial-demo')}${button('演示保存后详情失败','complete-workspace-detail-demo')}${button('演示提交结果未知','complete-workspace-unknown-demo')}</div></details></div><section class="treasure-management ${state.fileManage?'is-open':''}" ${state.fileManage?'':'hidden'} aria-label="文件管理"><h3>文件管理</h3><p>旧版本及已有事项引用保留。本原型只修改示例文件，不上传到服务器。</p><div class="treasure-form"><label>上传新版本<input type="file" data-file-new-version aria-label="选择新版本文件"></label><small data-version-status role="status">${esc(meta.versionStatus||'尚未选择新文件；旧版本和事项引用保持不变。')}</small>${button('上传为新版本','complete-file-version-submit','disabled class="mmd-primary"')}<label><input type="checkbox" data-version-fail>演示保存失败（不写入）</label></div>${button('重命名','complete-rename')}${button(meta.recycled?'恢复':'移到回收站','complete-recycle')}</section></div>`;
  scoped(root,'data-v-a1bd66a6');
 }
 function renderLibrary(){
@@ -453,7 +468,9 @@ document.addEventListener('click',event=>{
  if(action==='complete-toggle-secondary'){taskSecondaryExpanded=t.getAttribute('aria-expanded')!=='true';t.setAttribute('aria-expanded',String(taskSecondaryExpanded));$('#prototype-task-secondary').hidden=!taskSecondaryExpanded;return;}
  if(action==='complete-secondary-status'){state.taskFilter='异常/历史';state.secondaryMatterFilter=t.dataset.kind;render();$('.task-secondary-filters [aria-pressed=true]')?.focus({preventScroll:true});persist();return;}
  if(action==='complete-production-status'){taskSecondaryExpanded=false;state.taskFilter=t.dataset.status;render();$('.task-status-tabs [aria-pressed=true]')?.focus({preventScroll:true});persist();return;}
+ if(action==='complete-retry-page'){t.parentNode.remove();feedback('已重试翻页，未重读计数（离线示例）。');return;}
  if(action==='complete-task-refresh'){
+  if(readErrorDemo){readErrorDemo=null;render();feedback('已恢复离线示例，未访问服务端。');return;}
   if(page!=='tasks'){render();feedback('已重读同一份离线事项，没有创建或修改。');return;}
   if(t.getAttribute('aria-busy')==='true')return;
   const list=$('.task-panel-body');t.setAttribute('aria-busy','true');list?.setAttribute('aria-busy','true');
@@ -938,9 +955,9 @@ function handleAllPageAction(action,t){
 
  if(action==='complete-workspace-stale-demo'){dialog('确认信息已过期','<p>文件或关联情况已变化，请查看更新后的信息再确认。</p><p>旧确认已失效；本次没有回收文件。</p>',button('返回文件管理','close-dialog'));return true;}
  if(action==='complete-workspace-unknown-demo'){dialog('待确认的资料操作','<p>文件管理操作：提交结果尚未确认，请查询结果核对结果，勿重复新建。</p><p>恢复标识仅保留在当前页面，刷新或关闭页面后无法在此继续重试。</p><p>离线交互示例，不发送请求、不持久化操作标识。</p>',button('查询结果','complete-workspace-original-retry'));return true;}
- if(action==='complete-workspace-original-retry'){t.closest('dialog').close();return true;}
+ if(action==='complete-workspace-original-retry'){t.closest('dialog').close();feedback('已核对原操作（离线示例），未重复提交。');return true;}
 
- if(action.startsWith('complete-workspace-')&&['complete-workspace-history-demo','complete-workspace-history-more','complete-workspace-partial-demo','complete-workspace-detail-demo','complete-workspace-detail-retry'].includes(action)){const id=state.fileId||'ref-brief',meta=state.fileMeta[id]||(state.fileMeta[id]={});if(action==='complete-workspace-history-demo'){meta.demoHistory=true;meta.demoHistoryLoaded=false;meta.demoVersion='102';}if(action==='complete-workspace-history-more')meta.demoHistoryLoaded=true;if(action==='complete-workspace-partial-demo')meta.demoPartial=!meta.demoPartial;if(action==='complete-workspace-detail-demo')meta.demoDetailError=true;if(action==='complete-workspace-detail-retry'){meta.demoDetailError=false;feedback('已重新读取详情（离线示例），未再次上传。');}render();return true;}
+ if(action.startsWith('complete-workspace-')&&['complete-workspace-history-demo','complete-workspace-history-more','complete-workspace-partial-demo','complete-workspace-detail-demo','complete-workspace-detail-retry'].includes(action)){const id=state.fileId||'ref-brief',meta=state.fileMeta[id]||(state.fileMeta[id]={});if(action==='complete-workspace-history-demo'){meta.demoHistory=true;meta.demoHistoryLoaded=false;meta.demoVersion=new URLSearchParams(location.search).has('older')?'1':'102';}if(action==='complete-workspace-history-more')meta.demoHistoryLoaded=true;if(action==='complete-workspace-partial-demo')meta.demoPartial=!meta.demoPartial;if(action==='complete-workspace-detail-demo')meta.demoDetailError=true;if(action==='complete-workspace-detail-retry'){meta.demoDetailError=false;feedback('已重新读取详情（离线示例），未再次上传。');}render();return true;}
 
  if(action==='complete-open-matter'){openListedMatterFrom(t);return true;}
  if(action==='complete-agent-filter'){state.agentFilter=t.dataset.filter;renderAgents();persist();return true;}
@@ -997,7 +1014,7 @@ async function saveFileVersion(buttonElement){
   const next={id,name:f.name,originalName:f.name,mime:f.type,type,url,text:/text|json/.test(f.type)||/\.(txt|html?|md|markdown|csv)$/i.test(f.name)?text:'本格式可下载查看；不模拟未知格式解析。',version,note:'文件新版本 · 仅存于本原型'};
   const oldMeta=structuredClone(meta);state.localFiles.push(next);meta.versions||=[];meta.versions.push({id,version});meta.demoVersion=String(version);meta.versionStatus='已保存本地 v'+version+'；原事项引用仍固定旧版本。';
   if(!persist()){state.localFiles.pop();state.fileMeta[fileId]=oldMeta;throw Error('storage');}
-  if(page==='file'&&(state.fileId||'ref-brief')===fileId){state.fileManage=false;render();}feedback('新版本已保存在原型，未上传。');
+  if(page==='file'&&(state.fileId||'ref-brief')===fileId){render();if(state.fileManage)$('[data-action=complete-file-manage]')?.focus();}feedback('新版本已保存在原型，未上传。');
  }catch{if(status.isConnected)status.textContent='未保存，请重试；已选文件和旧版本保留。';if(buttonElement.isConnected)buttonElement.disabled=false;}
 }
 document.addEventListener('change',e=>{if(e.target.matches('[data-file-new-version]')){const f=e.target.files?.[0];$('[data-action=complete-file-version-submit]').disabled=!f;$('[data-version-status]').textContent=f?'已选择 '+f.name+'，尚未保存。':'尚未选择新文件。';}});

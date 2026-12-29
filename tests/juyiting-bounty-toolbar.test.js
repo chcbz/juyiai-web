@@ -187,6 +187,26 @@ describe('Bounty task toolbar', () => {
     } finally { w.unmount() }
   })
 
+  it('hides raw service errors and retries the failed task reads', async () => {
+    const raw = 'PROTOCOL_INVALID_RESPONSE'
+    const w = mount(Panel, { props: { ...props, errorMessage: raw, countsErrorMessage: raw, taskStatusFilters: [{ value: 'OPEN', label: '待承办' }], taskStatusCount: () => '—' } })
+    try {
+      expect(w.findAll('[role=alert]').map(a => a.text())).to.deep.equal(['事项列表和状态计数暂时无法读取，请重试。'])
+      expect(w.get('.task-status-tabs small').text()).to.equal('—')
+      expect(w.find('.empty-list').exists()).to.equal(false)
+      await w.get('.task-pagination-status button').trigger('click')
+      await w.setProps({ hasMore: true })
+      expect(w.get('.task-count-error').text()).to.include('状态计数暂时无法读取')
+      await w.get('.task-pagination-status button').trigger('click')
+      expect(w.emitted('load-more-tasks')).to.have.length(1)
+      await w.get('.task-count-error button').trigger('click')
+      await w.setProps({ errorMessage: '', countsErrorMessage: 'Request failed with status code 403' })
+      expect(w.get('[role=alert]').text()).to.equal('状态计数暂时无法读取，请重试。')
+      await w.get('.task-count-error button').trigger('click')
+      expect(w.emitted('load-tasks')).to.have.length(3)
+    } finally { w.unmount() }
+  })
+
   it('marks list and counts busy without copy or a false empty state, and keeps errors actionable', async () => {
     const w = mount(Panel, { props: { ...props, loading: true, countsLoading: true } })
     try {
@@ -199,12 +219,12 @@ describe('Bounty task toolbar', () => {
       expect(w.find('.task-data-state').exists()).to.equal(false)
       await w.setProps({ loading: false, errorMessage: '事项连接失败' })
       expect(body.attributes('aria-busy')).to.equal('false')
-      expect(w.get('[role="alert"]').text()).to.equal('事项连接失败')
+      expect(w.get('[role="alert"]').text()).to.equal('事项暂时无法读取，请重试。')
       await w.get('.task-pagination-status button').trigger('click')
       expect(w.emitted('load-tasks')).to.have.length(1)
       await w.setProps({ countsLoading: false, countsErrorMessage: '计数暂不可用' })
       expect(statuses.attributes('aria-busy')).to.equal('false')
-      expect(w.findAll('[role="alert"]').map(a => a.text())).to.deep.equal(['事项连接失败', '计数暂不可用'])
+      expect(w.findAll('[role="alert"]').map(a => a.text())).to.deep.equal(['事项暂时无法读取，请重试。', '状态计数暂时无法读取，请重试。'])
       await w.setProps({ errorMessage: '' })
       await w.get('.task-count-error button').trigger('click')
       expect(w.emitted('load-tasks')).to.have.length(2)
