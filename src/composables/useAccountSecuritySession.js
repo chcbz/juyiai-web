@@ -1,9 +1,10 @@
 import { getCurrentScope, onScopeDispose, ref } from 'vue'
 import { useApiStore } from '../stores/api.js'
-import { browserLogoutConfigured, browserLogoutPending } from '../utils/browserSessionBoundary.js'
+import { browserLogoutConfigured, browserLogoutPending, browserLogoutUnshared } from '../utils/browserSessionBoundary.js'
 
 function currentDeviceFailure (apiStore) {
-  if (!browserLogoutConfigured(apiStore.oauthRuntimeConfig?.().authorizationServer)) {
+  if (apiStore.browserSessionId === 'blocked' || browserLogoutUnshared() ||
+      !browserLogoutConfigured(apiStore.oauthRuntimeConfig?.().authorizationServer)) {
     return '本站无法确认是否退出。请勿交接此浏览器，请联系管理员处理后再重试。'
   }
   return '无法确认是否退出。请再次点击「退出当前设备」重试。'

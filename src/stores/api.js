@@ -11,7 +11,7 @@ import { cancelReauthentication } from '../utils/reauthentication.js'
 import { combineAbortSignals, throwIfAborted } from '../utils/abortSignals.js'
 import {
   BROWSER_SESSION_KEY, bindAuthorization, browserLogoutPending, browserSession, browserSessionId,
-  clearPendingAuthorization, confirmBrowserLogout, matchesAuthorization, redirectPendingHallEntry, startBrowserLogout
+  clearPendingAuthorization, confirmBrowserLogout, identityKeys, matchesAuthorization, startBrowserLogout, withIdentityWriteLock
 } from '../utils/browserSessionBoundary.js'
 
 const runtimeEnv = import.meta.env ?? {}
@@ -46,8 +46,6 @@ async function responseErrorCode (response) {
   }
 }
 
-const identityKeys = ['api_token', 'userId', 'jiacn', 'openid']
-
 function resetIdentity (store, pinia, removeShared) {
   store.authorizationGeneration += 1
   store.authorizationStarted = false
@@ -75,7 +73,6 @@ function activeBrowserSession (store, session = browserSession()) {
 }
 
 function observeBrowserSession () {
-  redirectPendingHallEntry()
   const pinia = getActivePinia()
   const target = globalThis.window
   const sync = event => {
@@ -205,6 +202,7 @@ export const useApiStore = defineStore('api', {
       if (!activeBrowserSession(this)) return null
       const utilStore = useUtilStore()
       const accessToken = utilStore.getLocalStorage('api_token')
+      if (!activeBrowserSession(this)) return null
       if (!accessToken) {
         await this.beginAuthorization()
         return null
@@ -250,8 +248,12 @@ export const useApiStore = defineStore('api', {
         const payload = await response.json()
         operation.assertCurrent()
         const token = validateTokenResponse(payload)
+        const expiresAt = Date.now() + token.expiresIn * 1000
+        await withIdentityWriteLock(operation.signal, () => {
+          assertBound()
+          useUtilStore().setLocalStorage('api_token', token.accessToken, expiresAt, operation.session)
+        })
         assertBound()
-        useUtilStore().setLocalStorage('api_token', token.accessToken, Date.now() + token.expiresIn * 1000)
         return token.accessToken
       } catch (error) {
         operation.assertCurrent()
@@ -266,18 +268,18 @@ export const useApiStore = defineStore('api', {
     },
 
     async logoutCurrentDevice ({ timeout = 8_000 } = {}) {
-      let id
+      this.browserSessionId = 'blocked'
+      const id = startBrowserLogout(() => this.clearIdentity())
+      this.browserSessionId = id ?? 'blocked'
+      let cleared = clearPendingAuthorization()
       try {
-        id = startBrowserLogout()
-        this.browserSessionId = id
-      } finally {
-        this.clearIdentity()
-        clearPendingAuthorization()
+        cleared = cleared && identityKeys.every(key => window.localStorage.getItem(key) === null)
+      } catch {
+        cleared = false
       }
-      if (identityKeys.some(key => window.localStorage.getItem(key) !== null)) {
-        throw new Error('Browser identity cleanup incomplete')
-      }
-      await confirmBrowserLogout(this.oauthRuntimeConfig().authorizationServer, id, timeout)
+      // Even when persistence fails, attempt to end the same-origin SSO cookie.
+      // Without a verified shared fence and cleanup, confirmation must fail.
+      await confirmBrowserLogout(this.oauthRuntimeConfig().authorizationServer, cleared ? id : null, timeout)
     },
 
     async revokeAllSessions ({ signal, timeout = 15_000 } = {}) {
@@ -339,11 +341,20 @@ export const useApiStore = defineStore('api', {
           autoLoading: false,
           signal: operation.signal
         })
+        await withIdentityWriteLock(operation.signal, () => {
+          operation.assertCurrent()
+          // The legacy global setters persist untagged IDs. Publish the profile only
+          // after its caches have been committed under the request's generation.
+          const util = useUtilStore()
+          const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000
+          for (const [key, value] of [['userId', data.id], ['jiacn', data.jiacn], ['openid', data.openid]]) {
+            if (value) util.setLocalStorage(key, value, expiresAt, operation.session)
+          }
+          operation.assertCurrent()
+          const globalStore = useGlobalStore()
+          globalStore.user = { ...globalStore.user, ...data }
+        })
         operation.assertCurrent()
-        const globalStore = useGlobalStore()
-        globalStore.setUser(data)
-        if (data.jiacn) globalStore.setJiacn(data.jiacn)
-        if (data.openid) globalStore.setOpenid(data.openid)
         return data
       } catch (error) {
         operation.assertCurrent()

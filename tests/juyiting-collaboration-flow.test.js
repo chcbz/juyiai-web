@@ -56,7 +56,7 @@ describe('JuyiHall collaboration flow contract', () => {
     const apiStore = { authorizationGeneration: 1, token: async () => { calls.push('token'); return false },
       getUserInfo: async () => { calls.push('profile') } }
     const run = callback(`async () => {${mounted}}`, { apiStore, globalStore: { setTitle: noop, setShowBack: noop, setShowAppBar: noop, setShowMore: noop },
-      panelDisposed: false, nextTick: async () => {}, experienceReady: ref(false), document: {}, handleDocumentVisibility: noop,
+      browserLogoutPending: () => false, panelDisposed: false, nextTick: async () => {}, experienceReady: ref(false), document: {}, handleDocumentVisibility: noop,
       pageReturn: { explicit: false, refreshPending: noop }, hasHydratedIdentity: () => false, router: { currentRoute: ref({ query: {} }) }, activateHome: async () => calls.push('home') })
     await run(); expect(calls.splice(0)).to.deep.equal(['token'])
     apiStore.token = async () => { calls.push('token'); return true }

@@ -1,15 +1,22 @@
 import { expect } from 'chai'
-import { effectScope } from 'vue'
+import { effectScope, nextTick } from 'vue'
+import { readFileSync } from 'node:fs'
 import { webcrypto } from 'node:crypto'
 import { createPinia, setActivePinia } from 'pinia'
 import { useAccountSecuritySession } from '../../src/composables/useAccountSecuritySession.js'
 import { useApiStore } from '../../src/stores/api.js'
 import { useGlobalStore } from '../../src/stores/global.js'
+import { useUtilStore } from '../../src/stores/util.js'
+import { redirectLoggedInHome } from '../../src/router/homeLoginRedirect.js'
+import { BROWSER_SESSION_KEY, browserLogoutPending, confirmBrowserLogout, startBrowserLogout } from '../../src/utils/browserSessionBoundary.js'
 import { registerIdentityCleanup } from '../../src/utils/identityLifecycle.js'
 import { initiateReauthentication } from '../../src/utils/reauthentication.js'
 import { consumeOAuthTransaction, OAUTH_TRANSACTION_STORAGE_KEY } from '../../src/utils/oauthTransaction.js'
 import { OAUTH_HISTORY_STORAGE_KEY, OAUTH_RESUME_STORAGE_KEY } from '../../src/utils/oauthNavigationHistory.js'
 
+const hall = readFileSync(new URL('../../src/components/world/JuyiHall.vue', import.meta.url), 'utf8')
+const mountHall = new Function('globalStore', 'apiStore', 'router', 'nextTick', 'browserLogoutPending', 'panelDisposed',
+  `return (${hall.match(/onMounted\((async \(\) => \{[\s\S]*?\n\})\)/)[1]})()`)
 const origin = window.location.origin
 const confirmed = { ok: true, status: 200, redirected: true, url: `${origin}/login/index.html?logout` }
 const token = { access_token: 'fresh', expires_in: 60, token_type: 'Bearer' }
@@ -66,6 +73,7 @@ describe('current browser session logout', () => {
 
   afterEach(() => {
     store.$dispose()
+    document.cookie = 'cyf.logout.default=; Path=/; Max-Age=0'
     global.window = browser
     global.fetch = originalFetch
     localStorage.clear()
@@ -170,7 +178,7 @@ describe('current browser session logout', () => {
     expect(await store.token()).to.equal('fresh')
   })
 
-  it('sends only a direct pending Hall entry to the existing profile retry, never background token calls', async () => {
+  it('sends direct and SPA Hall mounts to profile retry, never background token calls', async () => {
     window.location.pathname = '/juyiting'
     reload()
     expect(redirects).to.deep.equal([])
@@ -187,8 +195,12 @@ describe('current browser session logout', () => {
     window.location.search = '?panel=tasks'
     expect(await store.token()).to.equal(null)
     expect(redirects).to.deep.equal([])
-    reload()
+    const enter = () => mountHall(useGlobalStore(), store, { replace: url => redirects.push(url) }, nextTick, browserLogoutPending, false)
+    await enter() // PublicLanding RouterLink: the store already exists.
     expect(redirects).to.deep.equal(['/profile'])
+    reload() // Address bar entry creates a fresh store and mounts the same component.
+    await enter()
+    expect(redirects).to.deep.equal(['/profile', '/profile'])
     expect(await store.token()).to.equal(null)
     expect(await store.token()).to.equal(null)
     window.location.pathname = '/profile'
@@ -198,9 +210,9 @@ describe('current browser session logout', () => {
     expect(await session.signOutCurrentDevice()).to.equal(true)
     window.location.pathname = '/juyiting'
     reload()
-    expect(redirects).to.deep.equal(['/profile'])
+    expect(redirects).to.deep.equal(['/profile', '/profile'])
     expect(await store.beginAuthorization()).to.equal(true)
-    expect(new URL(redirects[1]).pathname).to.equal('/oauth2/authorize')
+    expect(new URL(redirects[2]).pathname).to.equal('/oauth2/authorize')
   })
 
   it('rejects another tab’s pre-logout PKCE after navigation, even after two successful logouts', async () => {
@@ -228,6 +240,141 @@ describe('current browser session logout', () => {
     body.resolve(token)
     await expectAbort(exchange)
     expect(localStorage.getItem('api_token')).to.equal(null)
+  })
+
+  for (const legacy of [true, false]) {
+    it(`rejects a ${legacy ? 'legacy' : 'bound'} callback writing after another tab checked cleanup`, async () => {
+      if (!legacy) await store.logoutCurrentDevice()
+      const transaction = await authorize()
+      const prior = localStorage.getItem(BROWSER_SESSION_KEY)
+      const storage = browser.Storage.prototype
+      const set = storage.setItem
+      const logoutResponse = deferred()
+      let logout
+      global.fetch = async url => url.endsWith('/logout') ? logoutResponse.promise : { ok: true, json: async () => token }
+      storage.setItem = function (key, value) {
+        if (key === 'api_token') {
+          // Suspend A immediately before the native write. B publishes its fence,
+          // clears and verifies all four keys, then waits for the cookie response.
+          // No storage event, tab-local cancellation or PKCE invalidation reaches A.
+          const id = startBrowserLogout(() => identityKeys.forEach(k => localStorage.removeItem(k)))
+          expect(identityKeys.every(k => localStorage.getItem(k) === null)).to.equal(true)
+          logout = confirmBrowserLogout(origin, id, 8000)
+        }
+        set.call(this, key, value)
+      }
+      try {
+        await expectAbort(store.exchangeCodeForToken('late', transaction))
+        expect(logout).to.be.a('promise')
+        const written = JSON.parse(localStorage.getItem('api_token'))
+        expect(written.generation ?? null).to.equal(prior)
+        expect(redirectLoggedInHome({})).to.equal(undefined)
+      } finally {
+        storage.setItem = set
+        logoutResponse.resolve(confirmed)
+        await logout
+      }
+      reload()
+      expect(useUtilStore().getLocalStorage('api_token')).to.equal(null)
+      expect(redirectLoggedInHome({})).to.equal(undefined)
+      expect(await store.token()).to.equal(null)
+      expect(new URL(redirects.at(-1)).pathname).to.equal('/oauth2/authorize')
+    })
+  }
+
+  it('does not roll back a newer credential on a failed post-write check', async () => {
+    const transaction = await authorize()
+    const storage = browser.Storage.prototype
+    const set = storage.setItem
+    const generation = webcrypto.randomUUID()
+    global.fetch = async () => ({ ok: true, json: async () => token })
+    storage.setItem = function (key, value) {
+      set.call(this, key, value)
+      if (key === 'api_token') {
+        set.call(this, BROWSER_SESSION_KEY, generation)
+        set.call(this, key, JSON.stringify({ data: 'next', expTime: Date.now() + 60000, generation }))
+      }
+    }
+    try {
+      await expectAbort(store.exchangeCodeForToken('late', transaction))
+    } finally { storage.setItem = set }
+    reload()
+    expect(await store.token()).to.equal('next')
+    expect(redirectLoggedInHome({}).path).to.equal('/juyiting')
+  })
+
+  it('checks the captured generation inside the write lock before replacing a newer login', async () => {
+    const transaction = await authorize()
+    const generation = webcrypto.randomUUID()
+    const original = global.navigator
+    const names = []
+    global.navigator = { locks: { request: async (name, options, commit) => {
+      names.push(name)
+      localStorage.setItem(BROWSER_SESSION_KEY, generation)
+      useUtilStore().setLocalStorage('api_token', 'next', Date.now() + 60000, generation)
+      return commit()
+    } } }
+    global.fetch = async () => ({ ok: true, json: async () => token })
+    try {
+      await expectAbort(store.exchangeCodeForToken('late', transaction))
+    } finally { global.navigator = original }
+    expect(names).to.deep.equal([BROWSER_SESSION_KEY])
+    expect(useUtilStore().getLocalStorage('api_token')).to.equal('next')
+  })
+
+  it('binds the profile caches and token, without changing ordinary keys or accepting untagged data after logout', async () => {
+    const util = useUtilStore()
+    const expiry = Date.now() + 60000
+    for (const key of identityKeys) {
+      util.setLocalStorage(key, 'legacy', expiry)
+      expect(util.getLocalStorage(key)).to.equal('legacy')
+    }
+    await store.logoutCurrentDevice()
+    const generation = localStorage.getItem(BROWSER_SESSION_KEY)
+    for (const key of identityKeys) {
+      localStorage.setItem(key, JSON.stringify({ data: 'legacy', expTime: expiry }))
+      expect(util.getLocalStorage(key)).to.equal(null)
+    }
+    expect(redirectLoggedInHome({})).to.equal(undefined)
+    const transaction = await authorize()
+    global.fetch = async () => ({ ok: true, json: async () => token })
+    await store.exchangeCodeForToken('current', transaction)
+    const profile = { id: 11, username: 'next', jiacn: 'hero', openid: 'wx' }
+    global.fetch = async (url, { headers }) => {
+      expect(url).to.equal('/user/my')
+      expect(headers.Authorization).to.equal('Bearer fresh')
+      return new Response(JSON.stringify({
+        protocolVersion: 1, requestId: headers['X-Request-Id'], code: 'E0', msg: 'ok', data: profile
+      }), { status: 200, headers: { 'X-Request-Id': headers['X-Request-Id'] } })
+    }
+    expect(await store.getUserInfo()).to.deep.equal(profile)
+    expect(useGlobalStore().user).to.include(profile)
+    for (const key of identityKeys) expect(JSON.parse(localStorage.getItem(key)).generation).to.equal(generation)
+    expect(useGlobalStore().getUserId).to.equal(11)
+    util.setLocalStorage('theme', 'dark', expiry)
+    expect(JSON.parse(localStorage.getItem('theme'))).to.deep.equal({ data: 'dark', expTime: expiry })
+    localStorage.setItem(BROWSER_SESSION_KEY, webcrypto.randomUUID())
+    for (const key of identityKeys) expect(util.getLocalStorage(key)).to.equal(null)
+    expect(util.getLocalStorage('theme')).to.equal('dark')
+  })
+
+  it('never publishes a profile whose session changed inside a cache write', async () => {
+    useUtilStore().setLocalStorage('api_token', 'current', Date.now() + 60000)
+    global.fetch = async (_, { headers }) => new Response(JSON.stringify({
+      protocolVersion: 1, requestId: headers['X-Request-Id'], code: 'E0', msg: 'ok',
+      data: { id: 9, jiacn: 'old', openid: 'old' }
+    }), { status: 200, headers: { 'X-Request-Id': headers['X-Request-Id'] } })
+    const storage = browser.Storage.prototype
+    const set = storage.setItem
+    storage.setItem = function (key, value) {
+      if (key === 'userId') set.call(this, BROWSER_SESSION_KEY, webcrypto.randomUUID())
+      set.call(this, key, value)
+    }
+    try {
+      await expectAbort(store.getUserInfo())
+    } finally { storage.setItem = set }
+    expect(useGlobalStore().user.id).to.equal(null)
+    for (const key of identityKeys) expect(useUtilStore().getLocalStorage(key)).to.equal(null)
   })
 
   it('rechecks shared generation after PKCE digest and before leaving for authorization', async () => {
@@ -263,7 +410,7 @@ describe('current browser session logout', () => {
     const key = 'cyf.browser-session.v1'
     const newValue = webcrypto.randomUUID()
     localStorage.setItem(key, newValue)
-    localStorage.setItem('api_token', JSON.stringify({ data: 'next', expTime: Date.now() + 60000 }))
+    localStorage.setItem('api_token', JSON.stringify({ data: 'next', expTime: Date.now() + 60000, generation: newValue }))
     store.cleanToken()
     expect(await store.token()).to.equal(null)
     expect(await initiateReauthentication(store)).to.equal(false)
@@ -286,6 +433,52 @@ describe('current browser session logout', () => {
     expect(localStorage.getItem('api_token')).to.equal(null)
   })
 
+  for (const unavailable of ['missing', 'throwing']) {
+    it(`clears synchronously and ends the cookie but stays fenced with a ${unavailable} UUID source`, async () => {
+      window.crypto = unavailable === 'missing' ? {} : { randomUUID () { throw new Error('unavailable') } }
+      for (const key of identityKeys) localStorage.setItem(key, 'old')
+      for (const key of oauthKeys) sessionStorage.setItem(key, 'old')
+      const logout = session.signOutCurrentDevice()
+      for (const key of identityKeys) expect(localStorage.getItem(key)).to.equal(null)
+      for (const key of oauthKeys) expect(sessionStorage.getItem(key)).to.equal(null)
+      expect(await logout).to.equal(false)
+      expect(requests.map(r => r.url)).to.deep.equal([`${origin}/logout`])
+      expect(routes).to.deep.equal([])
+      expect(session.status.value).to.equal('')
+      expect(session.error.value).to.include('请勿交接此浏览器').and.include('联系管理员')
+      window.crypto = webcrypto
+      sessionStorage.clear()
+      reload()
+      expect(await store.token()).to.equal(null)
+      expect(await store.beginAuthorization()).to.equal(false)
+      expect(session.error.value).to.include('请勿交接此浏览器')
+      expect(await session.signOutCurrentDevice()).to.equal(true)
+      expect(await store.beginAuthorization()).to.equal(true)
+    })
+  }
+
+  it('retries the shared marker only after clearing identity to free quota', async () => {
+    for (const key of identityKeys) localStorage.setItem(key, 'old')
+    localStorage.setItem('theme', 'dark')
+    const storage = browser.Storage.prototype
+    const set = storage.setItem
+    const counts = []
+    storage.setItem = function (key, value) {
+      if (this === localStorage && key === BROWSER_SESSION_KEY && value.startsWith('pending:')) {
+        counts.push(identityKeys.filter(k => this.getItem(k)).length)
+        if (counts.at(-1)) throw new DOMException('full', 'QuotaExceededError')
+      }
+      set.call(this, key, value)
+    }
+    try {
+      expect(await session.signOutCurrentDevice()).to.equal(true)
+    } finally { storage.setItem = set }
+    expect(counts).to.deep.equal([4, 0])
+    expect(localStorage.getItem('theme')).to.equal('dark')
+    expect(requests.map(r => r.url)).to.deep.equal([`${origin}/logout`])
+    expect(routes).to.deep.equal(['/'])
+  })
+
   it('keeps the tab fenced on reload if shared storage rejects the marker and permits explicit repair', async () => {
     localStorage.setItem('api_token', 'old')
     const storage = browser.Storage.prototype
@@ -297,12 +490,39 @@ describe('current browser session logout', () => {
     try {
       expect(await session.signOutCurrentDevice()).to.equal(false)
       expect(localStorage.getItem('api_token')).to.equal(null)
+      expect(requests.map(r => r.url)).to.deep.equal([`${origin}/logout`])
+      expect(session.error.value).to.include('请勿交接此浏览器').and.include('联系管理员')
+      expect(session.status.value).to.equal('')
       expect(routes).to.deep.equal([])
+      reload()
+      expect(await store.beginAuthorization()).to.equal(false)
+      sessionStorage.clear() // New tab, without the original tab's fallback.
     } finally { storage.setItem = set }
     reload()
+    expect(session.error.value).to.include('请勿交接此浏览器').and.include('联系管理员')
     expect(await store.beginAuthorization()).to.equal(false)
     expect(await session.signOutCurrentDevice()).to.equal(true)
     expect(await store.beginAuthorization()).to.equal(true)
+  })
+
+  it('keeps new tabs fenced when both the shared write and cookie logout fail', async () => {
+    const storage = browser.Storage.prototype
+    const set = storage.setItem
+    storage.setItem = function (key, value) {
+      if (this === localStorage) throw new DOMException('full', 'QuotaExceededError')
+      set.call(this, key, value)
+    }
+    global.fetch = async url => { requests.push(url); throw new TypeError('offline') }
+    try {
+      expect(await session.signOutCurrentDevice()).to.equal(false)
+      expect(requests).to.deep.equal([`${origin}/logout`])
+      sessionStorage.clear()
+      reload()
+      expect(await store.token()).to.equal(null)
+      expect(await initiateReauthentication(store)).to.equal(false)
+      expect(session.error.value).to.include('请勿交接此浏览器').and.include('联系管理员')
+      expect(redirects).to.deep.equal([])
+    } finally { storage.setItem = set }
   })
 
   it('does not announce success when local identity removal is incomplete', async () => {
