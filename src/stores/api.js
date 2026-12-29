@@ -1,6 +1,7 @@
 import { useHttp } from '../composables/useHttp.js'
 import { encodeHttpRequest, decodeHttpResponse } from '../utils/apiEnvelope.js'
 import { defineStore, getActivePinia } from 'pinia'
+import { onScopeDispose } from 'vue'
 import { useUtilStore } from './util'
 import { useGlobalStore } from './global'
 import { createCodeChallenge, createOAuthTransaction, safeAppRelativePath } from '../utils/oauthTransaction.js'
@@ -8,6 +9,10 @@ import { rememberOAuthBackNavigation } from '../utils/oauthNavigationHistory.js'
 import { registerIdentityCleanup, stopIdentityBoundWork } from '../utils/identityLifecycle.js'
 import { cancelReauthentication } from '../utils/reauthentication.js'
 import { combineAbortSignals, throwIfAborted } from '../utils/abortSignals.js'
+import {
+  BROWSER_SESSION_KEY, bindAuthorization, browserLogoutPending, browserSession, browserSessionId,
+  clearPendingAuthorization, confirmBrowserLogout, matchesAuthorization, redirectPendingHallEntry, startBrowserLogout
+} from '../utils/browserSessionBoundary.js'
 
 const runtimeEnv = import.meta.env ?? {}
 
@@ -41,7 +46,59 @@ async function responseErrorCode (response) {
   }
 }
 
+const identityKeys = ['api_token', 'userId', 'jiacn', 'openid']
+
+function resetIdentity (store, pinia, removeShared) {
+  store.authorizationGeneration += 1
+  store.authorizationStarted = false
+  cancelReauthentication(store)
+  stopIdentityBoundWork()
+  if (removeShared) {
+    const utilStore = useUtilStore(pinia)
+    for (const key of identityKeys) {
+      try {
+        utilStore.removeLocalStorage(key)
+      } catch {
+        // Continue clearing independent identity state even if browser storage is unavailable.
+      }
+    }
+  }
+  try {
+    useGlobalStore(pinia).clearUserIdentity()
+  } catch {
+    // Registered identity work and token removal are not rolled back by peripheral state failure.
+  }
+}
+
+function activeBrowserSession (store, session = browserSession()) {
+  return !browserLogoutPending(session) && store.browserSessionId === session
+}
+
+function observeBrowserSession () {
+  redirectPendingHallEntry()
+  const pinia = getActivePinia()
+  const target = globalThis.window
+  const sync = event => {
+    if (event.type === 'storage' && event.key !== BROWSER_SESSION_KEY) return
+    // Events may arrive after a fresh login. Read the live generation, never erase shared credentials.
+    const store = useApiStore(pinia)
+    const id = browserSessionId()
+    if (id === store.browserSessionId) return
+    store.browserSessionId = id
+    resetIdentity(store, pinia, false)
+    clearPendingAuthorization()
+  }
+  target?.addEventListener?.('storage', sync)
+  target?.addEventListener?.('pageshow', sync)
+  onScopeDispose(() => {
+    target?.removeEventListener?.('storage', sync)
+    target?.removeEventListener?.('pageshow', sync)
+  })
+  return browserSessionId()
+}
+
 function createIdentityOperation (apiStore, callerSignal) {
+  const session = browserSession()
   const authorizationGeneration = apiStore.authorizationGeneration
   const identityController = new AbortController()
   const combined = combineAbortSignals({ signals: [callerSignal, identityController.signal] })
@@ -51,10 +108,12 @@ function createIdentityOperation (apiStore, callerSignal) {
   let cleaned = false
 
   return {
+    session,
     signal: combined.signal,
     assertCurrent () {
       throwIfAborted(combined.signal)
-      if (authorizationGeneration !== apiStore.authorizationGeneration) {
+      if (authorizationGeneration !== apiStore.authorizationGeneration ||
+          !activeBrowserSession(apiStore, session) || session !== browserSession()) {
         throw new DOMException('Identity changed', 'AbortError')
       }
     },
@@ -86,6 +145,7 @@ export const useApiStore = defineStore('api', {
     baseUrl: runtimeEnv.VITE_API_BASE_URL || '',
     dwzDomain: runtimeEnv.VITE_DWZ_DOMAIN,
     oauthClientId: runtimeEnv.VITE_OAUTH_CLIENT_ID,
+    browserSessionId: observeBrowserSession(),
     authorizationStarted: false,
     authorizationGeneration: 0
   }),
@@ -99,20 +159,26 @@ export const useApiStore = defineStore('api', {
     },
 
     async beginAuthorization (returnTo = currentReturnPath()) {
-      if (this.authorizationStarted) return false
+      const session = browserSession()
+      if (this.authorizationStarted || !activeBrowserSession(this, session)) return false
       const authorizationGeneration = this.authorizationGeneration
-      if (authorizationGeneration !== this.authorizationGeneration) return false
+      const current = challenge => {
+        if (authorizationGeneration !== this.authorizationGeneration || !this.authorizationStarted) return false
+        if ((!challenge || matchesAuthorization(session, challenge)) && session === browserSession()) return true
+        this.authorizationStarted = false
+        return false
+      }
       this.authorizationStarted = true
       try {
         const config = this.oauthRuntimeConfig()
         // Yield once so a synchronous logout can cancel a queued reauthentication
         // before it creates a PKCE transaction.
         await Promise.resolve()
-        if (authorizationGeneration !== this.authorizationGeneration || !this.authorizationStarted) return false
+        if (!current()) return false
         const transaction = await createOAuthTransaction({ returnTo, ...config })
-        if (authorizationGeneration !== this.authorizationGeneration || !this.authorizationStarted) return false
+        if (!current()) return false
         const codeChallenge = await createCodeChallenge(transaction.codeVerifier)
-        if (authorizationGeneration !== this.authorizationGeneration || !this.authorizationStarted) return false
+        if (!current()) return false
         const params = new URLSearchParams({
           response_type: 'code',
           client_id: config.clientId,
@@ -122,9 +188,12 @@ export const useApiStore = defineStore('api', {
           code_challenge_method: 'S256',
           state: transaction.state
         })
-        if (authorizationGeneration !== this.authorizationGeneration || !this.authorizationStarted) return false
+        if (!current()) return false
+        bindAuthorization(session, codeChallenge)
         rememberOAuthBackNavigation(transaction.state, { now: transaction.createdAt })
-        window.location.replace(`${config.authorizationServer}/oauth2/authorize?${params.toString()}`)
+        const url = `${config.authorizationServer}/oauth2/authorize?${params.toString()}`
+        if (!current(codeChallenge)) return false
+        window.location.replace(url)
         return true
       } catch (error) {
         if (authorizationGeneration === this.authorizationGeneration) this.authorizationStarted = false
@@ -133,6 +202,7 @@ export const useApiStore = defineStore('api', {
     },
 
     async token () {
+      if (!activeBrowserSession(this)) return null
       const utilStore = useUtilStore()
       const accessToken = utilStore.getLocalStorage('api_token')
       if (!accessToken) {
@@ -153,6 +223,12 @@ export const useApiStore = defineStore('api', {
       const operation = createIdentityOperation(this, signal)
       try {
         operation.assertCurrent()
+        const challenge = operation.session === null ? null : await createCodeChallenge(transaction.codeVerifier)
+        const assertBound = () => {
+          if (!matchesAuthorization(operation.session, challenge)) throw new DOMException('Authorization expired', 'AbortError')
+          operation.assertCurrent()
+        }
+        assertBound()
         const params = new URLSearchParams({
           grant_type: 'authorization_code',
           code,
@@ -174,6 +250,7 @@ export const useApiStore = defineStore('api', {
         const payload = await response.json()
         operation.assertCurrent()
         const token = validateTokenResponse(payload)
+        assertBound()
         useUtilStore().setLocalStorage('api_token', token.accessToken, Date.now() + token.expiresIn * 1000)
         return token.accessToken
       } catch (error) {
@@ -183,25 +260,24 @@ export const useApiStore = defineStore('api', {
         operation.cleanup()
       }
     },
+
     clearIdentity () {
-      const pinia = getActivePinia()
-      this.authorizationGeneration += 1
-      this.authorizationStarted = false
-      cancelReauthentication(this)
-      stopIdentityBoundWork()
-      const utilStore = useUtilStore(pinia)
-      for (const key of ['api_token', 'userId', 'jiacn', 'openid']) {
-        try {
-          utilStore.removeLocalStorage(key)
-        } catch {
-          // Continue clearing independent identity state even if browser storage is unavailable.
-        }
-      }
+      resetIdentity(this, getActivePinia(), true)
+    },
+
+    async logoutCurrentDevice ({ timeout = 8_000 } = {}) {
+      let id
       try {
-        useGlobalStore(pinia).clearUserIdentity()
-      } catch {
-        // Registered identity work and token removal are not rolled back by peripheral state failure.
+        id = startBrowserLogout()
+        this.browserSessionId = id
+      } finally {
+        this.clearIdentity()
+        clearPendingAuthorization()
       }
+      if (identityKeys.some(key => window.localStorage.getItem(key) !== null)) {
+        throw new Error('Browser identity cleanup incomplete')
+      }
+      await confirmBrowserLogout(this.oauthRuntimeConfig().authorizationServer, id, timeout)
     },
 
     async revokeAllSessions ({ signal, timeout = 15_000 } = {}) {
@@ -246,6 +322,7 @@ export const useApiStore = defineStore('api', {
     },
 
     cleanToken () {
+      if (!activeBrowserSession(this)) return
       const utilStore = useUtilStore()
       utilStore.removeLocalStorage('api_token')
     },
