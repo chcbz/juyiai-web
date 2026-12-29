@@ -850,7 +850,16 @@ function refreshAllPageSurfaces(){
   const steps=[['从办事页开始','在“办事”页写下目标，按需添加资料。点击“开始办事”先保存需求，确认承办后才交给好汉。'],['确认承办，再协作验收',`从${location}进入“事项”，打开需求，确认推荐好汉或另选。之后在原议事补充要求、查看结果和提出修改；成果提交后，查看并明确确认验收才算完成。`],['在资料页查找与复用',`从${location}进入“资料”，管理文件、查看成果，选择需要引用的固定版本。资料不是必选，添加资料不等于已经发送给好汉。`],['更多入口与使用帮助',mobile?'底部“我的”汇集好汉名册、典籍阁、待办提醒和厅中实景，也能重新打开“使用帮助”。点“稍后”仅收起本次引导；“跳过本版本”不影响手动重看。':'左侧“我的”汇集好汉名册、典籍阁和待办提醒；侧栏下方可进入厅中实景、重看“使用帮助”。点“稍后”仅收起本次引导；“跳过本版本”不影响手动重看。']];const n=Math.min(state.helpStep||0,steps.length-1);
   root.classList.add('all-help');root.innerHTML=`<section class="onboarding-dialog all-help-dialog" aria-labelledby="hall-onboarding-title"><div class="dialog-heading"><div><p class="eyebrow">聚义 · ${mobile?'手机端':'PC端'}使用指导</p><h1 id="hall-onboarding-title">${steps[n][0]}</h1></div></div><p class="intro">${steps[n][1]}</p><div class="all-guide-track" aria-label="引导进度">${steps.map((_,i)=>`<span class="${i<=n?'active':''}"></span>`).join('')}</div><p class="step-progress">第 ${n+1} 步，共 ${steps.length} 步</p><p class="all-boundary-note">只介绍入口，不会替你提交需求或发送消息。当前为离线原型，模拟登录成功后的指导；产品仅在登录成功并确认身份后自动展示，在入口可见时高亮定位，不可见时保留文字说明。</p><div class="dialog-actions">${button('稍后','complete-page-back',`data-page="${state.returnPages?.help||'home'}"`)}${button('跳过本版本','complete-page-back',`data-page="${state.returnPages?.help||'home'}"`)}${n?button('上一步','complete-help-step',`data-step="${n-1}"`):''}${n<steps.length-1?button('下一步','complete-help-step',`data-step="${n+1}" class="complete-button"`):button('我知道了','complete-go','data-page="home" class="complete-button"')}</div></section>`;
  }
- if(page==='account'&&root){document.body.innerHTML=`<main class="profile-demo"><header><button data-prototype-page="mine">返回聚义</button><small>聚义 · 我的</small><h1>个人中心</h1>管好钱袋，安心办事。</header><section><h2>演示用户</h2><small>离线示例</small></section><section><h2>我的钱袋</h2><p>每一文，都有来处。</p>${button('查看钱袋（文）','complete-wallet')}</section><section><h2>基本资料</h2><p>昵称　演示用户</p></section><section><h2>登录与安全</h2>${button('退出登录','complete-account-signout')} ${button('退出所有设备','complete-account-signout')}</section></main>`}
+ if(page==='account'&&root){document.body.innerHTML=`<main class="profile-demo"><header><button data-prototype-page="mine">返回聚义</button><small>聚义 · 我的</small><h1>个人中心</h1>管好钱袋，安心办事。</header><section><h2>演示用户</h2><small>离线示例</small></section><section><h2>我的钱袋</h2><p>每一文，都有来处。</p>${button('查看钱袋（文）','complete-wallet')}</section><section><h2>基本资料</h2><p>昵称　演示用户</p></section>
+  <section><h2>登录与安全</h2>
+   <p>退出当前设备后，再次进入个人中心需重新验证身份。其他设备不受影响。</p>
+   <p><small>离线演示，不会实际退出账号。</small><br><label><input type="checkbox" data-signout-offline> 模拟下次退出当前设备时断网</label></p>
+   ${button('退出当前设备','complete-account-signout','aria-describedby="signout-error"')}
+   ${button('退出所有设备','complete-account-signout-all')}
+   <div id="signout-error" role="alert"></div>
+  </section></main>`
+  syncDeviceSignout()
+ }
 
  if(page==='map'&&root){root.classList.add('all-map');document.body.append(root);root.innerHTML=`<section class="all-scene" aria-label="厅中实景静态原型"><img src="assets/hall-base-v3.webp" alt="现有梁山厅堂游戏底图；静态原型，非实时地图"><nav class="all-scene-tools" aria-label="实景工具"><strong>聚义</strong>${button('办事概览','complete-go','data-page="home"')}${button('个人中心','complete-go','data-page="account"')}${button('百宝箱','complete-go','data-page="workspace"')}${button('使用帮助','complete-go','data-page="help"')}</nav><div class="all-scene-spots">${button('好汉名册','complete-go','data-page="agents" class="scene-roster"')}${button('忠义堂公议','complete-go','data-page="public" class="scene-public"')}${button('事项','complete-go','data-page="tasks" class="scene-board"')}${button('典籍阁','complete-go','data-page="library" class="scene-library"')}</div><p class="all-scene-note">静态实景与入口演示 · 不运行游戏、坐标或联网好汉</p></section>`;}
  if(page==='workspace'){
@@ -861,6 +870,43 @@ function refreshAllPageSurfaces(){
  }
  const note=$('.baseline-provenance');if(note)note.textContent='离线示例';
 }
+// P18 is rebuilt on viewport changes. Keep the demo in memory, not on the old button.
+const deviceSignoutDemo = { stage: 'idle', offline: false }
+function syncDeviceSignout(focus = false) {
+  const profile = $('.profile-demo')
+  if (!profile) return
+  const { stage, offline } = deviceSignoutDemo
+  if (stage === 'done') {
+    profile.innerHTML = `<h1 tabindex="-1">公开首页（离线示意）</h1>
+      <section><p>示例：当前设备已退出，其他设备仍可使用。未更改真实登录状态。</p>
+      <p>再次进入个人中心，请重新登录验证身份。</p>
+      ${button('再次进入个人中心','complete-go','data-page="login"')}</section>`
+    if (focus) $('h1', profile).focus()
+    return
+  }
+  const busy = stage === 'pending'
+  const trigger = $('[data-action="complete-account-signout"]', profile)
+  const simulate = $('[data-signout-offline]', profile)
+  simulate.checked = offline
+  simulate.onchange = () => { deviceSignoutDemo.offline = simulate.checked }
+  $$('section button, input', profile).forEach(control => { control.disabled = busy })
+  if (busy) trigger.setAttribute('aria-busy', 'true')
+  else trigger.removeAttribute('aria-busy')
+  trigger.textContent = busy ? '正在退出…' : '退出当前设备'
+  $('#signout-error', profile).textContent = stage === 'failed'
+    ? '模拟断网：无法确认是否退出。请再次点击「退出当前设备」重试。' : ''
+  if (focus) trigger.focus()
+}
+function previewDeviceSignout() {
+  if (deviceSignoutDemo.stage === 'pending' || deviceSignoutDemo.stage === 'done') return
+  deviceSignoutDemo.stage = 'pending'
+  syncDeviceSignout()
+  setTimeout(() => {
+    deviceSignoutDemo.stage = deviceSignoutDemo.offline ? 'failed' : 'done'
+    deviceSignoutDemo.offline = false
+    if (page === 'account') syncDeviceSignout(true)
+  }, 650)
+}
 function handleAllPageAction(action,t){
  if(action==='complete-edit-requirement'){openMatterRequirementEditor(t.dataset.field);return true;}
  if(action==='complete-save-requirement'){saveMatterRequirementEditor(t);return true;}
@@ -869,7 +915,9 @@ function handleAllPageAction(action,t){
   // Redrawing reserves page geometry: hiding the page must not remove its scrollbar.
   root.setAttribute('aria-busy','true');root.style.position='relative';const oldPage=root.querySelector('.pdf-text-page');if(oldPage)oldPage.style.visibility='hidden';root.insertAdjacentHTML('afterbegin','<p role="status" style="position:absolute;top:0;left:0;margin:0">正在读取 PDF…</p>');
   requestAnimationFrame(()=>{if(!root.isConnected)return;root.replaceWith(region);const next=[...region.querySelectorAll('button')].find(e=>e.textContent===t.textContent&&!e.disabled)||region.querySelector('button:not(:disabled)');next?.focus();});persist();return true;}
- if(action==='complete-account-signout'){dialog('账号安全操作', '<p>此处为离线样式示例，不执行真实退出。生产版沿用现有会话退出与确认流程。</p>',button('返回个人中心','close-dialog'));return true;}
+ if(action==='complete-account-signout'){previewDeviceSignout();return true;}
+ if(action==='complete-go'&&page==='account'&&t.dataset.page==='login')deviceSignoutDemo.stage='idle';
+ if(action==='complete-account-signout-all'){dialog('退出所有设备', '<p>所有设备（包括当前设备）都需要重新登录。此处仅作离线说明，不会实际退出。</p>',button('返回个人中心','close-dialog'));return true;}
  if(action==='complete-wallet'){dialog('钱袋 · 文',`<p>可用 <strong>3499文</strong> · 已预占 <strong>0文</strong></p><p>预占中的文暂不能用于其他事项；验收扣除，取消退回。</p><h3>收支记录</h3><p>内测赠送 +3500文 · 事项扣款 −1文（离线示例）</p><p>首次加载：正在核对钱袋…；无记录：暂无收支记录；读取失败：显示错误并提供重试，不显示假余额。</p><p>钱袋为个人中心常规入口，不放在开发预览下；生产数据及开放状态以服务端为准。</p>`,button('返回个人中心','close-dialog'));return true;}
  if(action==='complete-catalog-profile'){dialog(t.dataset.name+' · 本领示例',`<p>${esc(t.dataset.ability)}</p><p>离线布局示例，不表示当前账号已拥有、安装或授权此Agent。</p>`,button('返回名册','close-dialog'));return true;}
 
