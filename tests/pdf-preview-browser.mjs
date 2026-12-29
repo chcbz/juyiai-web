@@ -8,15 +8,20 @@ import { pdfFixture } from './fixtures/pdf/document.mjs'
 import { launchChrome, evaluate, waitForExpression, stopChrome } from '../scripts/juyiting/e13/lib/cdp-harness.mjs'
 const root = fileURLToPath(new URL('..', import.meta.url))
 const fixtures = { real: pdfFixture().toString('base64'), password: pdfFixture({ encrypted: true }).toString('base64'), invalid: Buffer.from('broken PDF').toString('base64') }
-const page = `<meta name="viewport" content="width=device-width,initial-scale=1"><div id="app" style="width:100%;max-width:700px"></div><script type="module">
-import { createApp, h, ref } from '/node_modules/.vite/deps/vue.js'
+const page = `<meta name="viewport" content="width=device-width,initial-scale=1"><div id="app" class="personal-workspace is-hall-treasure" style="width:100%;max-width:700px;overflow:auto"></div><script type="module" src="/pdf-fixture.js"></script>`
+// Let Vite resolve Vue just as it does for the SFC: two module URLs create two renderers.
+const fixtureModule = `
+import { createApp, h, ref } from 'vue'
 import Viewer from '/src/components/workspace/PdfDocumentPreview.vue'
 const fixtures=${JSON.stringify(fixtures)}; const blob = ref(null);const show = ref(false)
 window.changePDF = key => { blob.value = new Blob([Uint8Array.from(atob(fixtures[key]), c=>c.charCodeAt(0))], {type:'application/pdf'});show.value=true }
 window.removePDF = () => { show.value=false;blob.value=null }
 createApp({render:()=>show.value?h(Viewer,{blob:blob.value}):null}).mount('#app');window.changePDF('real')
-</script>`
-const server = await createServer({ configFile: false, root, plugins: [vue(), { name: 'pdf-diagnostic', configureServer(server) {
+`
+const server = await createServer({ configFile: false, root, plugins: [vue(), { name: 'pdf-diagnostic',
+  resolveId(id) { if (id === '/pdf-fixture.js') return id },
+  load(id) { if (id === '/pdf-fixture.js') return fixtureModule },
+  configureServer(server) {
   server.middlewares.use('/pdf-diagnostic', (_req, res) => { res.setHeader('Content-Type', 'text/html'); res.end(page) })
 } }], resolve: { alias: { '@': `${root}/src` } }, server: { host: '127.0.0.1', port: 18592, strictPort: true }, optimizeDeps: { include: ['vue', 'pdfjs-dist/legacy/build/pdf.mjs'] } })
 let browser
@@ -26,11 +31,61 @@ try {
   const { cdp } = browser
   cdp.on('Runtime.exceptionThrown', value => errors.push(value.exceptionDetails?.exception?.description || value.exceptionDetails?.text))
   cdp.on('Network.requestWillBeSent', value => requests.push(value.request.url))
+  cdp.on('Page.javascriptDialogOpening', value => errors.push(`unexpected dialog: ${value.type}`))
+  cdp.on('Network.loadingFailed', value => { if (!value.canceled) errors.push(value.errorText) })
   await cdp.send('Page.navigate', { url: 'http://127.0.0.1:18592/pdf-diagnostic' })
-  await waitForExpression(cdp, `document.querySelector('canvas')?.getAttribute('aria-label') === 'PDF 第 1 页' && document.querySelector('canvas')?.style.display !== 'none'`, 90000)
+  const ready = page => waitForExpression(cdp, `document.querySelector('.pdf-document-preview[aria-busy="false"] canvas[aria-label="PDF 第 ${page} 页"]')?.checkVisibility({ visibilityProperty: true })`, 45000)
+  await ready(1)
   assert.ok(await evaluate(cdp, `document.querySelector('canvas').width > 0`))
-  await evaluate(cdp, `document.querySelectorAll('button')[1].click()`)
-  await waitForExpression(cdp, `document.querySelector('canvas')?.getAttribute('aria-label') === 'PDF 第 2 页' && document.querySelector('canvas')?.style.display !== 'none'`, 90000)
+  // Native disabled drops keyboard focus while the render promise is pending.
+  const turn = async (direction, page, atEnd = false) => {
+    await evaluate(cdp, `(() => {
+      const button = document.querySelectorAll('.pdf-page-navigation button')[${direction}]
+      button.click(); button.click()
+    })()`)
+    const current = await evaluate(cdp, `document.querySelector('.pdf-document-preview canvas').getAttribute('aria-label')`)
+    assert.equal(current, `PDF 第 ${page} 页`, 'two synchronous clicks must move at most one page')
+    await ready(page)
+    assert.equal(await evaluate(cdp, `document.querySelector('.pdf-page-navigation span').textContent`), `第 ${page} / 3 页`)
+    const result = await evaluate(cdp, `(() => {
+      const button = document.querySelectorAll('.pdf-page-navigation button')[${direction}]
+      return [button === document.activeElement, button.matches(':disabled,[aria-disabled="true"]')]
+    })()`)
+    assert.deepEqual(result, [true, atEnd], 'paging keeps focus and rejects repeated activation')
+  }
+  await turn(1, 2)
+  await turn(1, 3, true)
+  await turn(1, 3, true)
+  await turn(0, 2)
+  await turn(0, 1, true)
+  await evaluate(cdp, `(() => {
+    const [prev, next] = document.querySelectorAll('.pdf-page-navigation button')
+    next.focus(); next.click(); prev.focus()
+  })()`)
+  await ready(2)
+  assert.ok(await evaluate(cdp, `document.activeElement === document.querySelector('.pdf-page-navigation button')`), 'late render must not steal focus')
+  const layout = await evaluate(cdp, `(async () => {
+    const host = document.querySelector('#app'), canvas = host.querySelector('canvas')
+    const height = host.scrollHeight
+    let writes = 0
+    const observer = new MutationObserver(records => { writes += records.length })
+    observer.observe(canvas, { attributes: true, attributeFilter: ['width', 'height'] })
+    const measurements = []
+    for (const delta of [-80, 1, -1, 1]) {
+      host.style.height = (height + delta) + 'px'
+      await new Promise(r => setTimeout(r, 650))
+      writes = 0
+      await new Promise(r => setTimeout(r, 450))
+      measurements.push({ delta, writes, overflow: host.scrollHeight > host.clientHeight, gutter: host.offsetWidth - host.clientWidth,
+        visible: canvas.checkVisibility({ visibilityProperty: true }), fits: canvas.clientWidth <= host.clientWidth })
+    }
+    observer.disconnect(); host.style.height = ''
+    return measurements
+  })()`)
+  console.log('PDF classic scrollbar', layout)
+  assert.ok(layout[0].gutter > 0, 'classic scrollbar required')
+  assert.deepEqual(layout.map(v => v.overflow), [true, false, true, false])
+  assert.ok(layout.every(v => v.writes === 0 && v.visible && v.fits), 'no resize/redraw loop at the scroll threshold')
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 780, deviceScaleFactor: 1, mobile: true })
   await waitForExpression(cdp, `document.querySelector('canvas')?.width <= 320`)
   assert.ok(await evaluate(cdp, `document.documentElement.scrollWidth <= window.innerWidth`))
@@ -45,7 +100,7 @@ try {
   assert.ok(requests.some(url => url.includes('standard_fonts')))
   assert.equal(requests.some(url => !url.startsWith('http://127.0.0.1:18592') && !url.startsWith('data:') && !url.startsWith('blob:')), false)
   const evidence = process.env.PDF_PREVIEW_EVIDENCE || `/var/tmp/cyf-pdf-preview-${process.pid}`
-  await mkdir(evidence, { recursive: true }); await writeFile(`${evidence}/browser.json`, JSON.stringify({ checkedAt: new Date().toISOString(), passed: true, checks: ['real worker','original PDF paging','Chinese page','320px resize','password','invalid','unmount','same-origin font resources'], requests, errors }, null, 2))
+  await mkdir(evidence, { recursive: true }); await writeFile(`${evidence}/browser.json`, JSON.stringify({ checkedAt: new Date().toISOString(), passed: true, checks: ['real worker','original PDF paging', 'paging focus and busy guard', 'classic scrollbar threshold','Chinese page','320px resize','password','invalid','unmount','same-origin font resources'], requests, errors }, null, 2))
   console.log(`PDF browser diagnostic passed: ${evidence}/browser.json`)
-} catch (error) { if (browser) console.error(JSON.stringify({ body: await evaluate(browser.cdp, 'document.body.innerText'), errors, requests: requests.slice(-20) })); throw error
+} catch (error) { if (browser) console.error(JSON.stringify({ errors, requests: requests.slice(-20), events: browser.cdp.events.slice(-12).map(v => v.method) })); throw error
 } finally { if (browser) { browser.cdp.close(); await stopChrome(browser.chrome, browser.userDataDir) } await server.close() }

@@ -642,10 +642,11 @@ body[data-ui-revision] .mmd-result .result-actions>[data-action=complete-accepta
 .task-skill-strip summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:6px}
 .task-skill-strip summary::before{content:'▸'}.task-skill-strip[open] summary::before{content:'▾'}
 .task-skill-strip p{margin:4px 0 8px;overflow-wrap:anywhere}
-.pdf-document{width:100%;min-width:0;display:flex;flex-direction:column;gap:8px}
+.pdf-document{position:relative;width:100%;min-width:0;display:flex;flex-direction:column;gap:8px}
 .pdf-text-page{width:100%;min-height:240px;padding:24px;box-sizing:border-box;border:1px solid #e3e5dc;background:#fffefa;color:#242e2b;overflow-wrap:anywhere}.pdf-text-page h4{margin:0 0 24px}.pdf-text-page p{line-height:1.8}
 .pdf-pagination{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:13px}
-.pdf-pagination button{min-height:44px}.pdf-document small{color:#68716b}
+.pdf-pagination button{min-height:44px}.pdf-pagination button[aria-disabled=true]{opacity:.55;cursor:default}.pdf-pagination button:focus-visible{outline:2px solid #21604d;outline-offset:2px}.pdf-document small{color:#68716b}
+.all-file-detail .treasure-preview:has(.pdf-document),.material-inline-preview:has(.pdf-document){scrollbar-gutter:stable}
 .material-inline-preview:has(.pdf-document){display:block;overflow:auto}
 .all-file-detail input[type=file]{max-width:100%;min-width:0}.all-file-detail .treasure-form{display:grid;gap:12px}
 .all-file-detail .treasure-form label{overflow-wrap:anywhere;min-width:0}

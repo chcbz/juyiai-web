@@ -911,10 +911,25 @@ function handleAllPageAction(action,t){
  if(action==='complete-edit-requirement'){openMatterRequirementEditor(t.dataset.field);return true;}
  if(action==='complete-save-requirement'){saveMatterRequirementEditor(t);return true;}
  if(action==='complete-file-version-submit'){saveFileVersion(t);return true;}
- if(action==='complete-pdf-page'){const a=asset(t.dataset.id),n=Number(t.dataset.page);if(!a||n<1||n>a.pages)return true;state.pdfPages||={};state.pdfPages[a.id]=n;const root=t.closest('.pdf-document'),wrapper=document.createElement('div');wrapper.innerHTML=pdfPreview(a);const region=wrapper.firstElementChild;
-  // Redrawing reserves page geometry: hiding the page must not remove its scrollbar.
-  root.setAttribute('aria-busy','true');root.style.position='relative';const oldPage=root.querySelector('.pdf-text-page');if(oldPage)oldPage.style.visibility='hidden';root.insertAdjacentHTML('afterbegin','<p role="status" style="position:absolute;top:0;left:0;margin:0">正在读取 PDF…</p>');
-  requestAnimationFrame(()=>{if(!root.isConnected)return;root.replaceWith(region);const next=[...region.querySelectorAll('button')].find(e=>e.textContent===t.textContent&&!e.disabled)||region.querySelector('button:not(:disabled)');next?.focus();});persist();return true;}
+ if(action==='complete-pdf-page'){
+  const a=asset(t.dataset.id),n=Number(t.dataset.page),root=t.closest('.pdf-document');
+  if(!a||!root||root.getAttribute('aria-busy')==='true'||t.getAttribute('aria-disabled')==='true'||n<1||n>a.pages)return true;
+  // Keep both buttons mounted and the original focus in the preview, even at the ends.
+  const buttons=root.querySelectorAll('.pdf-pagination button');
+  state.pdfPages||={};state.pdfPages[a.id]=n;root.setAttribute('aria-busy','true');
+  for(const b of buttons)b.setAttribute('aria-disabled','true');
+  root.querySelector('.pdf-text-page').style.visibility='hidden';
+  root.querySelector('.pdf-pagination span[role=status]').textContent='读取中…';
+  root.insertAdjacentHTML('afterbegin','<p role="status" style="position:absolute;top:0;left:0;margin:0">正在读取 PDF…</p>');
+  requestAnimationFrame(()=>{
+   if(!root.isConnected)return;
+   const wrapper=document.createElement('div');wrapper.innerHTML=pdfPreview(a);
+   root.firstElementChild.remove();root.querySelector('.pdf-text-page').replaceWith(wrapper.querySelector('.pdf-text-page'));
+   root.querySelector('.pdf-pagination span[role=status]').textContent=`第 ${n} / ${a.pages} 页`;
+   buttons.forEach((b,i)=>{const target=n+(i?1:-1);b.dataset.page=target;b.setAttribute('aria-disabled',String(target<1||target>a.pages));});
+   root.setAttribute('aria-busy','false');
+  });persist();return true;
+ }
  if(action==='complete-account-signout'){previewDeviceSignout();return true;}
  if(action==='complete-go'&&page==='account'&&t.dataset.page==='login')deviceSignoutDemo.stage='idle';
  if(action==='complete-account-signout-all'){dialog('退出所有设备', '<p>所有设备（包括当前设备）都需要重新登录。此处仅作离线说明，不会实际退出。</p>',button('返回个人中心','close-dialog'));return true;}
@@ -967,7 +982,7 @@ function renderTaskSkills(panel){
 }
 function pdfPreview(a){
  const n=state.pdfPages?.[a.id]||1;
- return `<div class="pdf-document" data-pdf-id="${esc(a.id)}"><article class="pdf-text-page" aria-label="PDF第${n}页"><h4>Observation Guide — Page ${n}</h4><p>${esc(a.parts[n-1])}</p><small>Offline prototype fixture. No production content.</small></article><div class="pdf-pagination" role="group" aria-label="PDF分页">${button('上一页','complete-pdf-page',`data-id="${esc(a.id)}" data-page="${n-1}" ${n===1?'disabled':''}`)}<span role="status">第 ${n} / ${a.pages} 页</span>${button('下一页','complete-pdf-page',`data-id="${esc(a.id)}" data-page="${n+1}" ${n===a.pages?'disabled':''}`)}</div><small>PDF分页 · 浏览器本地查看目标；正文读取交给Agent的PDF技能。此处为离线页面示例，不代表真实解析。</small></div>`;
+ return `<div class="pdf-document" data-pdf-id="${esc(a.id)}"><article class="pdf-text-page" aria-label="PDF第${n}页"><h4>Observation Guide — Page ${n}</h4><p>${esc(a.parts[n-1])}</p><small>Offline prototype fixture. No production content.</small></article><div class="pdf-pagination" role="group" aria-label="PDF分页">${button('上一页','complete-pdf-page',`data-id="${esc(a.id)}" data-page="${n-1}" aria-disabled="${n===1}"`)}<span role="status">第 ${n} / ${a.pages} 页</span>${button('下一页','complete-pdf-page',`data-id="${esc(a.id)}" data-page="${n+1}" aria-disabled="${n===a.pages}"`)}</div><small>PDF分页 · 浏览器本地查看目标；正文读取交给Agent的PDF技能。此处为离线页面示例，不代表真实解析。</small></div>`;
 }
 async function saveFileVersion(buttonElement){
  const input=$('[data-file-new-version]'),f=input?.files?.[0],fileId=state.fileId||'ref-brief';if(!f)return;
