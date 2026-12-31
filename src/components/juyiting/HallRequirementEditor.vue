@@ -14,6 +14,7 @@
         <summary v-if="!direct">交付范围（选填）</summary>
         <HallRequirementScopeFields
           v-model="scopeModel"
+          :issue="scopeIssue"
           :options="snapshot?.scopeOptions"
           :attachments="scopeMaterials"
           :disabled="blocked"
@@ -22,7 +23,7 @@
       <p v-if="direct && snapshot?.scopeOptions?.length" class="requirement-edit-hint">保存后重新报价，不会开始办理。</p>
       <p v-else-if="!direct && snapshot?.confirmedScope" class="requirement-edit-hint">此事项已有确认范围。正文或资料变化时，未重新确认的范围将失效。</p>
       <p v-else-if="!direct" class="requirement-edit-hint">内容变化后重新推荐承办，不会自动开始办理。</p>
-      <p v-if="error" class="requirement-edit-error" role="alert">{{ error }}</p>
+      <p v-if="error" class="requirement-edit-error" role="alert" tabindex="-1">{{ error }}</p>
       <footer>
         <button type="button" :disabled="busy" @click="close">{{ pending ? '关闭' : '取消' }}</button>
         <button v-if="pending" type="button" :disabled="busy" @click="checkSave">查询保存结果</button>
@@ -42,7 +43,8 @@ const props = defineProps({ task: { type: Object, required: true }, resourceName
 const emit = defineEmits(['saved', 'busy'])
 const picker = ref(null), dialog = ref(null), field = ref(null), dialogOpen = ref(false), lastField = ref('title')
 const title = ref(''), description = ref(''), materials = ref([])
-const scopeModel = ref(scopeDraft())
+const scopeModel = ref(scopeDraft()), scopeIssue = ref(null)
+watch(scopeModel, () => { scopeIssue.value = null })
 const direct = computed(() => lastField.value === 'scope')
 // Names are presentation only. The edit snapshot controls which file versions may be selected.
 const scopeMaterials = computed(() => {
@@ -60,11 +62,19 @@ watch([() => props.identityScope, () => props.identityEpoch, () => props.task.id
   dialog.value?.close(); dialogOpen.value = false; returnFocus = () => null
 })
 const dialogTitle = computed(() => direct.value ? '确认交付范围' : lastField.value === 'files' ? '保存资料' : `修改${lastField.value === 'title' ? '事项标题' : '需求描述'}`)
+const focusFeedback = () => {
+  const target = dialog.value?.querySelector('[aria-invalid="true"], .requirement-edit-error')
+  if (!target) return
+  target.focus({ preventScroll: true })
+  target.scrollIntoView?.({ block: 'center' })
+}
+watch([scopeIssue, error], focusFeedback, { flush: 'post' })
 const showDialog = async () => {
   dialogOpen.value = true
   await nextTick()
   dialog.value?.showModal()
-  if (direct.value) dialog.value?.querySelector('.requirement-scope select, .requirement-scope [role="status"]')?.focus()
+  if (error.value) focusFeedback()
+  else if (direct.value) dialog.value?.querySelector('.requirement-scope select, .requirement-scope [role="status"]')?.focus()
   else field.value?.focus()
 }
 const open = async (name, resolveTrigger) => {
@@ -85,7 +95,10 @@ const saveText = async () => {
   try {
     const scopeConfirmation = pending.value ? undefined : buildScopeConfirmation(scopeModel.value, snapshot.value?.scopeOptions, materials.value)
     if (await save({ title: title.value, description: description.value, attachments: materials.value, scopeConfirmation })) close()
-  } catch (cause) { error.value = cause.message || '请核对交付范围。' }
+  } catch (cause) {
+    if (cause.path) scopeIssue.value = cause
+    else error.value = cause.message || '请核对交付范围。'
+  }
 }
 const checkSave = async () => { if (await check()) close() }
 const saveMaterials = async selected => {

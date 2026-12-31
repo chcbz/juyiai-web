@@ -96,6 +96,7 @@ const createHallMocks = ({ SelectedAgentCard, counters }) => {
   const HallStage = Vue.defineComponent({ inheritAttrs: false, setup: (_props, { attrs, slots }) => () => Vue.h('section', { ...attrs, class: 'hall-board' }, slots.default?.()) })
   const EmptyPanel = Vue.defineComponent({ setup: () => () => Vue.h('section') })
   const hallData = {
+    mapError: Vue.ref(''),
     applySceneEvent: noop, applySceneSnapshot: noop, agentFilter: text, agents: Vue.ref([selected]), bindPersona: asyncNoop, canAssign: () => true,
     filteredAgents: Vue.ref([selected]), hiddenAgentCount: Vue.ref(0), loadAgents: asyncNoop, loadTasks: asyncNoop, loadTaskDetail: asyncNoop, loadTaskRecommendations: asyncNoop,
     mapAgents: Vue.ref([selected]), operableRosterAgents: Vue.ref([selected]), personaCatalog: list, recommendedAgents: list, setAgentFilter: asyncNoop, setTaskStatusFilter: asyncNoop,
@@ -141,7 +142,7 @@ const createHallMocks = ({ SelectedAgentCard, counters }) => {
     useHallScene: () => ({ markAgentSpeaking: noop, markDiscussionStarted: noop, markLibraryCitation: noop, markLibrarySearching: noop, markRecommendedAgents: noop, markTaskArchived: noop, markTaskAssigned: noop, markTaskAutoAssigned: noop, markTaskCreated: noop, resetSceneFeedback: noop, sceneAgents: Vue.ref([selected]), sceneAgentStyle: () => ({}), sceneHotspots: list, syncAfterPersonaChanged: noop }),
     useHallTaskActions: () => ({ archiveTask: asyncNoop, autoAssignTask: asyncNoop, assignTask: asyncNoop, createTask: asyncNoop }),
     useHallQuickMatter: () => ({ busy: Vue.ref(false), message: Vue.ref(''), submit: async () => null }),
-    useHallConversation: () => ({ activeRequest: Vue.ref(null), chatConnectionStatus: text, conversationId: text, draft: conversationDraft, draftRevision: Vue.ref(0), eventStreamRecovering: Vue.ref(false),
+    useHallConversation: () => ({ messageRequestPage: Vue.ref(null), activeRequest: Vue.ref(null), chatConnectionStatus: text, conversationId: text, draft: conversationDraft, draftRevision: Vue.ref(0), eventStreamRecovering: Vue.ref(false),
       insertAgentMention: (agent, suffix) => { counters.mentions.push({ agent, suffix }); conversationDraft.value = `@${agent.name} ${suffix}` },
       isAwaitingReply: Vue.ref(false), isStreaming: Vue.ref(false), loadHallMessages: asyncNoop, mentionAgent: noop, messages: list, newHallConversation: noop,
       pendingAgentName: text, replyEventSequence: Vue.ref(0), sendHallMessage: asyncNoop, senderText: () => '',

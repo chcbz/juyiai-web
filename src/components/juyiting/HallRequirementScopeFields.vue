@@ -15,7 +15,7 @@
         <template v-if="selected(item)">
           <label v-for="[path, definition] in fields(item)" :key="path">
             {{ path.startsWith('deliverables.') ? '交付' : '要求' }} · {{ path.slice(path.indexOf('.') + 1) }}{{ definition.required ? '（必填）' : '（可选）' }} · {{ definition.unit }}
-            <select v-if="definition.type === 'ENUM' || definition.type === 'BOOLEAN'" :value="item.values[path] || ''" @change="changeValue(index, path, $event.target.value)">
+            <select v-if="definition.type === 'ENUM' || definition.type === 'BOOLEAN'" :aria-invalid="fieldError(item, path) ? true : undefined" :value="item.values[path] || ''" @change="changeValue(index, path, $event.target.value)">
               <option value="">请选择</option>
               <template v-if="definition.type === 'BOOLEAN'"><option value="true">是</option><option value="false">否</option></template>
               <template v-else><option v-for="value in definition.values" :key="value" :value="value">{{ value }}</option></template>
@@ -23,15 +23,18 @@
             <textarea
               v-else-if="definition.type === 'TEXT'"
               :value="item.values[path] || ''"
+              :aria-invalid="fieldError(item, path) ? true : undefined"
               rows="2"
               @input="changeValue(index, path, $event.target.value)"
             ></textarea>
             <input
               v-else
               :value="item.values[path] || ''"
+              :aria-invalid="fieldError(item, path) ? true : undefined"
               :inputmode="definition.type === 'INTEGER' ? 'numeric' : 'decimal'"
               @input="changeValue(index, path, $event.target.value)"
             />
+            <span v-if="fieldError(item, path)" role="alert">{{ issue.message }}</span>
             <small v-if="definition.min != null">允许范围：{{ definition.min }} — {{ definition.max }}</small>
             <small v-if="definition.maxLength != null">最多 {{ definition.maxLength }} 字符</small>
           </label>
@@ -52,12 +55,13 @@
       <template v-if="items.every(selected)">
         <button type="button" :disabled="disabled" @click="add">添加交付项</button>
         <label>验收要求<textarea
+          :aria-invalid="issue?.path === 'acceptanceText' ? true : undefined"
           :value="modelValue.acceptanceText"
           :disabled="disabled"
           maxlength="20000"
           rows="2" placeholder="怎样算完成？"
           @input="patch({ acceptanceText: $event.target.value })"
-        ></textarea></label>
+        ></textarea><span v-if="issue?.path === 'acceptanceText'" role="alert">{{ issue.message }}</span></label>
         <label class="scope-check"><input
           type="checkbox"
           :checked="modelValue.confirmed"
@@ -71,12 +75,13 @@
 <script setup>
 import { computed } from 'vue'
 import { scopeOptionKey } from '@/composables/juyiting/requirementScope.js'
-const props = defineProps({ modelValue: { type: Object, required: true }, options: { type: Array, default: null }, attachments: { type: Array, default: () => [] }, disabled: Boolean })
+const props = defineProps({ issue: { type: Object, default: null }, modelValue: { type: Object, required: true }, options: { type: Array, default: null }, attachments: { type: Array, default: () => [] }, disabled: Boolean })
 const emit = defineEmits(['update:modelValue'])
 const blank = () => ({ itemId: crypto.randomUUID(), optionKey: '', values: {}, inputRefs: [], dependsOn: [] })
 // The empty first row is local UI, never a default capability or a submitted work item.
 const items = computed(() => props.modelValue.items.length ? props.modelValue.items : [blank()])
 const selected = item => props.options?.find(option => scopeOptionKey(option) === item.optionKey)
+const fieldError = (item, path) => props.issue?.itemId === item.itemId && props.issue?.path === path
 const fields = item => Object.entries(selected(item)?.fields || {}).sort(([a], [b]) => a.localeCompare(b))
 const patch = value => emit('update:modelValue', { ...props.modelValue, ...value, confirmed: false })
 const changeItem = (index, value) => patch({ items: items.value.map((item, i) => i === index ? { ...item, ...value } : item) })
@@ -95,6 +100,8 @@ textarea { resize: vertical; }
 .scope-check { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0; cursor: pointer; }
 .scope-check input { width: 18px; height: 18px; min-height: 0; flex: none; margin: 0; accent-color: var(--hall-brand, #923f30); }
 .requirement-scope > .scope-check { padding: 4px 10px; background: #f6f4ee; border-radius: 8px; }
+[role=alert] { color: var(--hall-danger, #a3342b); }
+[aria-invalid=true] { border-color: var(--hall-danger, #a3342b); }
 small { color: var(--hall-text-muted, #68716b); font-size: 12px; }
 button { min-height: 44px; padding: 7px 10px; font: inherit; color: var(--hall-brand, #923f30); background: transparent; border: 1px solid var(--hall-border, #e3e5dc); border-radius: 7px; cursor: pointer; }
 button:disabled { opacity: .55; cursor: default; }

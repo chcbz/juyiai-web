@@ -61,6 +61,31 @@ describe('published delivery scope form and actual edit consumer', () => {
     expect(calls[0].body).to.deep.equal(expected)
     expect(wrapper.emitted('saved')).to.have.length(1); expect(document.querySelector('dialog')).to.equal(null)
   })
+  it('focuses the incomplete field, clears its hint on edit, and requires fresh consent', async () => {
+    const writes = []
+    const Editor = compile('HallRequirementEditor', { ...scopeHelpers, agentApi: { get: async () => initial(), put: async (...args) => writes.push(args) },
+      useHallRequirementEdit, requirementPickerMaterials, HallMaterialPicker: { render: () => null }, HallRequirementScopeFields: ScopeFields })
+    wrapper = mount(Editor, { props: { task: { id: '1' }, enabled: true }, attachTo: document.body })
+    await wrapper.vm.open('scope'); await flushPromises()
+    const root = document.querySelector('dialog'), select = root.querySelector('select')
+    select.selectedIndex = 1; select.dispatchEvent(new window.Event('change')); await Vue.nextTick()
+    const consent = root.querySelector('.requirement-scope > .scope-check input')
+    const submit = root.querySelector('.requirement-edit-save')
+    for (const [control, value, message] of [
+      [root.querySelector('fieldset input:not([type=checkbox])'), '800', '请填写此项。'],
+      [root.querySelector('.requirement-scope > label textarea'), '列出三条结论', '请填写验收要求。']
+    ]) {
+      consent.click(); await Vue.nextTick(); submit.click(); await flushPromises()
+      expect(document.activeElement).to.equal(control)
+      expect(control.getAttribute('aria-invalid')).to.equal('true')
+      expect(control.nextElementSibling.textContent).to.equal(message)
+      control.value = value; control.dispatchEvent(new window.Event('input')); await Vue.nextTick()
+      expect(root.querySelector('[role=alert]')).to.equal(null)
+      expect(consent.checked).to.equal(false)
+      expect(submit.disabled).to.equal(true)
+    }
+    expect(writes).to.deep.equal([])
+  })
   for (const options of [null, []]) it(`keeps plain editing available without a scope form (${options ? 'empty' : 'unavailable'})`, async () => {
     const writes = []
     const api = { get: async () => ({ ...initial(), scopeOptions: options }), put: async (_, body) => {
@@ -142,7 +167,7 @@ describe('published delivery scope form and actual edit consumer', () => {
   it('rejects changed fixed materials, absent acceptance, missing required quantity and invalid dependency before sending', () => {
     expect(() => scopeHelpers.buildScopeConfirmation(draft(), initial().scopeOptions, [])).to.throw('资料已变化')
     const absent = draft(); absent.acceptanceText = ''
-    expect(() => scopeHelpers.buildScopeConfirmation(absent, initial().scopeOptions, initial().attachments)).to.throw('不完整')
+    expect(() => scopeHelpers.buildScopeConfirmation(absent, initial().scopeOptions, initial().attachments)).to.throw('请填写验收要求')
     const missing = draft(); missing.items[0].values = {}
     expect(() => scopeHelpers.buildScopeConfirmation(missing, initial().scopeOptions, initial().attachments)).to.throw('请填写')
     const forward = draft(); forward.items[0].dependsOn = ['unknown']

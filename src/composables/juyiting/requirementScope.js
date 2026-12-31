@@ -41,6 +41,17 @@ export function scopeIdentity (payload) {
   })
   return JSON.stringify(stable({ schemaVersion: payload.schemaVersion, workItems, acceptanceText: payload.acceptanceText }))
 }
+function declaredValue (field, value) {
+  // A declared TEXT field may intentionally contain an empty string; absent is different.
+  if (value === undefined || (value === '' && field.type !== 'TEXT')) {
+    if (field.required) throw new Error('请填写此项。')
+    return null
+  }
+  const scalar = scopeScalar(field.type, field.unit, value)
+  if (field.type === 'ENUM' && !field.values.includes(value)) throw new Error('请选择声明中的有效取值。')
+  if (field.type === 'TEXT' && [...value].length > field.maxLength) throw new Error('交付文本超过声明长度。')
+  return scalar
+}
 export function buildScopeConfirmation (draft, options, attachments) {
   if (!draft?.confirmed) return undefined
   if (!Array.isArray(options)) throw new Error('交付能力未读取，请重新打开需求编辑。')
@@ -52,21 +63,18 @@ export function buildScopeConfirmation (draft, options, attachments) {
     const result = { itemId: item.itemId, capabilityId: option.capabilityId, capabilityVersion: option.capabilityVersion,
       parameters: Object.create(null), deliverables: Object.create(null), inputRefs: [...item.inputRefs], dependsOn: [...item.dependsOn] }
     for (const [path, field] of Object.entries(option.fields)) {
-      const value = item.values[path]
-      // A declared TEXT field may intentionally contain an empty string; absent is different.
-      if (value === undefined || (value === '' && field.type !== 'TEXT')) {
-        if (field.required) throw new Error(`请填写${path.split('.').slice(1).join('.')}。`)
-        continue
-      }
       const dot = path.indexOf('.'), group = path.slice(0, dot), name = path.slice(dot + 1)
       if (!['parameters', 'deliverables'].includes(group) || !name) throw new Error('交付能力声明不可用。')
-      const scalar = scopeScalar(field.type, field.unit, value)
-      if (field.type === 'ENUM' && !field.values.includes(value)) throw new Error('请选择声明中的有效取值。')
-      if (field.type === 'TEXT' && [...value].length > field.maxLength) throw new Error('交付文本超过声明长度。')
-      result[group][name] = scalar
+      try {
+        const scalar = declaredValue(field, item.values[path])
+        if (scalar) result[group][name] = scalar
+      } catch (cause) {
+        throw Object.assign(cause, { itemId: item.itemId, path })
+      }
     }
     return result
   })
+  if (!draft.acceptanceText.trim()) throw Object.assign(new Error('请填写验收要求。'), { path: 'acceptanceText' })
   const payload = { schemaVersion: 'CONFIRMED_SCOPE_V1', workItems, acceptanceText: draft.acceptanceText.trim() }
   return clone(JSON.parse(scopeIdentity(payload)))
 }
