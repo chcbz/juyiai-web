@@ -747,7 +747,8 @@ body[data-ui-revision] .material-picker-dialog .material-selection-summary butto
 .matter-edit-field{display:grid;gap:8px;min-width:0}
 .matter-edit-field input,.matter-edit-field textarea{width:100%;box-sizing:border-box;min-width:0;font:inherit;padding:10px}
 .matter-edit-field textarea{resize:vertical}
-[data-edit-error]{color:#a3342b}
+[data-edit-error]{margin:4px 0;color:#a3342b;font-size:14px}
+.matter-requirement-dialog [aria-invalid=true]{border-color:#a3342b}
 
 /* 2026-11-06: reader commands are icon-only; chapter labels remain readable content. */
 .all-reader .reader-icon-button{display:inline-flex!important;align-items:center;justify-content:center;flex:0 0 44px;box-sizing:border-box;width:44px;min-width:44px;height:44px;padding:0!important;line-height:1}

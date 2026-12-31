@@ -795,7 +795,7 @@ function openMatterRequirementEditor(field){
  const task=state.task,label=field==='title'?'事项标题':'需求描述';
  const text=direct?'':`<label class="matter-edit-field">${label}${field==='title'?`<input data-requirement-value value="${esc(task[field]||'')}" required>`:`<textarea data-requirement-value rows="4">${esc(task[field]||'')}</textarea>`}</label>`;
  const hint=direct?'保存后重新报价，不会开始办理。':task.confirmedScope?'修改需求后，未重新确认的交付范围将失效。':'保存后重新推荐，不会开始办理。';
- const d=dialog(direct?'确认交付范围':'修改'+label,`${text}${field==='description'?matterScopeEditor(task,direct):''}<p class="mmd-muted">${hint}</p><p data-edit-error role="alert" hidden></p>`,button('取消','close-dialog')+button(direct?'确认并保存':'保存','complete-save-requirement','class="mmd-primary"'));
+ const d=dialog(direct?'确认交付范围':'修改'+label,`${text}${field==='description'?matterScopeEditor(task,direct):''}<p class="mmd-muted">${hint}</p><p data-edit-error role="alert" tabindex="-1" hidden></p>`,button('取消','close-dialog')+button(direct?'确认并保存':'保存','complete-save-requirement','class="mmd-primary"'));
  d.classList.add('matter-requirement-dialog');
  d.requirementEdit={task,field,direct,original:task[field]};
  const select=$('[data-scope-capability]',d),consent=$('[data-scope-consent]',d),save=$('[data-action=complete-save-requirement]',d);
@@ -807,6 +807,7 @@ function openMatterRequirementEditor(field){
   }
   if(direct)save.disabled=!consent?.checked;
   $('[data-edit-error]',d).hidden=true;
+  $('[aria-invalid=true]',d)?.removeAttribute('aria-invalid');
  };
  if(select)select.value=task.confirmedScope?.capability||'';
  sync();d.addEventListener('input',sync);d.addEventListener('change',sync);
@@ -814,7 +815,11 @@ function openMatterRequirementEditor(field){
 }
 function saveMatterRequirementEditor(t){
  const d=t.closest('dialog'),edit=d?.requirementEdit;if(!edit)return;
- const error=$('[data-edit-error]',d),fail=(message,field)=>{error.hidden=false;error.textContent=message;field?.focus();};
+ const error=$('[data-edit-error]',d),fail=(message,field)=>{
+  if(field){field.setAttribute('aria-invalid','true');field.after(error);}
+  error.hidden=false;error.textContent=message;
+  (field||error).focus({preventScroll:true});(field||error).scrollIntoView({block:'center'});
+ };
  if(edit.task!==state.task||!canEditMatterRequirement())return fail('事项或状态已变化，请关闭后重新查看。');
  if(edit.task[edit.field]!==edit.original)return fail('需求已变化，请关闭后重新编辑。');
  const input=$('[data-requirement-value]',d),value=input?input.value.trim():edit.original;
