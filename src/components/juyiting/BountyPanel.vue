@@ -168,7 +168,15 @@
                     :disabled="requirementEditBusy || pointAndStartBusy || Boolean(pointAndStartForDetail && hasTaskAction(detailTask, 'ASSIGN'))"
                     @exclusive="teamExclusive = $event" @changed="emit('team-changed', $event)" @review="emit('team-review', $event)" @discuss="emit('team-discuss', $event)" />
                   <dl v-if="!teamExclusive">
-                    <div><dt>{{ assigneeLabel }}</dt><dd>{{ assigneeSummary }}</dd></div>
+                    <div class="matter-assignee-row">
+                      <dt>{{ assigneeLabel }}</dt>
+                      <dd>{{ assigneeSummary }}<button
+                        v-if="!matterAgent && !isFundedTask(detailTask) && hasTaskAction(detailTask, 'ASSIGN') && ['NO_MATCH', 'NO_CANDIDATES'].includes(recommendationState.state)"
+                        type="button" class="matter-recommend-again"
+                        :disabled="requirementEditBusy || pointAndStartBusy || Boolean(pointAndStartForDetail)"
+                        @click="emit('refresh-recommendation')"
+                      >重新推荐</button></dd>
+                    </div>
                     <div v-if="matterAgent"><dt>所属用户 / 当前状态</dt><dd>{{ assigneeProviderText(matterAgent) }} · {{ assigneeAvailabilityText(matterAgent) }}</dd></div>
                     <div><dt>资料 / 成果</dt><dd>{{ matterResourceSummary?.taskId === String(detailTask.id) ? (['completed', 'archived'].includes(detailTask.status) ? `${matterResourceSummary.materials} 份资料 · 成果见验收记录` : `${matterResourceSummary.materials} 份资料 · ${matterResultCount ?? matterResourceSummary.outputs} 份${matterResultCount == null ? '成果引用' : '成果'}`) : '见下方资料与成果' }}</dd></div>
                   </dl>
@@ -1928,6 +1936,11 @@ button:disabled {
 .matter-candidates button { min-width: 0; max-width: 100%; text-align: left; overflow-wrap: anywhere; }
 .matter-candidates button small { display: block; font-size: 12px; color: var(--hall-text-muted, #68716b); }
 
+.matter-advice-card dl .matter-assignee-row { align-items:baseline; }
+.matter-advice-card .matter-recommend-again {
+  min-height:44px; padding:0 6px; margin-inline-start:4px; border:0; background:transparent;
+  color:var(--hall-brand,#923f30); font-size:13px; text-decoration:underline; text-underline-offset:3px;
+}
 .matter-quote { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 12px; padding:8px 12px; border-radius:10px; background:var(--hall-surface-subtle,#f8f6ef); color:var(--hall-text,#242e2b); font-size:15px; line-height:1.6; }
 .matter-quote span { min-width:0; overflow-wrap:anywhere; font-weight:600; }
 .matter-quote small { display:block; font-size:13px; color:var(--hall-muted,#58635c); font-weight:400; }

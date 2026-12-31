@@ -68,9 +68,10 @@
     const action = budget?.status === 'ERROR' ? '<button type="button" data-budget-retry>重试报价</button>' :
       budget?.status !== 'LOADING' ? '<button type="button" data-budget-renew>重新取价</button>' : '';
     const prompt = !candidates.length ? '暂无可选承办人' : manual ? '请重新选择承办人' : stage === 'NO_MATCH' ? '暂无推荐，可手选' : stage === 'LOADING' ? '正在推荐…' : '请选择承办人';
+    const refresh = !selected && ['NO_MATCH','NO_CANDIDATES'].includes(stage) ? '<button type="button" class="matter-recommend-again" data-model-retry>重新推荐</button>' : '';
     const reason = a => stage === 'READY' && a.reason ? `<small>${a.reason}</small>` : '';
     card.innerHTML = `<div class="matter-advice-heading"><span>事项进展</span><strong>待确认承办</strong></div><h3>统计一下成绩</h3><p>请根据上传的成绩图片整理统计。</p>
-      <dl><div><dt>${selected?(manual?'已选承办':'默认推荐'):'承办人'}</dt><dd>${selected || prompt}</dd></div>
+      <dl><div><dt>${selected?(manual?'已选承办':'默认推荐'):'承办人'}</dt><dd>${selected || prompt}${refresh}</dd></div>
       ${selectedAgent?`<div><dt>所属用户 / 当前状态</dt><dd>${selectedAgent.mine?'我的':'外部'} · ${selectedAgent.status}</dd></div>`:''}</dl>
       ${selectedAgent?reason(selectedAgent):''}
       ${price?`<div class="matter-quote" role="status" data-budget-state="${budget.status}"><span>${price}${selected && eligible(selectedAgent)?'<small>确认承办时预占，验收后扣除</small>':''}</span>${action}</div>`:''}
@@ -93,7 +94,14 @@
     if(b.dataset.recommendationStage){stage=b.dataset.recommendationStage;alternatives=null;render();}
     if(b.hasAttribute('data-model-alternatives')){alternatives=b.getAttribute('aria-expanded')!=='true';render();document.querySelector('[data-model-alternatives]')?.focus();}
     if(b.dataset.modelCandidate){manual=b.dataset.modelCandidate;alternatives=false;render();document.querySelector('[data-model-alternatives]')?.focus();}
-    if(b.hasAttribute('data-model-retry')){stage='LOADING';render();}
+    if(b.hasAttribute('data-model-retry')){
+      stage='LOADING';render();
+      setTimeout(()=>{
+        if(page!=='detail'||stage!=='LOADING')return;
+        stage=labels[params.get('retryState')] ? params.get('retryState') : 'READY';
+        render();
+      },900);
+    }
     if(b.hasAttribute('data-budget-retry') && budget?.status==='ERROR'){estimate(budget.name,true);render();}
     if(b.hasAttribute('data-budget-renew') && budget){estimate(budget.name);render();}
     if(b.hasAttribute('data-model-confirm') && budget?.status==='AVAILABLE')toast(params.get('funds') === 'insufficient' ? '可用文余额不足，无法确认承办；本次未预占费用。' : '离线演示：仅确认选择，未发送真实任务。');

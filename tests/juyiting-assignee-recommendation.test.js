@@ -72,6 +72,46 @@ describe('single-track model assignee recommendation R1', () => {
     await data.loadTaskRecommendations(); expect(calls).to.equal(1)
     data.dispose()
   })
+  it('rechecks the same version on reentry, replacing a no-match and dropping withdrawn candidates', async () => {
+    let calls = 0
+    const { data, selectedTask } = create(async (_url, _body, options) => {
+      const value = result()
+      if (++calls === 1) {
+        value.state = 'NO_MATCH'; value.recommendations[0].evidence = []
+      } else if (calls === 2) value.recommendations[0].agent = { ...agent, agentId: 'b' }
+      else { value.state = 'NO_CANDIDATES'; value.retrievalMode = 'NOT_NEEDED'; value.recommendations = [] }
+      options.onSuccess(value)
+    })
+    await data.loadTaskRecommendations()
+    expect(data.recommendationState.value.state).to.equal('NO_MATCH')
+    selectedTask.value = null; selectedTask.value = task()
+    expect(data.recommendationState.value.state).to.equal('IDLE')
+    await data.loadTaskRecommendations()
+    expect(data.recommendationState.value.state).to.equal('READY')
+    expect(data.canAssign(task(), agent)).to.equal(false)
+    expect(data.canAssign(task(), { agentId: 'b' })).to.equal(true)
+    await data.loadTaskRecommendations(task(), { refresh: true })
+    expect(data.recommendationState.value.state).to.equal('NO_CANDIDATES')
+    expect(data.assigneeCandidates.value).to.deep.equal([])
+    expect(data.canAssign(task(), { agentId: 'b' })).to.equal(false)
+    expect(calls).to.equal(3); data.dispose()
+  })
+  it('does not restore a withdrawn candidate from a delayed picker page after a complete empty result', async () => {
+    let release
+    const selectedTask = ref(task())
+    const data = useHallData({ selectedTask, selectedAgent: ref(null), identityScope: ref('owner'),
+      normalizeStatus: v => v, log: { warn() {} }, agentApi: {
+        get: () => new Promise(resolve => { release = resolve }),
+        create: async (_url, _body, options) => options.onSuccess({ ...result(), state: 'NO_CANDIDATES', retrievalMode: 'NOT_NEEDED', recommendations: [] })
+      } })
+    await data.loadTaskRecommendations()
+    release({ items: [{ agentId: 'a', displayName: '好汉', isMine: true, availability: 'online', providerDisplayName: null }], nextAfterAgentId: 'a' })
+    await Promise.resolve()
+    expect(data.assigneeCandidates.value).to.deep.equal([])
+    expect(data.candidatesNextAfterAgentId.value).to.equal(null)
+    expect(data.candidatesLoading.value).to.equal(false)
+    expect(data.canAssign(task(), agent)).to.equal(false); data.dispose()
+  })
   it('retains unknown assessments for manual selection without inventing positive recommendations', async () => {
     const { data } = create(async (_url, _input, options) => options.onSuccess({ ...result(), state: 'NO_MATCH', recommendations: [{ ...result().recommendations[0], reason: '资料不足', evidence: [] }] }))
     await data.loadTaskRecommendations(); expect(data.recommendationState.value.state).to.equal('NO_MATCH')
