@@ -3,7 +3,9 @@
   const params = new URLSearchParams(location.search);
   if (params.get('scenario') !== 'assignee-recommendation') return;
   document.body.classList.add('model-recommendation-page');
-  let stage = 'READY', manual = '', alternatives = null;
+  let stage = 'READY', alternatives = null;
+  let removed = params.get('selectionLost') === '1' ? '吴用' : '';
+  let manual = removed;
   const labels = { LOADING:'推荐中', READY:'推荐完成', NO_MATCH:'暂无合适推荐', NO_CANDIDATES:'暂无可承办候选', ERROR:'推荐暂不可用', STALE:'推荐已过期' };
   if (labels[params.get('recommendationState')]) stage = params.get('recommendationState');
   // Local fixtures only. One visible candidate set, one intent; retry preserves its identity.
@@ -50,7 +52,7 @@
     const candidates = stage === 'NO_CANDIDATES' ? [] : [
       {name:'林冲',mine:true,status:'在线',reason:'具备识图能力，适合读取成绩图片并整理统计。',price:'13文'},
       {name:'吴用',mine:false,status:'离线',price:'1文'}
-    ];
+    ].filter(a => a.name !== removed);
     const setKey = JSON.stringify(candidates.map(a => a.name).sort());
     if (!candidates.length) budget = null;
     else if (setKey !== budget?.name) estimate(setKey);
@@ -65,10 +67,10 @@
     const price = batch || (selected ? quote(selectedAgent) : '');
     const action = budget?.status === 'ERROR' ? '<button type="button" data-budget-retry>重试报价</button>' :
       budget?.status !== 'LOADING' ? '<button type="button" data-budget-renew>重新取价</button>' : '';
-    const prompt = !candidates.length ? '暂无可选承办人' : stage === 'NO_MATCH' ? '暂无推荐，可手选' : stage === 'LOADING' ? '正在推荐…' : '请选择承办人';
+    const prompt = !candidates.length ? '暂无可选承办人' : manual ? '请重新选择承办人' : stage === 'NO_MATCH' ? '暂无推荐，可手选' : stage === 'LOADING' ? '正在推荐…' : '请选择承办人';
     const reason = a => stage === 'READY' && a.reason ? `<small>${a.reason}</small>` : '';
     card.innerHTML = `<div class="matter-advice-heading"><span>事项进展</span><strong>待确认承办</strong></div><h3>统计一下成绩</h3><p>请根据上传的成绩图片整理统计。</p>
-      <dl><div><dt>${manual?'已选承办':selected?'默认推荐':'承办人'}</dt><dd>${selected || prompt}</dd></div>
+      <dl><div><dt>${selected?(manual?'已选承办':'默认推荐'):'承办人'}</dt><dd>${selected || prompt}</dd></div>
       ${selectedAgent?`<div><dt>所属用户 / 当前状态</dt><dd>${selectedAgent.mine?'我的':'外部'} · ${selectedAgent.status}</dd></div>`:''}</dl>
       ${selectedAgent?reason(selectedAgent):''}
       ${price?`<div class="matter-quote" role="status" data-budget-state="${budget.status}"><span>${price}${selected && eligible(selectedAgent)?'<small>确认承办时预占，验收后扣除</small>':''}</span>${action}</div>`:''}
@@ -76,7 +78,7 @@
       ${candidates.length?`<button type="button" data-model-alternatives aria-expanded="${expanded}">${expanded?'收起候选列表':selected?'更换承办人':'选择承办人'}</button>
       ${expanded?`<div class="model-manual-options">${candidates.map(a=>`<button type="button" data-model-candidate="${a.name}" aria-pressed="${selected===a.name}"><span class="model-candidate-avatar" aria-hidden="true">${a.name.slice(0,1)}</span><span><strong>${a.name}</strong><small>${a.mine?'我的':'外部'} · ${a.status}</small>${reason(a)}${ready?`<small>${quote(a)}</small>`:''}</span><span aria-hidden="true">${selected===a.name?'✓':''}</span></button>`).join('')}</div>`:''}
       <div class="matter-primary-actions"><button type="button" class="matter-primary-action" data-model-confirm ${!selected || !eligible(selectedAgent)?'disabled':''}>${selected?`确认由${selected}承办`:'请选择承办人'}</button></div>`:''}
-      <p class="draft-hint">离线演示：人物、能力和报价均为合成示例，不执行、不预占、不扣费。</p><details><summary>切换演示状态</summary><div class="model-state-options">${Object.entries(labels).map(([key,label])=>`<button type="button" data-recommendation-stage="${key}" aria-pressed="${key===stage}">${label}</button>`).join('')}</div></details>`;
+      <p class="draft-hint">离线演示：人物、能力和报价均为合成示例，不执行、不预占、不扣费。</p><details><summary>切换演示状态</summary><div class="model-state-options">${removed?'<button type="button" data-model-return>恢复原名单</button>':manual?'<button type="button" data-model-remove>手选人退出</button>':''}${Object.entries(labels).map(([key,label])=>`<button type="button" data-recommendation-stage="${key}" aria-pressed="${key===stage}">${label}</button>`).join('')}</div></details>`;
   };
   document.addEventListener('click', e => {
     const b=e.target.closest('button'); if(!b)return;
@@ -86,7 +88,9 @@
       return;
     }
     if(b.hasAttribute('data-history-settlement')){e.preventDefault();e.stopImmediatePropagation();document.querySelector('[data-history-receipt]').hidden=false;return;}
-    if(b.dataset.recommendationStage){stage=b.dataset.recommendationStage;if(stage==='NO_CANDIDATES')manual='';alternatives=null;render();}
+    if(b.hasAttribute('data-model-remove')){removed=manual;alternatives=null;render();}
+    if(b.hasAttribute('data-model-return')){removed='';alternatives=null;render();}
+    if(b.dataset.recommendationStage){stage=b.dataset.recommendationStage;alternatives=null;render();}
     if(b.hasAttribute('data-model-alternatives')){alternatives=b.getAttribute('aria-expanded')!=='true';render();document.querySelector('[data-model-alternatives]')?.focus();}
     if(b.dataset.modelCandidate){manual=b.dataset.modelCandidate;alternatives=false;render();document.querySelector('[data-model-alternatives]')?.focus();}
     if(b.hasAttribute('data-model-retry')){stage='LOADING';render();}
