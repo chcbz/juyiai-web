@@ -152,6 +152,7 @@
           <div class="bounty-modal-header">
             <button v-if="embeddedHall" ref="detailBackButton" type="button" class="bounty-back-button hall-tool" @click="closeTask" aria-label="返回事项列表" title="返回事项列表"><svg class="hall-control-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m15 5-7 7 7 7"/></svg></button>
             <h3>{{ embeddedHall ? '事项详情' : '榜文点将' }}</h3>
+            <slot v-if="embeddedHall" name="detail-actions" />
             <button v-if="!embeddedHall" class="modal-close hall-tool" @click="closeTask" aria-label="关闭事项详情" title="关闭事项详情"><svg class="hall-control-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
           </div>
 

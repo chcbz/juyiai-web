@@ -301,7 +301,7 @@
               @click="handleHallReturn"
              :title="renderedPanel === 'agents' && agentPanelRef?.canGoBack ? '返回名册' : navigationPresentation.showRootReturn ? '返回聚义' : '返回上一层'"><svg class="hall-control-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m15 5-7 7 7 7"/></svg></button>
             <span :id="panelTitleId">{{ activePanelTitle }}</span>
-            <div v-if="placePrivateLauncherInHeader" ref="privateLauncherHost" class="panel-private-entry"></div>
+            <div v-if="compactPrivateLauncher && renderedPanel === 'formalDraft'" ref="draftLauncherHost" class="panel-private-entry"></div>
             <button
               v-if="taskWorkspaceEnabled && renderedPanel === 'tasks' && !formalTaskRef && taskWorkspaceSubject"
               class="panel-workspace-link"
@@ -463,7 +463,11 @@
             @select-agent="selectAgent"
             @select-task="selectTask"
             @set-status-filter="setTaskStatusFilter"
-          />
+          >
+            <template #detail-actions>
+              <div v-if="compactPrivateLauncher && renderedPanel === 'tasks' && !formalTaskRef" ref="detailLauncherHost" class="panel-private-entry"></div>
+            </template>
+          </BountyPanel>
 
           <section
             v-if="renderedPanel === 'tasks' && formalTaskRef?.status === 'cancelled' && hallIdentityScope"
@@ -993,7 +997,7 @@
 
     <HallPrivateDock v-if="desktopPrivateDock && homeActivated && hallIdentityScope" ref="privateDock"
       :key="JSON.stringify([hallIdentityScope, apiStore.authorizationGeneration])"
-      :launcher-host="privateLauncherHost" :identity-scope="hallIdentityScope" :services="dockServices" :roster="operableRosterAgents"
+      :launcher-host="draftLauncherHost || detailLauncherHost" :identity-scope="hallIdentityScope" :services="dockServices" :roster="operableRosterAgents"
       :loading="rosterLoading || catalogLoading" :error="Boolean(rosterError || catalogError)"
       :page-busy="isConversationBusy || manualSendPending || voiceInteractionLocked"
       :suspended="props.onboardingVisible || returnBlocking || workbenchMenuOpen || voiceInteractionLocked ||
@@ -3126,11 +3130,11 @@ const accountEntryDisabled = computed(() => (isPanelSessionActive.value && !rend
 const desktopPrivateDock = globalThis.matchMedia?.('(min-width: 800px) and (hover: hover) and (pointer: fine)')?.matches === true ||
   typeof globalThis.visualViewport?.addEventListener === 'function'
 const privateDock = ref(null)
-const privateLauncherHost = ref(null)
-const placePrivateLauncherInHeader = computed(() => {
+const draftLauncherHost = ref(null)
+const detailLauncherHost = ref(null)
+const compactPrivateLauncher = computed(() => {
   const width = hallViewport?.value.width
-  return desktopPrivateDock && width > 0 && width < 800 &&
-    (renderedPanel.value === 'formalDraft' || (renderedPanel.value === 'tasks' && Boolean(formalTaskRef.value)))
+  return desktopPrivateDock && width > 0 && width < 800
 })
 const armoryPanel = ref(null)
 const draftSource = armoryDraftSource(agentApi, (code, draft) => armoryPanel.value?.refreshDraft(code, draft))
@@ -4851,7 +4855,7 @@ button.hall-room {
 .floating-panel.layout-center-modal,.floating-panel.panel-treasure:not(.layout-full-window) { width:min(1040px,100%); height:min(780px,100%); max-height:100%; }
 .panel-title { background:#f3e8d0; padding:14px 22px; min-height:64px; font-weight:500; }
 .panel-title > span { white-space:normal; font-size:20px; }
-.panel-title .panel-private-entry { order: 3; display: flex; flex: 0 0 auto; }
+.panel-private-entry { order: 3; display: flex; flex: 0 0 auto; }
 .panel-title .panel-close { order:4; border:0; background:transparent; }
 .panel-title .panel-return { order:0; }
 .panel-title > span { order:1; }

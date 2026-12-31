@@ -1679,7 +1679,7 @@ describe('JuyiHall component behavior', () => {
     const agents = Array.from({ length: 4 }, (_, i) => ({ agentId: `a${i}`, displayName: `好汉${i}`,
       isMine: i !== 1, availability: 'online', recommendationEvidence: i < 2 ? [{ id: 'skill:image', label: '图片生成' }] : [], recommendationReason: `理由${i}`, taskQuote: syntheticTaskQuote() }))
     const state = { state: 'READY', result: { taskId: task.id, taskVersion: task.taskVersion, observedAt: 1, retrievalMode: 'HYBRID' } }
-    const wrapper = mount(BountyPanel, { global: { stubs }, props: {
+    const wrapper = mount(BountyPanel, { global: { stubs }, slots: { 'detail-actions': '<button class="detail-action">密议</button>' }, props: {
       embeddedHall: true, tasks: [task], selectedTask: task, recommendedAgents: agents,
       recommendationState: state, abilityText: () => '', canAssign: (_, agent) => agent.agentId !== 'a0',
       formatTime: v => v, portraitName: a => a.displayName, portraitStyle: () => ({}),
@@ -1695,7 +1695,9 @@ describe('JuyiHall component behavior', () => {
       expect(wrapper.find('.bounty-modal').exists()).to.equal(false)
       await wrapper.setProps({ detailAllowed: true })
       expect(card.attributes('tabindex')).to.equal('0')
+      expect(wrapper.find('.detail-action').exists()).to.equal(false)
       await card.trigger('keydown.space')
+      expect(wrapper.get('.bounty-modal-header .detail-action').text()).to.equal('密议')
       await wrapper.setProps({ taskBudget: selectedBudget(wrapper, task, agents.slice(1)) })
       expect(wrapper.find('[aria-label="刷新承办候选"]').exists()).to.equal(false)
       expect(wrapper.get('.matter-selected-reason').text()).to.equal('理由1')
