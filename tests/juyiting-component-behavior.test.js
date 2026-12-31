@@ -206,6 +206,7 @@ const loadSfc = (relativePath, runtimeAgentApi = { post: async () => { throw new
 }
 
 const stubs = {
+  'var-dialog': true,
   'var-icon': { template: '<i />' }
 }
 
@@ -3211,6 +3212,7 @@ const createActualHallMocks = ({ mode, mounts, counters = {}, taskActions = null
     BountyAcceptancePanel: Vue.defineComponent({ name: 'BountyAcceptancePanel', props: ['taskId', 'identityKey', 'taskVersion', 'conversationId'],
       emits: ['review-delivery', 'continue-modification'], setup: (_props, { slots }) => () => Vue.h('section', { class: 'acceptance-probe' }, slots.preview?.()) }),
     FormalTaskDeliveryPanel: Vue.defineComponent({ name: 'FormalTaskDeliveryPanel', props: ['taskId', 'identityFingerprint', 'focusDeliveryId', 'executionContext', 'selectedAgentId'], setup: () => () => Vue.h('section', { class: 'formal-delivery-probe' }) }),
+    HallDraftEditor: EmptyPanel, HallOverview: EmptyPanel, PersonalWorkspace: EmptyPanel,
     HallDeliveryReviewDialog: EmptyPanel, HallPortraitHome, HallStage, HallVoiceHud: EmptyPanel, HallMinePage: EmptyPanel, LibraryPanel, AgentPanel: EmptyPanel, ArtifactOutcomePanel: EmptyPanel, ArtifactTransferPanel: EmptyPanel, BountyDiscussionPanel: EmptyPanel, BountyPanel: actualBountyPanel || EmptyPanel, TaskWorkspacePanel: EmptyPanel, PersonaCatalogPanel: EmptyPanel, PrivateDiscussionPanel: EmptyPanel, PublicDiscussionPanel: EmptyPanel, SelectedAgentCard: EmptyPanel
   }
 }
@@ -3864,7 +3866,9 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
           Vue.h('label', '事项名称'), Vue.h('button', { class: 'return-to-tasks', onClick: () => emit('close') }, '返回')
         ])
       })
-      const wrapper = mount(loadActualJuyiHall(mocks), { attachTo: document.body, global: { stubs } })
+      const warnings = []
+      const wrapper = mount(loadActualJuyiHall(mocks), { attachTo: document.body,
+        global: { stubs, config: { warnHandler: message => warnings.push(message) } } })
       try {
         await flushPromises()
         const state = wrapper.vm.$.setupState
@@ -3894,6 +3898,7 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
         expect(wrapper.findComponent(BountyPanel).element).to.equal(source)
         expect(bounty.find('input[type="search"]').element.value).to.equal('428')
         expect(source.hasAttribute('inert')).to.equal(false)
+        expect(warnings).to.deep.equal([])
       } finally { wrapper.unmount() }
     })
   }

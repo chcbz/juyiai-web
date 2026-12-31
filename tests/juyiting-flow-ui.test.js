@@ -26,6 +26,8 @@ const compile = (name, overrides = {}) => {
   return new Function('imports', code)(imports)
 }
 const Panel = compile('juyiting/BountyPanel')
+const Dialog = Vue.defineComponent({ props: ['show', 'message'], emits: ['update:show', 'confirm', 'cancel', 'close'], render: () => null })
+Panel.components = { VarDialog: Dialog }
 const Catalog = compile('juyiting/PersonaCatalogPanel')
 const baseProps = { embeddedHall: true, detailAllowed: true, identityScope: 'owner-a',
   abilityText: () => '', canAssign: () => true, formatTime: () => '', portraitName: () => '', portraitStyle: () => ({}),
@@ -147,7 +149,17 @@ describe('flow gap actual UI consumers', () => {
       wrapper.vm.openTask(task); await Vue.nextTick()
       const button = wrapper.get('.ordinary-cancellation button')
       await button.trigger('click'); expect(wrapper.emitted('cancel-task')).to.equal(undefined)
-      wrapper.get('var-dialog').element.dispatchEvent(new window.Event('confirm')); await Vue.nextTick()
+      const dialog = wrapper.getComponent(Dialog)
+      expect(dialog.props('show')).to.equal(true)
+      expect(dialog.props('message')).to.include(task.title)
+      dialog.vm.$emit('cancel'); await Vue.nextTick()
+      expect(dialog.props('show')).to.equal(false)
+      expect(wrapper.emitted('cancel-task')).to.equal(undefined)
+      await button.trigger('click')
+      expect(dialog.props('show')).to.equal(true)
+      dialog.vm.$emit('update:show', false)
+      dialog.vm.$emit('confirm'); await Vue.nextTick()
+      expect(dialog.props('show')).to.equal(false)
       expect(wrapper.emitted('cancel-task')).to.have.length(1)
       expect(wrapper.emitted('cancel-task')[0][0]).to.include({ id: 'a', taskVersion: '2' })
       await wrapper.setProps({ cancellationBusy: true }); await button.trigger('click')
