@@ -337,6 +337,25 @@ describe('JYT-UX-W05 frozen TASK_CREATE receipt boundaries', () => {
     model.dispose()
   })
 
+  it('retains an interrupted submit, blocks parallel reads and resolves with the original key', async () => {
+    let finish
+    const { model, calls } = await make(request => {
+      if (request.url === '/hall/drafts') return formalDraft()
+      if (request.url.endsWith('/submit')) throw Object.assign(new Error('interrupted'), { name: 'AbortError' })
+      return new Promise(resolve => { finish = () => resolve(taskReceipt()) })
+    })
+    await model.create({ kind: 'TASK_CREATE', ...formalFields })
+    await model.submit({ authorizationAcknowledgement: true })
+    expect(model.submissionState.value).to.equal('unknown')
+    const pending = model.reconcileSubmission()
+    expect(await model.reconcileSubmission()).to.equal(null)
+    finish(); await pending
+    expect(calls.map(r => r.method)).to.deep.equal(['POST', 'POST', 'GET'])
+    expect(calls[2].headers).to.deep.equal(calls[1].headers)
+    expect(model.submissionState.value).to.equal('acknowledged')
+    model.dispose()
+  })
+
   it('locks invalid task receipts and never confuses private, TASK_ACTION and TASK_CREATE shapes', async () => {
     for (const invalid of [
       taskReceipt({ task: { taskId: 'different-task', taskVersion: '1' } }),

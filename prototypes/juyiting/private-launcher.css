@@ -102,3 +102,22 @@ iframe.pm-frame.pm-full {
   background: #29271f33;
   touch-action: none;
 }
+
+.production-page-header #pm-launch {
+  position: relative;
+  inset: auto !important;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  margin-inline-start: auto;
+  order: 3;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  touch-action: manipulation;
+}
+.production-page-header #pm-launch sup { top: 0; right: 0; }
+.hall-draft-editor .draft-check { display: grid; gap: 12px; justify-items: start; }
+.hall-draft-editor .draft-check p { margin: 0; }

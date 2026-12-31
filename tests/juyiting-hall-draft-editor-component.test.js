@@ -430,6 +430,42 @@ describe('JYT-UX-W05 real editor source restoration', () => {
     } finally { wrapper.unmount() }
   })
 
+  it('reopens a lost formal receipt without a second submission, even after remount and a failed lookup', async () => {
+    const task = { id: 'task-created', status: 'open' }
+    const props = { ...base, initialKind: 'TASK_CREATE' }
+    let reads = 0
+    const { component, calls } = await setupReader(request => {
+      if (request.url === '/hall/drafts') return formalSaved(request.data)
+      if (request.url.endsWith('/submit')) throw Object.assign(new Error('PROTOCOL_INVALID_RESPONSE'), { failureClass: 'protocol', status: 451 })
+      if (request.url === '/hall/submissions/request') {
+        if (++reads === 1) throw Object.assign(new Error('not found'), { status: 404, code: 'HALL_RESOURCE_NOT_FOUND' })
+        return formalReceipt
+      }
+      if (request.url === '/tasks/task-created') return task
+      throw new Error(`unexpected ${request.url}`)
+    })
+    let wrapper = mount(component, { props })
+    try {
+      await wrapper.get('textarea').setValue('核对活动通知')
+      await button(wrapper, '开始办事').trigger('click'); await flushPromises()
+      expect(wrapper.text()).to.include('提交结果待确认').and.not.include('PROTOCOL').and.not.include('尚未交办')
+      expect(wrapper.find('form').exists()).to.equal(false)
+      const key = calls.at(-1).headers['Idempotency-Key']
+      expect(key).to.be.a('string').and.not.empty
+      await button(wrapper, '核对提交结果').trigger('click'); await flushPromises()
+      expect(wrapper.text()).to.include('仍可能稍后')
+      wrapper.unmount()
+      wrapper = mount(component, { props })
+      await flushPromises()
+      expect(wrapper.find('form').exists()).to.equal(false)
+      expect(calls).to.have.length(3)
+      await button(wrapper, '核对提交结果').trigger('click'); await flushPromises()
+      expect(calls.map(c => c.method)).to.deep.equal(['POST', 'POST', 'GET', 'GET', 'GET'])
+      expect(calls.slice(2, 4).every(c => c.url === '/hall/submissions/request' && c.headers['Idempotency-Key'] === key)).to.equal(true)
+      expect(wrapper.emitted('open-task')).to.deep.equal([[task]])
+    } finally { wrapper.unmount() }
+  })
+
   it('preserves restored long formal requirements within actual 200/20000 field limits without truncation', async () => {
     const title = '长'.repeat(31)
     const instruction = '文'.repeat(201)

@@ -269,7 +269,12 @@ function renderInteractiveList(){
 
  applyTaskFilters();
 }
-function createProblem(){const unknown=state.simulation.create==='unknown';dialog(unknown?'提交状态待核对':'提交失败（示例）',`<p>${unknown?'尚不能确认受理，先核对状态，不重复创建。':'明确未受理。需求和附件均保留，可返回修改。'}</p>`,button(unknown?'核对创建状态':'返回修改','complete-create-status'));}
+function createProblem(){
+ if(state.simulation.create==='unknown' && page==='create'){
+  state.checkDraft=true;persist();renderDraftPage();return;
+ }
+ const unknown=state.simulation.create==='unknown';dialog(unknown?'提交状态待核对':'提交失败（示例）',`<p>${unknown?'尚不能确认受理，先核对状态，不重复创建。':'明确未受理。需求和附件均保留，可返回修改。'}</p>`,button(unknown?'核对创建状态':'返回修改','complete-create-status'));
+}
 function acceptanceLocked(){return !!(state.operation&&state.operation.stage!=='completed');}
 function acceptanceReady(){return selectedScenario!=='independent-roots'&&!!state.task&&!!state.agent&&!state.task.complete&&!state.task.cancelled&&!state.pending&&!state.error&&!state.operation&&listedMatterStatus(state)==='待验收'&&state.delivery.length>0&&state.delivery.every(id=>state.outputs.some(a=>a.id===id));}
 function acceptanceSummary(){
@@ -745,9 +750,16 @@ function sendUnifiedMessage(text,inputs=[],quote=null){
  },replyDemoDelay());
 }
 function sendUnifiedDraft(){if(state.pending||state.error)return;sendUnifiedMessage(state.chatDraft.trim(),state.chatFiles,state.quote);}
-function renderDraftPage(){mountRequirementEditor();}
+function renderDraftPage(){
+ if(!state.checkDraft){mountRequirementEditor();return;}
+ const root=$('.hall-draft-editor');if(!root)return;
+ root.innerHTML=`<section class="draft-check"><p role="status">提交结果待确认，请先核对，不要重复提交。</p>${button('核对提交结果','complete-draft-check','class="primary"')}</section>`;
+}
 function handleDraftAction(action,t){
  if(!action?.startsWith('complete-draft-'))return false;
+ if(action==='complete-draft-check'&&state.checkDraft){
+  state.checkDraft=false;state.simulation.create='ok';ensureUnifiedTask();state.draft='';state.title='';state.draftFiles=[];state.savedPrivateDraft=null;go('detail');
+ }
  if(action==='complete-draft-save')saveDemoDraft();
  if(action==='complete-draft-next')startUnifiedConversation();
  if(action==='complete-draft-new'){Object.assign(state,{title:'',draft:'',draftFiles:[],savedPrivateDraft:null});go('create');}

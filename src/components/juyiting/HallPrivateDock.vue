@@ -1,11 +1,13 @@
 <template>
   <div v-show="!suspended" class="private-dock">
-    <button v-show="!open" ref="launcher" class="pm-launch" type="button" title="密议" :aria-label="total ? `打开密议，${total} 条未读` : '打开密议'"
-      :aria-expanded="open" aria-haspopup="dialog" :style="position" @click="launch" @pointerdown="beginDrag" @pointermove="moveDrag"
-      @pointerup="endDrag" @pointercancel="endDrag">
-      <span v-if="total" class="pm-count">{{ total }}</span>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18 3 21l1-6a9 8 0 1 1 3 3Z"/><path d="M8 9h8m-8 4h5"/></svg>
-    </button>
+    <Teleport :to="launcherHost" :disabled="!launcherHost">
+      <button v-show="!open && !suspended" ref="launcher" class="pm-launch" :class="{ inline: launcherHost }" type="button" title="密议" :aria-label="total ? `打开密议，${total} 条未读` : '打开密议'"
+        :aria-expanded="open" aria-haspopup="dialog" :style="launcherHost ? null : position" @click="launch" @pointerdown="beginDrag" @pointermove="moveDrag"
+        @pointerup="endDrag" @pointercancel="endDrag">
+        <span v-if="total" class="pm-count">{{ total }}</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18 3 21l1-6a9 8 0 1 1 3 3Z"/><path d="M8 9h8m-8 4h5"/></svg>
+      </button>
+    </Teleport>
     <div v-show="open" class="pm-shade" @click.self="close">
       <section ref="dialog" class="pm-sheet" :class="{ full }" role="dialog" aria-modal="true" aria-label="密议" tabindex="-1"
         @keydown="onKey">
@@ -149,7 +151,7 @@ import { usePrivateInbox } from '../../composables/juyiting/usePrivateInbox.js'
 import PrivateDiscussionPanel from './PrivateDiscussionPanel.vue'
 
 const CodeToolFrame = defineAsyncComponent(() => import('../tools/CodeToolFrame.vue'))
-const props = defineProps({ roster: Array, services: Object, identityScope: String, suspended: Boolean,
+const props = defineProps({ roster: Array, services: Object, launcherHost: Object, identityScope: String, suspended: Boolean,
   loading: Boolean, error: Boolean, pageBusy: Boolean })
 const emit = defineEmits(['retry', 'roster', 'workspace'])
 provide(hallPageReturnKey, null)
@@ -479,6 +481,7 @@ let drag, dragged = false, startY
 function beginDrag (event) {
   if (event.button !== 0) return
   dragged = false
+  if (props.launcherHost) return
   drag = { x: event.clientX, y: event.clientY, id: event.pointerId }
   event.currentTarget.setPointerCapture(event.pointerId)
 }
@@ -512,6 +515,8 @@ svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width:
 .pm-count { display:inline-block; padding:2px 6px; border-radius:12px; color:#fff; background:#ab3424; font:600 12px/16px system-ui; }
 .pm-launch .pm-count { position:absolute; top:-5px; right:-5px; }
 .pm-unread button { width:100%; display:flex; align-items:center; gap:8px; min-height:44px; padding:0 12px 0 48px; color:inherit; font:inherit; background:#f8eedf; border:0; cursor:pointer; }
+.pm-launch.inline { position: relative; inset: auto; width: 44px; height: 44px; padding: 0; background: transparent; border: 0; box-shadow: none; touch-action: manipulation; }
+.pm-launch.inline .pm-count { top: 0; right: 0; }
 .pm-launch svg { width: 26px; height: 26px; }
 .pm-shade { position: absolute; inset: 0; pointer-events: auto; background: #38201016; }
 .pm-sheet { display: flex; flex-direction: column; position: absolute; bottom: 18px; right: 18px; width: 416px; height: min(720px, 100% - 36px); overflow: hidden; border-radius: 18px; border: 1px solid #d9ba94; background: #fffaf0; box-shadow: 0 12px 46px #391d1133; outline: none; }

@@ -88,6 +88,7 @@ const normalizedEditable = fields => ({
 })
 const errorMessage = error => {
   if (error?.name === 'AbortError') return ''
+  if (error?.failureClass === 'protocol') return '暂时无法核对结果，请稍后再查。'
   if (error?.status === 404 && error?.code === 'HALL_RESOURCE_NOT_FOUND') return '尚未查到原交办请求；它仍可能稍后被服务端确认，请继续核对，勿重复交办。'
   if ([401, 403, 404].includes(error?.status)) return '当前身份或事项已不可访问，请返回后重新打开。'
   if (error?.status === 412 || error?.code === 'HALL_DRAFT_REVISION_CHANGED') return '草稿已有更新，本次修改未保存。重新载入会替换当前输入，请先复制需要保留的内容。'
@@ -97,7 +98,8 @@ const errorMessage = error => {
   if (error?.status === 503) return '交办存储暂不可用；请核对原请求，不要重复交办。'
   return error?.message || '交办请求未完成；请核对原请求。'
 }
-const uncertainFailure = error => error?.name !== 'AbortError' && (error?.status == null || error?.status >= 500)
+// A status on a malformed envelope (including 4xx) is not proof the POST was rejected.
+const uncertainFailure = error => error?.failureClass === 'protocol' || error?.status == null || error.status >= 500
 
 /** Stores only a scope-isolated key and opaque refs; no editable body is persisted. */
 export function createHallSubmissionRecoveryStore ({ storage = globalThis.localStorage || globalThis.window?.localStorage, scopeKey, keyFactory = randomKey } = {}) {
@@ -357,17 +359,21 @@ export function useHallDrafts ({ agentApi = defaultAgentApi, identityEpoch = 0, 
       const value = applyReceipt(await request({ url: `/hall/drafts/${encodeURIComponent(snapshot.draftId)}/submit`, method: 'POST', headers: { 'Idempotency-Key': key }, data: { expectedRevision: snapshot.revision, authorizationAcknowledgement: true } }, snapshot), intent)
       return value
     } catch (cause) {
-      if (cause?.name !== 'AbortError' && snapshot.generation === generation) {
-        if (uncertainFailure(cause)) retainUnknown(intent)
-        else releaseRejected()
-        error.value = errorMessage(cause)
+      if (snapshot.generation === generation) {
+        if (uncertainFailure(cause)) {
+          retainUnknown(intent)
+          error.value = '提交结果待确认，请先核对，不要重复提交。'
+        } else {
+          releaseRejected()
+          error.value = errorMessage(cause)
+        }
       }
       return null
     }
   }
   const reconcileSubmission = async () => {
     const intent = recoveryStore.read()
-    if (!intent || !currentScope.value) return null
+    if (!intent || !currentScope.value || ['submitting', 'reconciling'].includes(submissionState.value)) return null
     const snapshot = snapshotNow()
     submissionState.value = 'reconciling'; error.value = ''
     try {
@@ -375,7 +381,7 @@ export function useHallDrafts ({ agentApi = defaultAgentApi, identityEpoch = 0, 
       if (value.ref.sourceType === 'PRIVATE_CASE') void loadCase(value.ref.sourceId)
       return value
     } catch (cause) {
-      if (cause?.name !== 'AbortError' && snapshot.generation === generation) {
+      if (snapshot.generation === generation) {
         // A rejected read never proves the earlier POST was rejected. Keep its exact key locked.
         retainUnknown(intent)
         error.value = errorMessage(cause)

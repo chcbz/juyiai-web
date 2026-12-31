@@ -68,6 +68,10 @@ const privateLauncher = (() => {
     button.querySelector('sup').textContent = countLabel(count)
     button.setAttribute('aria-expanded', String(open))
     button.title = button.ariaLabel = count ? `密议，${count} 条未读` : '密议'
+    const header = innerWidth < 800 && typeof page !== 'undefined' && ['create', 'detail'].includes(page)
+      ? document.querySelector('.production-page-header') : null
+    const host = header || document.body
+    if (host !== button.parentNode) host.append(button)
     button.hidden = open
     button.dataset.side = prefs.side || 'right'
     let floor = 22
@@ -148,8 +152,9 @@ const privateLauncher = (() => {
     let start,
       moved = false
     button.onpointerdown = (e) => {
-      start = { x: e.clientX, y: e.clientY }
       moved = false
+      if (button.parentNode !== document.body) return
+      start = { x: e.clientX, y: e.clientY }
       button.setPointerCapture(e.pointerId)
     }
     button.onpointermove = (e) => {

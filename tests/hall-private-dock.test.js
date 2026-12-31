@@ -28,6 +28,28 @@ describe('Hall private dock', () => {
     }
   })
   after(() => { for (const key of installed) delete globalThis[key] })
+  it('moves one launcher into the header without dropping the sheet or bypassing suspension', async () => {
+    const host = document.createElement('div')
+    document.body.append(host)
+    const w = mount(Dock, { props: { identityScope: 'user', roster, services: services({}) } })
+    try {
+      const button = w.get('.pm-launch').element
+      await w.setProps({ launcherHost: host })
+      expect(host.querySelector('.pm-launch')).to.equal(button)
+      expect(w.find('.pm-launch').exists()).to.equal(false)
+      button.click(); await flushPromises()
+      expect(button.style.display).to.equal('none')
+      await w.setProps({ launcherHost: null })
+      expect(w.get('.pm-launch').element).to.equal(button)
+      expect(button.getAttribute('aria-expanded')).to.equal('true')
+      await w.get('[aria-label="收起密议"]').trigger('click')
+      await w.setProps({ launcherHost: host, suspended: true })
+      expect(button.style.display).to.equal('none')
+      await w.setProps({ suspended: false })
+      expect(button.style.display).not.to.equal('none')
+    } finally { w.unmount(); host.remove() }
+  })
+
   it('refreshes an authoritative snapshot after pin and never reads from a summary', async () => {
     const writes = []
     const state = { pins: [], threads: [{ agentId: 'a1', conversationId: '42', title: '工具说明', generation: '1', messageId: '95', throughSequence: '2', unreadCount: '2' }] }
