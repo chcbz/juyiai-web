@@ -72,7 +72,8 @@
     const reason = a => stage === 'READY' && a.reason ? `<small>${a.reason}</small>` : '';
     card.innerHTML = `<div class="matter-advice-heading"><span>事项进展</span><strong>待确认承办</strong></div><h3>统计一下成绩</h3><p>请根据上传的成绩图片整理统计。</p>
       <dl><div><dt>${selected?(manual?'已选承办':'默认推荐'):'承办人'}</dt><dd>${selected || prompt}${refresh}</dd></div>
-      ${selectedAgent?`<div><dt>所属用户 / 当前状态</dt><dd>${selectedAgent.mine?'我的':'外部'} · ${selectedAgent.status}</dd></div>`:''}</dl>
+      ${selectedAgent?`<div><dt>所属用户 / 当前状态</dt><dd>${selectedAgent.mine?'我的':'外部'} · ${selectedAgent.status}</dd></div>`:''}
+      <div><dt>资料 / 成果</dt><dd data-model-resources>${state.task.files.length} 份资料 · 0 份成果引用</dd></div></dl>
       ${selectedAgent?reason(selectedAgent):''}
       ${price?`<div class="matter-quote" role="status" data-budget-state="${budget.status}"><span>${price}${selected && eligible(selectedAgent)?'<small>确认承办时预占，验收后扣除</small>':''}</span>${action}</div>`:''}
       ${['LOADING','ERROR','STALE'].includes(stage)?`<section class="model-recommendation-demo" aria-live="polite"><div class="model-recommendation-status" role="status">${stage==='LOADING'?'<span class="model-recommendation-spinner" aria-hidden="true"></span>':''}<strong>${stage==='LOADING'?'正在为你挑选合适的好汉…':labels[stage]}</strong></div>${stage==='LOADING'?'<p class="model-recommendation-hint">推荐期间仍可手动选择承办人。</p>':'<button type="button" data-model-retry>重新推荐</button>'}</section>`:''}

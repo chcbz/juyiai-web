@@ -1738,6 +1738,34 @@ describe('JuyiHall component behavior', () => {
     } finally { wrapper.unmount() }
   })
 
+  it('keeps the resource summary on a recommendation reread but never across versions or identities', async () => {
+    const task = { id: 'unmatched', status: 'open', taskVersion: '1' }
+    const wrapper = mount(BountyPanel, { global: { stubs }, props: {
+      embeddedHall: true, tasks: [task], selectedTask: task, candidatesTaskId: task.id, identityScope: 'owner',
+      recommendationState: { state: 'NO_CANDIDATES' }, canAssign: () => false, abilityText: () => '', formatTime: v => v,
+      portraitName: a => a.displayName, portraitStyle: () => ({}), taskStateClass: () => '', taskStatusText: () => '',
+      taskStatusCount: () => 1, taskStatusFilters: []
+    } })
+    const summary = () => wrapper.get('.matter-advice-card dl').text()
+    const read = async () => {
+      wrapper.findComponent('.hall-task-resources-stub').vm.$emit('summary', { taskId: task.id, materials: 2, outputs: 1 })
+      await Vue.nextTick()
+      expect(summary()).to.include('2 份资料')
+    }
+    try {
+      wrapper.vm.openTask(task); await Vue.nextTick(); await read()
+      await wrapper.get('.matter-recommend-again').trigger('click')
+      await wrapper.setProps({ selectedTask: { ...task }, recommendationState: { state: 'NO_MATCH' } })
+      expect(summary()).to.include('2 份资料')
+      await wrapper.setProps({ selectedTask: { ...task, taskVersion: '2' } })
+      expect(summary()).to.include('见下方资料与成果')
+      await read()
+      await wrapper.setProps({ identityScope: 'other' })
+      wrapper.vm.openTask(task); await Vue.nextTick()
+      expect(summary()).not.to.include('2 份资料')
+    } finally { wrapper.unmount() }
+  })
+
   it('recovers a quote batch before selection without changing eligibility or implying a recommendation', async () => {
     const task = { id: 'unmatched', status: 'open', taskVersion: '1' }
     const agents = ['甲', '乙'].map((displayName, i) => ({ agentId: `a${i}`, displayName, taskQuote: syntheticTaskQuote() }))

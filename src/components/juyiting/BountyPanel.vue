@@ -691,7 +691,8 @@ const matterResultCount = computed(() => {
 })
 const taskResources = ref(null)
 const matterResourceSummary = ref(null)
-watch(() => [detailTask.value?.id, props.identityScope, props.authorizationGeneration], () => { matterResourceSummary.value = null }, { flush: 'sync' })
+watch([() => detailTask.value?.id, () => detailTask.value?.taskVersion, () => props.identityScope, () => props.authorizationGeneration],
+  () => { matterResourceSummary.value = null }, { flush: 'sync' })
 const showCancellationDialog = ref(false)
 const cancellationCandidate = ref(null)
 const cancellationSubmitting = ref(false)
