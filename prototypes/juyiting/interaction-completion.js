@@ -771,31 +771,63 @@ function matterDetailPresentation(){
 function canEditMatterRequirement(){return awaitingAssignment()&&!state.pending&&!state.operation;}
 function matterEditButton(field,label){return button(uiIcon(field==='files'?'attach':'edit'),'complete-edit-requirement',`data-field="${field}" class="matter-edit-button" aria-label="${label}" title="${label}"`);}
 function matterMaterialsHeading(){return `<div class="matter-edit-row"><h4>资料与成果</h4>${canEditMatterRequirement()?matterEditButton('files','选择资料'):''}</div>`;}
+// Offline declarations only. No price, quantity, file or consent is inferred from the request.
+function matterScopeEditor(task,direct){
+ const status=new URLSearchParams(location.search).get('scopeState');
+ const prior=task.confirmedScope;
+ const files=(task.files||[]).map(id=>`<label class="scope-tick"><input type="checkbox" data-scope-file value="${esc(id)}" ${prior?.files?.includes(id)?'checked':''}><span>${esc(asset(id)?.name||'资料')} · 版本 ${esc(asset(id)?.version||1)}</span></label>`).join('');
+ const unavailable=status==='empty'?'暂无可选的交付内容。':status==='error'?'交付内容暂时无法读取，请稍后重试。':'';
+ const content=unavailable?`<p role="status" tabindex="-1">${unavailable}${direct?'':'仍可保存需求。'}</p>`:`
+  <label>要交付什么？<select data-scope-capability><option value="">请选择交付内容</option><option value="summary" data-quantity>文字摘要 · 版本 1</option><option value="compare">资料对照 · 版本 1</option></select></label>
+  <div data-scope-extra hidden>
+   <label data-scope-volume hidden>交付字数<input data-scope-quantity inputmode="numeric" value="${esc(prior?.quantity||'')}" placeholder="填写字数"></label>
+   ${files?`<fieldset><legend>使用哪些资料？</legend>${files}</fieldset>`:''}
+   <label>验收要求<textarea data-scope-acceptance rows="2" placeholder="怎样算完成？">${esc(prior?.acceptance||'')}</textarea></label>
+   <label class="scope-tick scope-consent"><input type="checkbox" data-scope-consent><span>我已核对，按此范围估价</span></label>
+  </div>`;
+ return direct?`<section class="matter-scope-fields">${content}</section>`:`<details class="matter-scope-fields"><summary>交付范围（选填）</summary>${content}</details>`;
+}
 function openMatterRequirementEditor(field){
  if(!canEditMatterRequirement())return;
  if(field==='files'){openMaterials('task-requirement',state.task.files||[]);return;}
- const scopeOnly=field==='scope';if(scopeOnly)field='description';
+ const direct=field==='scope';if(direct)field='description';
  if(!['title','description'].includes(field))return;
  const task=state.task,label=field==='title'?'事项标题':'需求描述';
- const d=dialog('修改'+label,`<label class="matter-edit-field">${label}${field==='title'?`<input data-requirement-value value="${esc(task[field]||'')}" required>`:`<textarea data-requirement-value rows="7">${esc(task[field]||'')}</textarea>`}</label>${field==='description'?`<details class="matter-scope-fields"><summary>交付范围（用于费用预估）</summary><p>离线交互示例；正式页面只列出已发布的交付能力，不从需求自动填值。</p><label>交付能力<select data-scope-capability><option value="">请选择</option><option value="summary">文字摘要（示例规格 1）</option></select></label><label>交付字数<input data-scope-quantity inputmode="numeric" placeholder="例如：800"></label><label>验收要求<textarea data-scope-acceptance placeholder="请填写可检查的交付要求"></textarea></label><label><input type="checkbox" data-scope-consent>我已核对交付内容、数量和资料，按此范围预估费用</label></details>`:''}<p class="mmd-muted">保存后仍为待承办，不会自动开始办理。</p><p data-edit-error role="alert" hidden></p>`,button('取消','close-dialog')+button('保存','complete-save-requirement','class="mmd-primary"'));
- d.requirementEdit={task,field,original:task[field]};
- const details=$('.matter-scope-fields',d);if(details&&scopeOnly)details.open=true;
- const clearConsent=event=>{const consent=$('[data-scope-consent]',d);if(consent&&event.target!==consent)consent.checked=false;};
- d.addEventListener('input',clearConsent);d.addEventListener('change',clearConsent);
- $('[data-requirement-value]',d).focus();
+ const text=direct?'':`<label class="matter-edit-field">${label}${field==='title'?`<input data-requirement-value value="${esc(task[field]||'')}" required>`:`<textarea data-requirement-value rows="4">${esc(task[field]||'')}</textarea>`}</label>`;
+ const hint=direct?'保存后重新报价，不会开始办理。':task.confirmedScope?'修改需求后，未重新确认的交付范围将失效。':'保存后重新推荐，不会开始办理。';
+ const d=dialog(direct?'确认交付范围':'修改'+label,`${text}${field==='description'?matterScopeEditor(task,direct):''}<p class="mmd-muted">${hint}</p><p data-edit-error role="alert" hidden></p>`,button('取消','close-dialog')+button(direct?'确认并保存':'保存','complete-save-requirement','class="mmd-primary"'));
+ d.classList.add('matter-requirement-dialog');
+ d.requirementEdit={task,field,direct,original:task[field]};
+ const select=$('[data-scope-capability]',d),consent=$('[data-scope-consent]',d),save=$('[data-action=complete-save-requirement]',d);
+ const sync=event=>{
+  if(select){
+   if(event?.target!==consent)consent.checked=false;
+   $('[data-scope-extra]',d).hidden=!select.value;
+   $('[data-scope-volume]',d).hidden=!select.selectedOptions[0]?.hasAttribute('data-quantity');
+  }
+  if(direct)save.disabled=!consent?.checked;
+  $('[data-edit-error]',d).hidden=true;
+ };
+ if(select)select.value=task.confirmedScope?.capability||'';
+ sync();d.addEventListener('input',sync);d.addEventListener('change',sync);
+ (direct?select||$('[role=status]',d):$('[data-requirement-value]',d)).focus();
 }
 function saveMatterRequirementEditor(t){
  const d=t.closest('dialog'),edit=d?.requirementEdit;if(!edit)return;
- const error=$('[data-edit-error]',d),fail=message=>{error.hidden=false;error.textContent=message;};
+ const error=$('[data-edit-error]',d),fail=(message,field)=>{error.hidden=false;error.textContent=message;field?.focus();};
  if(edit.task!==state.task||!canEditMatterRequirement())return fail('事项或状态已变化，请关闭后重新查看。');
  if(edit.task[edit.field]!==edit.original)return fail('需求已变化，请关闭后重新编辑。');
- const input=$('[data-requirement-value]',d),value=input.value.trim();
- if(!value&&(edit.field==='title'||!(edit.task.files||[]).length)){fail(edit.field==='title'?'请填写事项标题。':'请填写需求描述或选择资料。');input.focus();return;}
+ const input=$('[data-requirement-value]',d),value=input?input.value.trim():edit.original;
+ if(input&&!value&&(edit.field==='title'||!(edit.task.files||[]).length))return fail(edit.field==='title'?'请填写事项标题。':'请填写需求描述或选择资料。',input);
  const consent=$('[data-scope-consent]',d),beforeScope=edit.task.confirmedScope;
+ if(edit.direct&&!consent?.checked)return;
  if(consent?.checked){
-  const capability=$('[data-scope-capability]',d).value,quantity=$('[data-scope-quantity]',d).value,acceptance=$('[data-scope-acceptance]',d).value.trim();
-  if(!capability||!/^[1-9][0-9]*$/.test(quantity)||!acceptance)return fail('请选择交付能力，填写数量和验收要求。');
-  edit.task.confirmedScope={capability,quantity,acceptance,offline:true};
+  const capability=$('[data-scope-capability]',d).value,count=$('[data-scope-quantity]',d),criteria=$('[data-scope-acceptance]',d);
+  const quantity=$('[data-scope-volume]',d).hidden?null:count.value;
+  if(quantity!==null&&!/^[1-9][0-9]*$/.test(quantity))return fail('请填写交付字数。',count);
+  if(!criteria.value.trim())return fail('请填写验收要求。',criteria);
+  const files=$$('[data-scope-file]:checked',d).map(file=>file.value);
+  edit.task.confirmedScope={capability,quantity,files,acceptance:criteria.value.trim(),offline:true};
  }else if(value!==edit.original)edit.task.confirmedScope=null;
  edit.task[edit.field]=value;
  if(!persist()){edit.task[edit.field]=edit.original;edit.task.confirmedScope=beforeScope;return fail('浏览器会话保存失败，请重试；本次修改未保存。');}

@@ -301,8 +301,9 @@ document.addEventListener('click',e=>{
  if(action==='picker-remove'){picker.ids=picker.ids.filter(x=>x!==id);renderMaterialPicker('picker-toggle-selected');return;}
  if(action==='confirm-materials'){if(picker.context==='task-requirement'){
   if(picker.task!==state.task||!canEditMatterRequirement()||JSON.stringify(state.task.files||[])!==picker.originalFiles){feedback('事项或状态已变化，请关闭后重新选择资料。');return;}
-  const previous=state.task.files;state.task.files=[...picker.ids];
-  if(!persist()){state.task.files=previous;feedback('浏览器会话保存失败，本次资料选择未保存。');return;}
+  const previous=state.task.files,confirmed=state.task.confirmedScope;state.task.files=[...picker.ids];
+  if(previous?.length!==picker.ids.length||picker.ids.some(id=>!previous.includes(id)))state.task.confirmedScope=null;
+  if(!persist()){state.task.files=previous;state.task.confirmedScope=confirmed;feedback('浏览器会话保存失败，本次资料选择未保存。');return;}
   state.task.assignmentCandidate=null;taskRecommendation();
   t.closest('dialog').close();render();feedback('资料已保存并重新推荐承办（离线示例）。');return;
  }if(picker.context==='chat'){picker.conversation.chatFiles=[...picker.ids];if(page==='chat')picker.conversation.materialScope=picker.scope;}else state.draftFiles=[...picker.ids];t.closest('dialog').close();persist();render();return;}
