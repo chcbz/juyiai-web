@@ -347,10 +347,11 @@
 
               <p v-if="detailTask.status === 'cancelled'" role="status">事项已取消；历史指派与成果保留，不再继续办理。</p>
               <HallRequirementEditor v-if="embeddedHall && detailTask && hasTaskAction(detailTask, 'ASSIGN')"
-                ref="requirementEditor" :task="detailTask" :enabled="canEditRequirement"
+                ref="requirementEditor" :task="detailTask" :resource-names="taskResources?.materials" :enabled="canEditRequirement"
                 :identity-scope="identityScope" :identity-epoch="authorizationGeneration"
                 @busy="requirementEditBusy = $event" @saved="requirementSaved" />
               <HallTaskResources
+                ref="taskResources"
                 v-if="embeddedHall && resourcesActive"
                 :key="`${identityScope}:${authorizationGeneration}:${detailTask.id}:${detailTask.taskVersion}`"
                 :task-id="String(detailTask.id)"
@@ -662,6 +663,7 @@ const matterResultCount = computed(() => {
   if (['completed', 'archived'].includes(task.status)) return null
   return context.currentDelivery?.items?.filter(item => item.displayRole === 'RESULT').length ?? 0
 })
+const taskResources = ref(null)
 const matterResourceSummary = ref(null)
 watch(() => [detailTask.value?.id, props.identityScope, props.authorizationGeneration], () => { matterResourceSummary.value = null }, { flush: 'sync' })
 const showCancellationDialog = ref(false)

@@ -36,7 +36,14 @@ export function useHallRequirementEdit({ agentApi, task, identity, enabled, onSa
   }
   const load = (includeScopeOptions = false) => run(async (id, options, current) => {
     if (pending.value) return false
-    const value = await agentApi.get(`/tasks/${encodeURIComponent(id)}/requirements/edit`, includeScopeOptions ? { includeScopeOptions: true } : undefined, options)
+    const path = `/tasks/${encodeURIComponent(id)}/requirements/edit`
+    let value
+    try { value = await agentApi.get(path, includeScopeOptions ? { includeScopeOptions: true } : undefined, options) }
+    catch (cause) {
+      // Only a read of optional declarations may degrade. Never replay a write or bypass a denial.
+      if (!includeScopeOptions || Number(cause?.status) !== 503 || !current() || !enabled()) throw cause
+      value = await agentApi.get(path, undefined, options)
+    }
     if (!current()) return false
     if (!enabled() || !validView(value, id) || (pointAndStartLong(task()?.taskVersion, true) && BigInt(value.taskVersion) < BigInt(task().taskVersion))) throw new Error('事项需求已变化，请重新读取。')
     snapshot.value = value

@@ -25,6 +25,7 @@ const identity = computed(() => `${props.identityScope}\u0000${props.identityEpo
 const links = usePersonalWorkspaceTaskLinks({ taskId: () => props.taskId, identityEpoch: identity })
 const workspace = usePersonalWorkspace({ identityEpoch: identity })
 const materials = ref([]), outputCount = ref(0), loading = ref(true), error = ref('')
+defineExpose({ materials })
 let generation = 0
 const load = async () => {
   const token = ++generation

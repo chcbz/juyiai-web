@@ -14,6 +14,19 @@ function fixture(api = {}) {
 }
 const values = () => ({ title: '新事项', description: '新需求', attachments: [{ fileId: 'file', version: 1, displayName: '不上传展示字段' }] })
 describe('待承办事项真实需求编辑', () => {
+  for (const status of [503, 403]) it(`handles optional scope read ${status} without bypassing authority or writing`, async () => {
+    const reads = []
+    const f = fixture({ get: async (_, query) => {
+      reads.push(query)
+      if (query?.includeScopeOptions) throw Object.assign(new Error('unavailable'), { status })
+      return initial()
+    } })
+    try {
+      expect(await f.editor.load(true)).to.equal(status === 503)
+      expect(reads).to.deep.equal(status === 503 ? [{ includeScopeOptions: true }, undefined] : [{ includeScopeOptions: true }])
+      expect(f.writes).to.have.length(0)
+    } finally { f.scope.stop() }
+  })
   it('reads current source and saves one full versioned requirement; saved event triggers recommendation once', async () => {
     const f = fixture()
     try {

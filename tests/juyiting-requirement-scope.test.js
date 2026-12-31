@@ -34,23 +34,62 @@ describe('published delivery scope form and actual edit consumer', () => {
     } }
     const Editor = compile('HallRequirementEditor', { ...scopeHelpers, agentApi: api, useHallRequirementEdit, requirementPickerMaterials,
       HallMaterialPicker: { render: () => null }, HallRequirementScopeFields: ScopeFields })
-    wrapper = mount(Editor, { props: { task: { id: '1' }, enabled: true }, attachTo: document.body })
+    wrapper = mount(Editor, { props: { task: { id: '1' }, enabled: true, resourceNames: [
+      { fileId: 'file', version: '1', displayName: '通知初稿' }, { fileId: 'file', version: '2', displayName: '另一版本' },
+      { fileId: 'other', version: '1', displayName: '未选资料' }
+    ] }, attachTo: document.body })
     await wrapper.vm.open('scope'); await flushPromises()
     expect(reads).to.deep.equal([{ includeScopeOptions: true }]); expect(calls).to.have.length(0)
     const root = document.querySelector('dialog')
     const button = text => [...root.querySelectorAll('button')].find(b => b.textContent === text)
-    button('添加交付项').click(); await Vue.nextTick()
+    expect(root.getAttribute('aria-label')).to.equal('确认交付范围')
+    expect(document.activeElement).to.equal(root.querySelector('select'))
+    expect(root.querySelector('textarea, input')).to.equal(null)
+    expect(button('确认并保存').disabled).to.equal(true)
     const select = root.querySelector('fieldset select'); select.value = scopeHelpers.scopeOptionKey(initial().scopeOptions[0]); select.dispatchEvent(new window.Event('change')); await Vue.nextTick()
+    expect(root.textContent).to.include('通知初稿').and.not.include('另一版本').and.not.include('未选资料')
+    expect(root.querySelector('fieldset input[type=checkbox]').checked).to.equal(false)
+    expect(root.querySelector('fieldset input:not([type=checkbox])').value).to.equal('')
     const quantity = root.querySelector('fieldset input:not([type=checkbox])'); quantity.value = '800'; quantity.dispatchEvent(new window.Event('input')); await Vue.nextTick()
     const file = root.querySelector('fieldset input[type=checkbox]'); file.checked = true; file.dispatchEvent(new window.Event('change')); await Vue.nextTick()
     const acceptance = root.querySelector('.requirement-scope > label textarea'); acceptance.value = payload().acceptanceText; acceptance.dispatchEvent(new window.Event('input')); await Vue.nextTick()
     const consent = root.querySelector('.requirement-scope > .scope-check input'); expect(consent.checked).to.equal(false)
     consent.checked = true; consent.dispatchEvent(new window.Event('change')); await Vue.nextTick()
-    button('保存').click(); await flushPromises()
+    button('确认并保存').click(); await flushPromises()
     expect(calls).to.have.length(1); expect(calls[0].url).to.equal('/tasks/1/requirements/edit')
     const expected = fresh(wire.save.body.data); expected.scopeConfirmation.workItems[0].itemId = calls[0].body.scopeConfirmation.workItems[0].itemId
     expect(calls[0].body).to.deep.equal(expected)
     expect(wrapper.emitted('saved')).to.have.length(1); expect(document.querySelector('dialog')).to.equal(null)
+  })
+  for (const options of [null, []]) it(`keeps plain editing available without a scope form (${options ? 'empty' : 'unavailable'})`, async () => {
+    const writes = []
+    const api = { get: async () => ({ ...initial(), scopeOptions: options }), put: async (_, body) => {
+      writes.push(body); return { ...initial(), ...body, taskVersion: '1', requirementRevision: '2' }
+    } }
+    const Editor = compile('HallRequirementEditor', { ...scopeHelpers, agentApi: api, useHallRequirementEdit, requirementPickerMaterials,
+      HallMaterialPicker: { render: () => null }, HallRequirementScopeFields: ScopeFields })
+    wrapper = mount(Editor, { props: { task: { id: '1' }, enabled: true }, attachTo: document.body })
+    await wrapper.vm.open('scope'); await flushPromises()
+    expect(document.activeElement).to.equal(document.querySelector('dialog [role=status]'))
+    expect(document.querySelector('dialog select, dialog textarea, dialog input')).to.equal(null)
+    expect(document.querySelector('.requirement-edit-save').disabled).to.equal(true)
+    document.querySelector('.requirement-edit-close').click(); await Vue.nextTick()
+    await wrapper.vm.open('description'); await flushPromises()
+    expect(document.querySelector('dialog details').open).to.equal(false)
+    const text = document.querySelector('dialog textarea'); text.value = '核对通知'; text.dispatchEvent(new window.Event('input'))
+    document.querySelector('.requirement-edit-save').click(); await flushPromises()
+    expect(writes).to.have.length(1); expect(writes[0].description).to.equal('核对通知'); expect(writes[0]).not.to.have.property('scopeConfirmation')
+  })
+  it('does not invent a quantity for a declaration without fields', async () => {
+    const options = initial().scopeOptions; options[0].fields = {}
+    let model = scopeHelpers.scopeDraft()
+    wrapper = mount(ScopeFields, { props: { modelValue: model, options,
+      'onUpdate:modelValue': value => { model = value; wrapper.setProps({ modelValue: value }) } } })
+    expect(model.items).to.have.length(0)
+    await wrapper.get('select').setValue(scopeHelpers.scopeOptionKey(options[0]))
+    expect(wrapper.find('fieldset input').exists()).to.equal(false)
+    expect(wrapper.find('textarea').exists()).to.equal(true)
+    expect(model.items[0].values).to.deep.equal({}); expect(model.confirmed).to.equal(false)
   })
   it('retains declarations and clears consent on edits/removal, never inserts quantities or dependencies', async () => {
     let model = draft()

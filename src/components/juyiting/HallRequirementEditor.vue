@@ -5,27 +5,28 @@
   <Teleport to="body">
     <dialog v-if="dialogOpen" ref="dialog" class="requirement-edit-dialog" :aria-label="dialogTitle" @cancel.prevent="close">
       <header><h3>{{ dialogTitle }}</h3><button type="button" class="requirement-edit-close" aria-label="关闭编辑" title="关闭编辑" :disabled="busy" @click="close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button></header>
-      <label v-if="lastField !== 'files'">{{ lastField === 'title' ? '事项标题' : '需求描述' }}
+      <label v-if="lastField === 'title' || lastField === 'description'">{{ lastField === 'title' ? '事项标题' : '需求描述' }}
         <input v-if="lastField === 'title'" ref="field" v-model="title" maxlength="200" :disabled="blocked" />
-        <textarea v-else ref="field" v-model="description" rows="7" maxlength="20000" :disabled="blocked" />
+        <textarea v-else ref="field" v-model="description" rows="4" maxlength="20000" :disabled="blocked" />
       </label>
-      <p v-else>所选资料修改尚待保存，请核对原保存结果。</p>
-      <details v-if="lastField === 'description'" :open="scopeExpanded" class="requirement-scope-details">
-        <summary>交付范围（用于费用预估）</summary>
+      <p v-else-if="lastField === 'files'">所选资料修改尚待保存，请核对原保存结果。</p>
+      <component :is="direct ? 'section' : 'details'" v-if="direct || lastField === 'description'" :class="{ 'requirement-scope-details': !direct }">
+        <summary v-if="!direct">交付范围（选填）</summary>
         <HallRequirementScopeFields
           v-model="scopeModel"
           :options="snapshot?.scopeOptions"
-          :attachments="materials"
+          :attachments="scopeMaterials"
           :disabled="blocked"
         />
-      </details>
-      <p v-if="snapshot?.confirmedScope" class="requirement-edit-hint">此事项已有确认范围。正文或资料变化时，未重新确认的范围将失效。</p>
-      <p class="requirement-edit-hint">内容变化后重新推荐承办，不会自动开始办理。</p>
+      </component>
+      <p v-if="direct && snapshot?.scopeOptions?.length" class="requirement-edit-hint">保存后重新报价，不会开始办理。</p>
+      <p v-else-if="!direct && snapshot?.confirmedScope" class="requirement-edit-hint">此事项已有确认范围。正文或资料变化时，未重新确认的范围将失效。</p>
+      <p v-else-if="!direct" class="requirement-edit-hint">内容变化后重新推荐承办，不会自动开始办理。</p>
       <p v-if="error" class="requirement-edit-error" role="alert">{{ error }}</p>
       <footer>
         <button type="button" :disabled="busy" @click="close">{{ pending ? '关闭' : '取消' }}</button>
         <button v-if="pending" type="button" :disabled="busy" @click="checkSave">查询保存结果</button>
-        <button type="button" class="requirement-edit-save" :disabled="busy" @click="saveText">{{ busy ? '正在保存…' : pending ? '继续原保存' : '保存' }}</button>
+        <button type="button" class="requirement-edit-save" :disabled="busy || (direct && !pending && !scopeModel.confirmed)" @click="saveText">{{ busy ? '正在保存…' : pending ? '继续原保存' : direct ? '确认并保存' : '保存' }}</button>
       </footer>
     </dialog>
   </Teleport>
@@ -37,11 +38,17 @@ import { requirementPickerMaterials, useHallRequirementEdit } from '@/composable
 import HallMaterialPicker from './HallMaterialPicker.vue'
 import HallRequirementScopeFields from './HallRequirementScopeFields.vue'
 import { scopeDraft, buildScopeConfirmation } from '@/composables/juyiting/requirementScope.js'
-const props = defineProps({ task: { type: Object, required: true }, enabled: Boolean, identityScope: { type: String, default: '' }, identityEpoch: { type: [Number, String], default: 0 } })
+const props = defineProps({ task: { type: Object, required: true }, resourceNames: { type: Array, default: () => [] }, enabled: Boolean, identityScope: { type: String, default: '' }, identityEpoch: { type: [Number, String], default: 0 } })
 const emit = defineEmits(['saved', 'busy'])
 const picker = ref(null), dialog = ref(null), field = ref(null), dialogOpen = ref(false), lastField = ref('title')
 const title = ref(''), description = ref(''), materials = ref([])
-const scopeModel = ref(scopeDraft()), scopeExpanded = ref(false)
+const scopeModel = ref(scopeDraft())
+const direct = computed(() => lastField.value === 'scope')
+// Names are presentation only. The edit snapshot controls which file versions may be selected.
+const scopeMaterials = computed(() => {
+  const names = new Map(props.resourceNames.map(file => [`${file.fileId}@${file.version}`, file.displayName]))
+  return materials.value.map(file => ({ ...file, displayName: names.get(`${file.fileId}@${file.version}`) || file.displayName }))
+})
 watch([title, description, materials], () => { scopeModel.value.confirmed = false }, { flush: 'sync' })
 let returnFocus = () => null
 const { snapshot, busy, error, pending, blocked, load, save, check } = useHallRequirementEdit({
@@ -52,16 +59,21 @@ watch(blocked, value => emit('busy', value), { flush: 'sync' })
 watch([() => props.identityScope, () => props.identityEpoch, () => props.task.id, () => props.enabled], () => {
   dialog.value?.close(); dialogOpen.value = false; returnFocus = () => null
 })
-const dialogTitle = computed(() => lastField.value === 'files' ? '保存资料' : `修改${lastField.value === 'title' ? '事项标题' : '需求描述'}`)
-const showDialog = async () => { dialogOpen.value = true; await nextTick(); dialog.value?.showModal(); field.value?.focus() }
+const dialogTitle = computed(() => direct.value ? '确认交付范围' : lastField.value === 'files' ? '保存资料' : `修改${lastField.value === 'title' ? '事项标题' : '需求描述'}`)
+const showDialog = async () => {
+  dialogOpen.value = true
+  await nextTick()
+  dialog.value?.showModal()
+  if (direct.value) dialog.value?.querySelector('.requirement-scope select, .requirement-scope [role="status"]')?.focus()
+  else field.value?.focus()
+}
 const open = async (name, resolveTrigger) => {
   if (!props.enabled || busy.value) return
   const trigger = document.activeElement
   returnFocus = typeof resolveTrigger === 'function' ? resolveTrigger : () => trigger
-  lastField.value = name === 'scope' ? 'description' : name
-  scopeExpanded.value = name === 'scope'
   if (pending.value) { await showDialog(); return }
-  if (!await load(lastField.value === 'description')) return
+  lastField.value = name
+  if (!await load(direct.value || name === 'description')) return
   title.value = snapshot.value.title; description.value = snapshot.value.description || ''
   materials.value = requirementPickerMaterials(snapshot.value.attachments)
   scopeModel.value = scopeDraft(snapshot.value.confirmedScope)
@@ -69,6 +81,7 @@ const open = async (name, resolveTrigger) => {
 }
 const close = () => { if (busy.value) return; dialog.value?.close(); dialogOpen.value = false; const target = returnFocus(); if (target?.isConnected) target.focus() }
 const saveText = async () => {
+  if (direct.value && !pending.value && !scopeModel.value.confirmed) return
   try {
     const scopeConfirmation = pending.value ? undefined : buildScopeConfirmation(scopeModel.value, snapshot.value?.scopeOptions, materials.value)
     if (await save({ title: title.value, description: description.value, attachments: materials.value, scopeConfirmation })) close()
@@ -91,6 +104,7 @@ defineExpose({ open })
   width: min(680px, calc(100vw - 48px));
   max-height: calc(100dvh - 48px);
   overflow: auto;
+  scroll-padding-block: 76px;
   padding: 20px;
   border: 1px solid var(--hall-border, #e3e5dc);
   border-radius: 12px;
@@ -130,7 +144,7 @@ defineExpose({ open })
 .requirement-scope-details { margin-top: 16px; border-top: 1px solid var(--hall-border, #e3e5dc); padding-top: 12px; }
 .requirement-scope-details summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--hall-brand, #923f30); }
 .requirement-edit-dialog .requirement-edit-hint { margin: 8px 0; color: var(--hall-text-muted, #68716b); font-size: 12px; line-height: 1.7; }
-.requirement-edit-dialog footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--hall-border, #e3e5dc); }
+.requirement-edit-dialog footer { position: sticky; bottom: -20px; z-index: 1; background: var(--hall-surface, #fffefa); padding-bottom: 12px; margin-bottom: -10px; display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--hall-border, #e3e5dc); }
 .requirement-edit-dialog button { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 44px; padding: 6px 8px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--hall-text-muted, #68716b); box-shadow: none; font: inherit; font-size: 13px; line-height: 1.5; cursor: pointer; }
 .requirement-edit-dialog button:hover:not(:disabled) { background: var(--hall-surface-brand, #f6eee8); }
 .requirement-edit-dialog .requirement-edit-close { flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 8px; }
@@ -139,4 +153,8 @@ defineExpose({ open })
 .requirement-edit-dialog :is(button, input, textarea):focus-visible { outline: 2px solid var(--hall-brand, #923f30); outline-offset: 2px; }
 .requirement-edit-dialog button:disabled { opacity: .55; cursor: default; }
 .requirement-edit-error { color: var(--hall-danger, #a3342b); overflow-wrap: anywhere; }
+@media (max-height: 420px) {
+  .requirement-edit-dialog header, .requirement-edit-dialog footer { position: static; }
+  .requirement-edit-dialog { scroll-padding-block: 8px; }
+}
 </style>
