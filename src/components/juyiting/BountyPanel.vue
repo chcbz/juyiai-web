@@ -790,8 +790,8 @@ const showNoAssigneeRecruitment = computed(() => hasTaskAction(detailTask.value,
     : props.candidatesTaskId === detailTask.value?.id))
 const matterAgent = computed(() => {
   if (!hasTaskAction(detailTask.value, 'ASSIGN')) return assignedAgentForTask(detailTask.value)
-  const chosen = matterCandidates.value.find(agent => agent.agentId === matterCandidateId.value)
-  if (chosen) return chosen
+  // A refreshed shortlist may invalidate a choice, but it cannot choose a replacement.
+  if (matterCandidateId.value) return matterCandidates.value.find(agent => agent.agentId === matterCandidateId.value) ?? null
   const { state, result } = props.recommendationState
   if (!props.embeddedHall || result?.taskId !== detailTask.value?.id || result?.taskVersion !== detailTask.value?.taskVersion ||
       !(state === 'READY' || (state === 'DEGRADED' && result?.retrievalMode === 'LEXICAL_ONLY'))) return null
@@ -812,6 +812,7 @@ const assigneeSummary = computed(() => {
   if (!hasTaskAction(task, 'ASSIGN')) return '尚未确认'
   if (showNoAssigneeRecruitment.value) return '暂无可选承办人'
   if (props.recommendationState.state === 'LOADING') return '正在推荐…'
+  if (matterCandidateId.value && matterCandidates.value.length) return '请重新选择承办人'
   if (props.recommendationState.state === 'NO_MATCH' && matterCandidates.value.length) return '暂无推荐，可手选'
   return '请选择承办人'
 })
@@ -933,7 +934,7 @@ const openTask = (task, trigger, preferredAgentId = null) => {
   if (props.embeddedHall && !props.detailAllowed && !modalTask.value) return false
   listOpener = props.embeddedHall ? trigger ?? null : null
   modalTask.value = task
-  if (preferredAgentId) { matterCandidateId.value = preferredAgentId; matterCandidateExpansion.value = false }
+  if (preferredAgentId) { matterCandidateId.value = preferredAgentId; matterCandidateExpansion.value = null }
   emit('select-task', task)
   if (listOpener) nextTick(() => {
     if (props.resourcesActive && listOpener === trigger && modalTask.value?.id === task.id) {

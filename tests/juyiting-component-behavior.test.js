@@ -1859,6 +1859,40 @@ describe('JuyiHall component behavior', () => {
     } finally { wrapper.unmount() }
   })
 
+  it('requires a new choice when the preferred or manually selected agent leaves the current list', async () => {
+    const task = { id: 'change-list', status: 'open', taskVersion: '1' }
+    const a = { agentId: 'a', displayName: '甲', recommendationEvidence: [{ id: 'skill', label: '校对' }], taskQuote: syntheticTaskQuote() }
+    const b = { agentId: 'b', displayName: '乙', taskQuote: { ...syntheticTaskQuote(), quoteId: 'other', amount: { amountMinor: '1', currency: 'WEN' } } }
+    const wrapper = mount(BountyPanel, { global: { stubs }, props: {
+      embeddedHall: true, tasks: [task], selectedTask: task, recommendedAgents: [a], candidatesTaskId: task.id,
+      recommendationState: { state: 'READY', result: { taskId: task.id, taskVersion: task.taskVersion } },
+      canAssign: () => true, abilityText: () => '', formatTime: v => v, portraitName: a => a.displayName,
+      portraitStyle: () => ({}), taskStateClass: () => '', taskStatusText: () => '', taskStatusCount: () => 1, taskStatusFilters: []
+    } })
+    const roster = agents => wrapper.setProps({ assigneeCandidates: agents, taskBudget: selectedBudget(wrapper, task, agents) })
+    const assertNeedsChoice = () => {
+      expect(wrapper.get('.matter-advice-card dl').text()).to.include('请重新选择承办人')
+      expect(wrapper.get('.matter-candidate-card').attributes('aria-pressed')).to.equal('false')
+      expect(wrapper.get('.matter-candidate-card').text()).to.include('本次固定报价 13文')
+      expect(wrapper.find('.matter-quote').exists()).to.equal(false)
+      expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(true)
+    }
+    try {
+      wrapper.vm.openTask(task, null, b.agentId); await Vue.nextTick()
+      await roster([a]); assertNeedsChoice()
+      await roster([a, b])
+      expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 1文')
+      await wrapper.get('.matter-agent-toggle').trigger('click')
+      await wrapper.findAll('.matter-candidate-card')[1].trigger('click')
+      await roster([a]); assertNeedsChoice()
+      await wrapper.get('.matter-candidate-card').trigger('click')
+      await roster([a, b])
+      expect(wrapper.get('.matter-primary-action').text()).to.equal('确认由甲承办')
+      expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 13文')
+      expect(wrapper.emitted('assign-task')).to.equal(undefined)
+    } finally { wrapper.unmount() }
+  })
+
   it('defaults to a quoted recommendation, retains unavailable candidates and never replaces a manual choice', async () => {
     const task = { id: 'quoted-default', status: 'open', taskVersion: '1' }
     const agents = ['甲', '乙'].map((name, i) => ({ agentId: `a${i}`, displayName: name,
