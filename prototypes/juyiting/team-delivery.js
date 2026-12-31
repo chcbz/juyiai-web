@@ -189,8 +189,12 @@ document.addEventListener('DOMContentLoaded', () => {
     }).join('')
     const fileFields = task().files.length > 1 ? `<details ${key?.startsWith('file') ? 'open' : ''}><summary>调整可读资料 · 仅本事项已关联版本</summary><div class="stack">${t.files.map((id, i) => `<label class="field">${sources[notice(t) ? 'notice' : 'campaign'][i][0]}<select data-opt="file:${i}">${task().files.map((f, j) => `<option value="${j}" ${f === id ? 'selected' : ''}>${esc(asset(f)?.name)} v1</option>`).join('')}</select></label>`).join('')}</div></details>` : ''
     const disabled = !validSelection(t), rejected = t.issue === 'none'
-    box.innerHTML = `${pick('mode', modes, t.mode)}<p class="hint">${t.mine ? '可混选我的与对外接单的好汉。' : '你没有自有好汉，也可直接选对外接单的好汉。'}同一人只占一个位置。单人承办状态仅供参考，能否分工以团队预览为准。</p>
-      ${fileFields}${fields}
+    const optional = t.mode === 0 && !disabled && !t.auto && !t.locks.some(Boolean) && t.issue !== 'stale'
+    const expanded = !!key && (!!$('.team-preferences[open]', box) || !key.startsWith('file'))
+    box.innerHTML = `${pick('mode', modes, t.mode)}${fileFields}
+      ${optional ? `<details class="team-preferences" ${expanded ? 'open' : ''}><summary>调整人选与替补（可选）</summary>` : ''}
+      <div class="stack"><p class="hint">${t.mine ? '可混选我的与对外接单的好汉。' : '你没有自有好汉，也可直接选对外接单的好汉。'}同一人只占一个位置。单人承办状态仅供参考，能否分工以团队预览为准。</p>
+      ${fields}
       ${delegation ? `<div class="stack panel"><h3>招募范围 · 最多 ${t.ids.length} 人</h3>
         <label class="field">${roles(t)[1]}还可选（只招一人）<select data-opt="extra" ${t.locks[1] ? 'disabled' : ''}><option value="">${t.locks[1] ? '解锁后可添加候选' : '仅限上方人选'}</option>${options(candidates.filter(n => !t.ids.includes(n)), t.extra)}</select></label>
         <label class="field">总预算上限（文，含服务费）<input inputmode="numeric" data-opt="limit" value="${esc(t.limit)}" maxlength="6"></label>
@@ -198,6 +202,7 @@ document.addEventListener('DOMContentLoaded', () => {
       <div class="line">${check('auto', '允许同价自动替补 · ' + roles(t)[1], t.auto, !autoEligible(t))}
       ${!autoEligible(t) ? '<small>需先解除该人选锁定，并留出合格替补。</small>' : ''}
       ${t.auto ? `<label class="field">仅允许以下替补<select data-opt="alt">${options(unused(t), t.alt)}</select></label>${rejected ? '' : replacement(t)}` : ''}</div>
+      </div>${optional ? '</details>' : ''}
       ${disabled ? note('请检查重复或已停止接单的人选，其他选择已保留。', true) : ''}<div role="alert" data-edit-error></div>
       ${btn('preview', '重新预览 · 不签约', 'primary', disabled ? 'disabled' : '')}${btn('close', '放弃调整')}
       ${disabled ? '' : demo(btn('preview-none', '预览返回无合格组合'))}`

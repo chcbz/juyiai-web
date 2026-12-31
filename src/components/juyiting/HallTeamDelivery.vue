@@ -147,6 +147,11 @@ header { display: flex; position: sticky; top: 0; background: inherit; align-ite
 .team :deep(:is(select,textarea,input:not([type=checkbox],[type=radio]))) { width: 100%; }
 .team :deep(button) { cursor: pointer; }
 .team :deep(button:hover),.team :deep(button[aria-pressed=true]) { background: var(--hall-surface-brand,#f6eee8); color: var(--hall-brand,#923f30); border-color: currentColor; }
+.team :deep(form .row button) { flex: 1 0 auto; margin: 0; padding-inline: 4px; }
+.team :deep(button.preference-toggle) { display: block; width: 100%; margin: 0 0 12px; padding-inline: 0; border: 0; border-block: 1px solid var(--hall-border,#e3e5dc); border-radius: 0; text-align: left; color: var(--hall-brand,#923f30); }
+.team :deep(.preference-toggle)::before { content: ''; display: inline-block; border: 5px solid transparent; border-left-color: currentColor; margin-inline-end: 4px; }
+.team :deep(.preference-toggle[aria-expanded=true])::before { transform: rotate(90deg); transform-origin: 25% center; }
+.team :deep(form .primary) { width: 100%; margin-inline: 0; }
 .team :deep(button.primary) { background: var(--hall-brand,#923f30); color: white; }
 .team :deep(button.danger),.team :deep([role=alert]) { color: var(--hall-danger,#a13f35); }
 .team :deep(button:disabled) { opacity: .55; cursor: not-allowed; }

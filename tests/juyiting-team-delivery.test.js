@@ -401,6 +401,57 @@ describe('team-2 actual page consumers', () => {
     expect(wrapper.get('button.primary').text()).to.include('重新预览')
     expect(sessionStorage.length).to.equal(0)
   }
+  it('previews a recommendation from the source alone without adding preferences or replacement rights', async () => {
+    const { wrapper, writes } = await openOrder([externalPage], () => committed(refused))
+    try {
+      const toggle = wrapper.get('.preference-toggle')
+      const controls = wrapper.get('.team-preferences')
+      expect(toggle.attributes('aria-expanded')).to.equal('false')
+      expect(controls.element.style.display).to.equal('none')
+      await wrapper.findAll('select')[1].setValue('0')
+      await toggle.trigger('click')
+      expect(toggle.attributes('aria-expanded')).to.equal('true')
+      for (const select of controls.findAll('select')) {
+        expect(select.element.selectedIndex).to.equal(0)
+        expect(select.element.selectedOptions[0].textContent).to.equal('请系统推荐')
+        expect(select.element.required).to.equal(false)
+      }
+      await toggle.trigger('click')
+      expect(writes).to.be.empty
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(writes).to.have.length(1)
+      expect(writes[0]).to.deep.include({ mode: 'RECOMMENDED', preferences: [], replacementPolicy: {
+        enabled: false, lockedSlots: [], alternates: [], maxChanges: 0, expiresAtMs: '0'
+      } })
+      expectRefusal(wrapper)
+    } finally { wrapper.unmount() }
+  })
+  it('keeps custom choices, locked roles and replacement terms visible; never folds required recruiting inputs', async () => {
+    const { wrapper, writes, click } = await openOrder([externalPage])
+    try {
+      const controls = wrapper.get('.team-preferences')
+      const expectOpen = () => {
+        expect(controls.element.style.display).not.to.equal('none')
+        expect(wrapper.find('.preference-toggle').exists()).to.equal(false)
+      }
+      await wrapper.get('.preference-toggle').trigger('click')
+      const [lock, , replace] = controls.findAll('input[type=checkbox]')
+      await lock.setValue(true); expectOpen()
+      await lock.setValue(false); await replace.setValue(true); expectOpen()
+      expect(controls.get('input[type=datetime-local]').element.required).to.equal(true)
+      expect(controls.findAll('select')[1].element.selectedOptions[0].textContent).to.equal('本职责不替补')
+      await replace.setValue(false)
+      await click('授权主责招募'); expectOpen()
+      expect(controls.get('input[inputmode=numeric]').element.required).to.equal(true)
+      expect(controls.get('input[type=datetime-local]').element.required).to.equal(true)
+      expect(controls.get('input[value=a1]').element.type).to.equal('checkbox')
+      await click('手动选人'); expectOpen()
+      await controls.get('select').setValue('a0')
+      await click('推荐搭配'); expectOpen()
+      expect(controls.get('select').element.value).to.equal('a0')
+      expect(writes).to.be.empty
+    } finally { wrapper.unmount() }
+  })
   it('allows both external candidates, handles manual and recommended refusals, refreshes without swapping or posting and returns', async () => {
     const pages = [externalPage, { ...externalPage, items: [...externalPage.items].reverse() }]
     const urls = []

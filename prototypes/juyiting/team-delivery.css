@@ -40,6 +40,8 @@
 .t22 label.field { display: grid; gap: 4px; }
 .t22 select, .t22 textarea, .t22 input:not([type=checkbox],[type=radio]) { width: 100%; font-size: 16px; }
 .t22 textarea { display: block; resize: vertical; cursor: text; }
+.t22 .team-preferences { border-block: 1px solid #e3e5dc; }
+.t22 .team-preferences summary { color: #923f30; }
 .t22 summary { cursor: pointer; min-height: 44px; padding: 10px 0; font-size: 14px; font-weight: 600; }
 .t22 .drafts { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,230px),1fr)); gap: 12px; }
 .t22 .member { border-left: 3px solid #b0c2b2; padding: 0 0 0 12px; }

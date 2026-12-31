@@ -23,7 +23,7 @@
     <label>需要交付
       <select v-model="template" required><option value="">请选择交付范围</option><option v-for="t in templates" :key="t.template" :value="t.template">{{ label(t.template) }} · {{ t.slots.length }} 人</option></select>
     </label>
-    <p>本单最多 {{ options.maxMembers }} 人。{{ options.maxMembers < 3 ? '暂不支持三人交付。' : '需要常见问题时再选择三件。' }}</p>
+    <p v-if="options.maxMembers < 3">本单最多 {{ options.maxMembers }} 人，暂不支持三人交付。</p>
     <template v-if="spec">
       <p v-if="!options.files.length">请先补充可转交的文字资料，再刷新事项。</p>
       <label v-for="slot in spec.sourceSlots" :key="slot">{{ label(slot) }}{{ slot === 'brand' ? '（选填）' : '' }}
@@ -36,53 +36,62 @@
         :aria-pressed="mode === m"
         @click="mode = m"
       >{{ label(m) }}</button></div>
-      <p v-if="hasSingleLimit">标有“暂不能单人承办”的好汉仍可选择。能否组队以分工预览为准。</p>
-      <fieldset v-for="slot in spec.slots" :key="slot">
-        <legend>{{ slot === lead ? '主责兼合稿' : '协办' }} · {{ label(slot) }}</legend>
-        <template v-if="delegated && slot !== lead">
-          <p>仅允许下列勾选的人选</p>
-          <label v-for="p in team.candidates" :key="p.agentId"><input v-model="allowed[slot]" type="checkbox" :value="p.agentId" />{{ name(p) }}</label>
-        </template>
-        <select
-          v-else
-          v-model="picks[slot]"
-          :aria-label="label(slot) + '人选'"
-          :required="mode !== 'RECOMMENDED'"
-        >
-          <option value="">{{ mode === 'RECOMMENDED' ? '请系统推荐' : '请选择人选' }}</option>
-          <option v-for="p in team.candidates" :key="p.agentId" :value="p.agentId">{{ name(p) }}</option>
-        </select>
-        <label><input
-          v-model="locks"
-          type="checkbox"
-          :value="slot"
-          :disabled="delegated && slot === lead"
-        />锁定，不允许自动替补</label>
-        <label v-if="auto && !locks.includes(slot)">替补人选<select v-model="alternates[slot]"><option value="">本职责不替补</option><option v-for="p in team.candidates" :key="p.agentId" :value="p.agentId">{{ name(p) }}</option></select></label>
-      </fieldset>
       <p v-if="team.peopleError" role="alert">{{ team.peopleError }}</p>
+      <p v-else-if="!team.more && !team.candidates.length">暂无可选人选，请稍后再试。</p>
       <button
-        v-if="team.more"
+        v-if="canFold"
+        class="preference-toggle"
         type="button"
-        :disabled="team.loadingPeople"
-        @click="team.loadCandidates"
-      >{{ team.loadingPeople ? '读取中…' : '加载更多可接单好汉' }}</button>
-      <p v-else-if="!team.candidates.length">暂无可选人选，请稍后再试。</p>
-      <label v-if="delegated">总预算上限（文，含服务费）<input
-        v-model="budget"
-        required
-        inputmode="numeric"
-        pattern="[1-9][0-9]{0,18}"
-      /></label>
-      <label><input v-model="auto" type="checkbox" />允许失败后自动替补</label>
-      <label v-if="auto">最多替补次数<input
-        v-model.number="maxChanges"
-        type="number"
-        min="1"
-        max="100"
-        required
-      /></label>
-      <label v-if="auto || delegated">本次授权截止<input v-model="deadline" type="datetime-local" required /></label>
+        :aria-expanded="editingPeople"
+        @click="editingPeople = !editingPeople"
+      >调整人选与替补（可选）</button>
+      <div v-show="!canFold || editingPeople" class="team-preferences">
+        <p v-if="hasSingleLimit">标有“暂不能单人承办”的好汉仍可选择。能否组队以分工预览为准。</p>
+        <fieldset v-for="slot in spec.slots" :key="slot">
+          <legend>{{ slot === lead ? '主责兼合稿' : '协办' }} · {{ label(slot) }}</legend>
+          <template v-if="delegated && slot !== lead">
+            <p>仅允许下列勾选的人选</p>
+            <label v-for="p in team.candidates" :key="p.agentId"><input v-model="allowed[slot]" type="checkbox" :value="p.agentId" />{{ name(p) }}</label>
+          </template>
+          <select
+            v-else
+            v-model="picks[slot]"
+            :aria-label="label(slot) + '人选'"
+            :required="mode !== 'RECOMMENDED'"
+          >
+            <option value="">{{ mode === 'RECOMMENDED' ? '请系统推荐' : '请选择人选' }}</option>
+            <option v-for="p in team.candidates" :key="p.agentId" :value="p.agentId">{{ name(p) }}</option>
+          </select>
+          <label><input
+            v-model="locks"
+            type="checkbox"
+            :value="slot"
+            :disabled="delegated && slot === lead"
+          />锁定，不允许自动替补</label>
+          <label v-if="auto && !locks.includes(slot)">替补人选<select v-model="alternates[slot]"><option value="">本职责不替补</option><option v-for="p in team.candidates" :key="p.agentId" :value="p.agentId">{{ name(p) }}</option></select></label>
+        </fieldset>
+        <button
+          v-if="team.more"
+          type="button"
+          :disabled="team.loadingPeople"
+          @click="team.loadCandidates"
+        >{{ team.loadingPeople ? '读取中…' : '加载更多可接单好汉' }}</button>
+        <label v-if="delegated">总预算上限（文，含服务费）<input
+          v-model="budget"
+          required
+          inputmode="numeric"
+          pattern="[1-9][0-9]{0,18}"
+        /></label>
+        <label><input v-model="auto" type="checkbox" />允许失败后自动替补</label>
+        <label v-if="auto">最多替补次数<input
+          v-model.number="maxChanges"
+          type="number"
+          min="1"
+          max="100"
+          required
+        /></label>
+        <label v-if="auto || delegated">本次授权截止<input v-model="deadline" type="datetime-local" required /></label>
+      </div>
       <div v-if="rejectedPreview && !team.pending && !team.stale" role="alert">
         <p>{{ rejectedPreview }}：本次未找到合格组合，没有报价，未签约、未占款，也未授权招募。</p>
         <p>可先返回事项，或调整分工后重新预览。刷新人选会保留有效选择，不一定有新人，也不会自动预览。</p>
@@ -107,6 +116,9 @@ const lead = computed(() => leadSlot(template.value)), delegated = computed(() =
 const auto = ref(false), alternates = ref({}), maxChanges = ref(1), budget = ref(''), deadline = ref('')
 const offer = ref(null), frozen = ref(null), error = ref(''), feeBps = ref(0), expired = ref(false)
 const rejectedPreview = ref('')
+const editingPeople = ref(false)
+// Keep explicit choices visible, even while a refreshed page omits a selected agent.
+const canFold = computed(() => mode.value === 'RECOMMENDED' && !auto.value && !locks.value.length && !Object.values(picks.value).some(Boolean))
 const previewLabel = computed(() => {
   if (rejectedPreview.value) return delegated.value ? '重新预览 · 不授权' : '重新预览 · 不签约'
   return delegated.value ? '预览招募授权' : '预览分工与报价'
@@ -129,11 +141,15 @@ watch([() => props.team, () => options.value?.taskId, () => options.value?.taskV
 }, { flush: 'sync' })
 watch(template, () => {
   rejectedPreview.value = ''
-  inputs.value = {}; picks.value = {}; alternates.value = {}
-  allowed.value = Object.fromEntries((spec.value?.slots || []).map(s => [s, []]))
+  const slots = spec.value?.slots || []
+  inputs.value = {}
+  picks.value = Object.fromEntries(slots.map(s => [s, '']))
+  alternates.value = { ...picks.value }
+  allowed.value = Object.fromEntries(slots.map(s => [s, []]))
 }, { flush: 'sync' })
 watch([template, mode], () => {
   locks.value = !spec.value ? [] : delegated.value ? [lead.value] : mode.value === 'MANUAL' ? [...spec.value.slots] : []
+  editingPeople.value = Object.values(picks.value).some(Boolean)
   auto.value = false; error.value = ''
 }, { flush: 'sync' })
 const fail = text => { error.value = text || '方案不完整，请刷新并重新选择。' }
