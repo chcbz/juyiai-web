@@ -3,10 +3,11 @@ import { isWenMoney, formatWenMoney } from '../../utils/wenAmount.js'
 const text = value => typeof value === 'string' && value.trim().length > 0
 export const isAvailableTaskQuote = quote => quote?.state === 'AVAILABLE' && text(quote.quoteId) && text(quote.recommendationId) && isWenMoney(quote.amount) && quote.unavailableReason == null
 export const isTaskQuote = quote => isAvailableTaskQuote(quote) || (quote?.state === 'UNAVAILABLE' && text(quote.recommendationId) && quote.quoteId == null && quote.amount == null && text(quote.unavailableReason))
+export const canRenewUnavailableQuote = quote => quote?.state === 'UNAVAILABLE' && quote.unavailableReason !== 'CAPABILITY_MISMATCH'
 export const taskQuoteText = quote => {
   if (isAvailableTaskQuote(quote)) return `本次固定报价 ${formatWenMoney(quote.amount)}`
-  if (quote?.state === 'UNAVAILABLE') return quote.unavailableReason === 'CAPABILITY_MISMATCH'
-    ? '暂不能承办此事项' : '暂无法报价，请重新取价或选择其他承办人。'
+  if (canRenewUnavailableQuote(quote)) return '暂无法报价，请重新取价或选择其他承办人。'
+  if (quote?.state === 'UNAVAILABLE') return '暂不能承办此事项'
   return '尚未取得报价'
 }
 const strings = value => Array.isArray(value) && value.every(text)

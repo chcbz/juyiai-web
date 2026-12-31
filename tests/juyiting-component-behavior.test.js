@@ -1735,6 +1735,48 @@ describe('JuyiHall component behavior', () => {
     } finally { wrapper.unmount() }
   })
 
+  it('recovers a quote batch before selection without changing eligibility or implying a recommendation', async () => {
+    const task = { id: 'unmatched', status: 'open', taskVersion: '1' }
+    const agents = ['甲', '乙'].map((displayName, i) => ({ agentId: `a${i}`, displayName, taskQuote: syntheticTaskQuote() }))
+    const wrapper = mount(BountyPanel, { global: { stubs }, props: {
+      embeddedHall: true, tasks: [task], selectedTask: task, assigneeCandidates: agents, candidatesTaskId: task.id,
+      recommendationState: { state: 'NO_MATCH' }, canAssign: () => true, abilityText: () => '', formatTime: v => v,
+      portraitName: a => a.displayName, portraitStyle: () => ({}), taskStateClass: () => '', taskStatusText: () => '',
+      taskStatusCount: () => 1, taskStatusFilters: []
+    } })
+    try {
+      wrapper.vm.openTask(task); await Vue.nextTick()
+      const prices = selectedBudget(wrapper, task, agents)
+      const setState = state => wrapper.setProps({ taskBudget: { ...prices, state, quotesByAgentId: new Map() } })
+      expect(wrapper.get('.matter-advice-card dl').text()).to.include('暂无推荐，可手选')
+      for (const [state, mode] of [['LOADING'], ['ERROR', 'retry'], ['REFRESHING'], ['REFRESH_FAILED', 'refresh'], ['STALE', 'renew'], ['INACCESSIBLE']]) {
+        await setState(state)
+        expect(wrapper.findAll('.matter-quote')).to.have.length(1)
+        expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(true)
+        expect(wrapper.find('.matter-quote button').exists()).to.equal(Boolean(mode))
+        expect(wrapper.get('.matter-candidates').text()).not.to.include('报价')
+        if (!mode) continue
+        await wrapper.get('.matter-quote button').trigger('click')
+        expect(wrapper.emitted('request-budgets').at(-1)).to.deep.equal([task, ['a0','a1'], mode])
+      }
+      await wrapper.setProps({ taskBudget: { ...prices, scope: 'old', state: 'ERROR' } })
+      expect(wrapper.find('.matter-quote').exists()).to.equal(false)
+      await wrapper.setProps({ taskBudget: prices })
+      expect(wrapper.find('.matter-quote').exists()).to.equal(false)
+      expect(wrapper.findAll('.matter-candidate-card[aria-pressed=true]')).to.have.length(0)
+      expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(true)
+      expect(wrapper.get('.matter-candidates').text()).to.include('本次固定报价 13文')
+      await wrapper.findAll('.matter-candidate-card')[1].trigger('click')
+      await setState('ERROR')
+      expect(wrapper.get('.matter-quote button').text()).to.equal('重试报价')
+      expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(true)
+      await wrapper.setProps({ taskBudget: prices })
+      expect(wrapper.get('.matter-primary-action').text()).to.equal('确认由乙承办')
+      expect(wrapper.get('.matter-quote small').text()).to.include('验收后扣除')
+      expect(wrapper.emitted('assign-task')).to.equal(undefined)
+    } finally { wrapper.unmount() }
+  })
+
   it('progressively discloses asynchronous recommendations and preserves explicit expansion', async () => {
     const task = { id: 'collapse-task', status: 'open', taskVersion: '1' }
     const a = { agentId: 'a', displayName: '林冲', recommendationReason: '能够读取图片', taskQuote: { state: 'AVAILABLE', quoteId: 'qa', recommendationId: 'r1', amount: { amountMinor: '13', currency: 'WEN' }, unavailableReason: null } }
@@ -1766,6 +1808,7 @@ describe('JuyiHall component behavior', () => {
       expect(wrapper.find('.matter-selected-reason').exists()).to.equal(false)
       expect(wrapper.get('.matter-primary-action').text()).to.equal('请选择承办人')
       expect(wrapper.findAll('.matter-candidate-card')[0].text()).to.include('暂无法报价')
+      expect(wrapper.get('.matter-quote button').text()).to.equal('重新取价')
       expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(true)
       await wrapper.setProps({ taskBudget: selectedBudget(wrapper, task, [a,b]) })
       await wrapper.get('.matter-primary-action').trigger('click')
@@ -1928,6 +1971,9 @@ describe('JuyiHall component behavior', () => {
     expect(wrapper.find('.no-agent-recruitment').exists()).to.equal(false)
     await wrapper.setProps({ candidatesTaskId: task.id })
     expect(wrapper.find('.no-agent-recruitment').exists()).to.equal(true)
+    expect(wrapper.get('.matter-advice-card dl').text()).to.include('暂无可选承办人')
+    expect(wrapper.find('.matter-agent-toggle').exists()).to.equal(false)
+    expect(wrapper.find('.matter-primary-action').exists()).to.equal(false)
     wrapper.unmount()
   })
 

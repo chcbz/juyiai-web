@@ -167,7 +167,7 @@
                     :disabled="requirementEditBusy || pointAndStartBusy || Boolean(pointAndStartForDetail && hasTaskAction(detailTask, 'ASSIGN'))"
                     @exclusive="teamExclusive = $event" @changed="emit('team-changed', $event)" @review="emit('team-review', $event)" @discuss="emit('team-discuss', $event)" />
                   <dl v-if="!teamExclusive">
-                    <div><dt>{{ hasTaskAction(detailTask, 'ASSIGN') ? (matterAgent && matterAgent.agentId !== matterCandidateId ? '默认推荐' : (matterAgent ? '已选承办' : '推荐承办')) : '承办好汉' }}</dt><dd>{{ matterAgent ? agentDisplayName(matterAgent) : (detailTask.assignedAgentName || (taskAssigneeIds(detailTask).length ? '承办信息待核对' : (hasTaskAction(detailTask, 'ASSIGN') ? (recommendationState.state === 'LOADING' ? '正在推荐…' : '请选择承办人') : '尚未确认'))) }}</dd></div>
+                    <div><dt>{{ assigneeLabel }}</dt><dd>{{ assigneeSummary }}</dd></div>
                     <div v-if="matterAgent"><dt>所属用户 / 当前状态</dt><dd>{{ assigneeProviderText(matterAgent) }} · {{ assigneeAvailabilityText(matterAgent) }}</dd></div>
                     <div><dt>资料 / 成果</dt><dd>{{ matterResourceSummary?.taskId === String(detailTask.id) ? (['completed', 'archived'].includes(detailTask.status) ? `${matterResourceSummary.materials} 份资料 · 成果见验收记录` : `${matterResourceSummary.materials} 份资料 · ${matterResultCount ?? matterResourceSummary.outputs} 份${matterResultCount == null ? '成果引用' : '成果'}`) : '见下方资料与成果' }}</dd></div>
                   </dl>
@@ -175,7 +175,11 @@
                   <button v-if="canEditRequirement" type="button" class="matter-edit-button matter-scope-trigger" :disabled="requirementEditBusy" @click="requirementEditor?.open('scope')">确认交付范围</button>
                   <HallInitialAction v-if="!teamExclusive && budgetTarget" :key="JSON.stringify([identityScope, authorizationGeneration, detailTask.id, detailTask.taskVersion, budgetTarget])"
                     :task-id="detailTask.id" :task-version="detailTask.taskVersion" :agent-id="budgetTarget" />
-                  <p v-if="!teamExclusive && hasTaskAction(detailTask, 'ASSIGN') && matterAgent && !isFundedTask(detailTask)" class="matter-quote" role="status">{{ budgetStatusText || taskQuoteText(selectedQuote) }}<template v-if="isAvailableTaskQuote(selectedQuote)"> · 确认承办时预占，验收后扣除</template> <button v-if="budgetAction" type="button" @click="emit('request-budgets', detailTask, budgetIds, budgetAction.mode)">{{ budgetAction.label }}</button></p>
+                  <div v-if="!teamExclusive && quoteMessage" class="matter-quote" role="status">
+                    <span>{{ quoteMessage }}<small v-if="isAvailableTaskQuote(selectedQuote)">确认承办时预占，验收后扣除</small></span>
+                    <button v-if="budgetAction" type="button" :disabled="requirementEditBusy || pointAndStartBusy || Boolean(pointAndStartForDetail)"
+                      @click="emit('request-budgets', detailTask, budgetIds, budgetAction.mode)">{{ budgetAction.label }}</button>
+                  </div>
                 </template>
                 <section
                   v-if="pointAndStartForDetail && !isTerminalMatter(detailTask)"
@@ -218,6 +222,7 @@
                   </section>
 
                     <button
+                      v-if="!showNoAssigneeRecruitment"
                       type="button"
                       ref="matterCandidateToggle"
                       class="matter-agent-toggle"
@@ -225,7 +230,7 @@
                       :disabled="requirementEditBusy || pointAndStartBusy || Boolean(pointAndStartForDetail)"
                       @click="showMatterCandidates = !showMatterCandidates"
                     >{{ showMatterCandidates ? '收起候选列表' : (matterAgent ? '更换承办人' : '选择承办人') }}</button>
-                    <div v-if="showMatterCandidates" class="matter-candidate-picker">
+                    <div v-if="showMatterCandidates && !showNoAssigneeRecruitment" class="matter-candidate-picker">
                       <div class="matter-candidates" aria-label="承办候选">
                       <button
                         v-for="agent in matterCandidates"
@@ -235,7 +240,17 @@
                         :aria-pressed="matterAgent?.agentId === agent.agentId"
                         :disabled="requirementEditBusy || pointAndStartBusy || Boolean(pointAndStartForDetail) || !canAssign(detailTask, agent)"
                         @click="selectMatterCandidate(agent)"
-                      ><span class="matter-candidate-avatar" aria-hidden="true">{{ agentDisplayName(agent).slice(0, 1) }}</span><span class="matter-candidate-copy"><strong>{{ agentDisplayName(agent) }}</strong><small>{{ assigneeProviderText(agent) }} · {{ assigneeAvailabilityText(agent) }}</small><small v-for="hit in agent.recommendationEvidence" :key="hit.id">{{ hit.label }}</small><small>{{ agent.recommendationReason || '可手动选择承办' }}</small><small v-if="!isFundedTask(detailTask)">{{ budgetStatusText || taskQuoteText(currentBudget?.quotesByAgentId?.get(agent.agentId)) }}</small></span><span class="matter-candidate-check" aria-hidden="true">{{ matterAgent?.agentId === agent.agentId ? '✓' : '' }}</span></button>
+                      >
+                        <span class="matter-candidate-avatar" aria-hidden="true">{{ agentDisplayName(agent).slice(0, 1) }}</span>
+                        <span class="matter-candidate-copy">
+                          <strong>{{ agentDisplayName(agent) }}</strong>
+                          <small>{{ assigneeProviderText(agent) }} · {{ assigneeAvailabilityText(agent) }}</small>
+                          <small v-for="hit in agent.recommendationEvidence" :key="hit.id">{{ hit.label }}</small>
+                          <small v-if="agent.recommendationReason">{{ agent.recommendationReason }}</small>
+                          <small v-if="currentBudget?.state === 'READY' && !isFundedTask(detailTask)">{{ taskQuoteText(currentBudget.quotesByAgentId.get(agent.agentId)) }}</small>
+                        </span>
+                        <span class="matter-candidate-check" aria-hidden="true">{{ matterAgent?.agentId === agent.agentId ? '✓' : '' }}</span>
+                      </button>
                       </div>
                       <button
                         v-if="candidatesNextAfterAgentId"
@@ -248,6 +263,7 @@
                     <p v-if="candidatesError" role="alert">{{ candidatesError }}</p>
                     <button
                       type="button"
+                      v-if="!showNoAssigneeRecruitment"
                       class="matter-primary-action"
                       :disabled="!canConfirmAgent(matterAgent)"
                       @click="confirmAgent(matterAgent)"
@@ -495,7 +511,7 @@
 
 <script setup>
 import HallTeamDelivery from './HallTeamDelivery.vue'
-import { isAvailableTaskQuote, taskQuoteText } from '../../composables/juyiting/hallAssigneeRecommendation.js'
+import { canRenewUnavailableQuote, isAvailableTaskQuote, taskQuoteText } from '../../composables/juyiting/hallAssigneeRecommendation.js'
 const recommendationStateText = state => ({
   IDLE: '可以选择一位好汉来承办。', LOADING: '正在为你挑选合适的好汉…',
   READY: '推荐已备好，看看哪位更合适。',
@@ -783,6 +799,22 @@ const matterAgent = computed(() => {
     (detailTask.value?.funding?.mode === 'FUNDED_SINGLE_AGENT' ||
       (currentBudget.value?.state === 'READY' && isAvailableTaskQuote(currentBudget.value.quotesByAgentId?.get(agent.agentId))))) || null
 })
+const assigneeLabel = computed(() => {
+  if (!hasTaskAction(detailTask.value, 'ASSIGN')) return '承办好汉'
+  if (!matterAgent.value) return '承办人'
+  return matterAgent.value.agentId === matterCandidateId.value ? '已选承办' : '默认推荐'
+})
+const assigneeSummary = computed(() => {
+  if (matterAgent.value) return agentDisplayName(matterAgent.value)
+  const task = detailTask.value
+  if (task.assignedAgentName) return task.assignedAgentName
+  if (taskAssigneeIds(task).length) return '承办信息待核对'
+  if (!hasTaskAction(task, 'ASSIGN')) return '尚未确认'
+  if (showNoAssigneeRecruitment.value) return '暂无可选承办人'
+  if (props.recommendationState.state === 'LOADING') return '正在推荐…'
+  if (props.recommendationState.state === 'NO_MATCH' && matterCandidates.value.length) return '暂无推荐，可手选'
+  return '请选择承办人'
+})
 const showMatterCandidates = computed({
   get: () => matterCandidateExpansion.value ?? (!matterAgent.value && props.recommendationState.state !== 'LOADING'),
   set: value => { matterCandidateExpansion.value = value }
@@ -868,9 +900,20 @@ watch(matterAgent, (agent, previous) => {
   if (!agent && previous) matterCandidateExpansion.value = null
 })
 
-const budgetStatusText = computed(() => ({ LOADING: '正在估算预算…', ERROR: '预算暂不可用，可重试',
+const budgetStatusText = computed(() => ({ LOADING: '正在获取报价…', ERROR: '未能获取报价',
   REFRESHING: '事项已变化，正在核对', REFRESH_FAILED: '事项核对失败', STALE: '事项已变化，请重新取价', INACCESSIBLE: '当前不可取价，请核对访问权限' })[currentBudget.value?.state])
-const budgetAction = computed(() => ({ ERROR: { mode: 'retry', label: '重试预算' }, REFRESH_FAILED: { mode: 'refresh', label: '重新核对事项' },
+const quoteMessage = computed(() => {
+  if (!budgetIds.value.length) return ''
+  if (budgetStatusText.value) return budgetStatusText.value
+  if (budgetTarget.value) return taskQuoteText(selectedQuote.value)
+  if (currentBudget.value?.state === 'READY') {
+    for (const quote of currentBudget.value.quotesByAgentId.values()) {
+      if (canRenewUnavailableQuote(quote)) return '有候选人暂无法报价'
+    }
+  }
+  return ''
+})
+const budgetAction = computed(() => ({ ERROR: { mode: 'retry', label: '重试报价' }, REFRESH_FAILED: { mode: 'refresh', label: '重新核对事项' },
   ...Object.fromEntries(['READY', 'STALE'].map(s => [s, { mode: 'renew', label: '重新取价' }])) })[currentBudget.value?.state])
 watch([budgetSetKey, () => detailTask.value?.id, () => detailTask.value?.taskVersion, () => props.identityScope, () => props.authorizationGeneration], () => {
   if (budgetIds.value.length) emit('request-budgets', detailTask.value, budgetIds.value)
@@ -1878,6 +1921,11 @@ button:disabled {
 .matter-resources h4{margin:12px 0 6px}.matter-resources p{color:var(--hall-text-muted,#68716b);font-size:13px;line-height:1.5}
 .matter-candidates button { min-width: 0; max-width: 100%; text-align: left; overflow-wrap: anywhere; }
 .matter-candidates button small { display: block; font-size: 12px; color: var(--hall-text-muted, #68716b); }
+
+.matter-quote { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 12px; padding:8px 12px; border-radius:10px; background:var(--hall-surface-subtle,#f8f6ef); color:var(--hall-text,#242e2b); font-size:15px; line-height:1.6; }
+.matter-quote span { min-width:0; overflow-wrap:anywhere; font-weight:600; }
+.matter-quote small { display:block; font-size:13px; color:var(--hall-muted,#58635c); font-weight:400; }
+.matter-advice-card .matter-quote button { flex:none; min-height:44px; padding:6px 12px; background:var(--hall-surface,#fffefa); color:var(--hall-brand,#923f30); border:1px solid var(--hall-border,#e3e5dc); border-radius:8px; font-size:14px; }
 
 /* Same inline candidate cards as the commission prototype; do not conflate no advice with no candidates. */
 .matter-candidate-picker { min-width:0; }
