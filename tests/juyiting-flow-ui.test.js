@@ -25,9 +25,9 @@ const compile = (name, overrides = {}) => {
     .replace('export default', 'return')
   return new Function('imports', code)(imports)
 }
-const Panel = compile('juyiting/BountyPanel')
 const Dialog = Vue.defineComponent({ props: ['show', 'message'], emits: ['update:show', 'confirm', 'cancel', 'close'], render: () => null })
-Panel.components = { VarDialog: Dialog }
+const compilePanel = overrides => ({ ...compile('juyiting/BountyPanel', overrides), components: { VarDialog: Dialog } })
+const Panel = compilePanel()
 const Catalog = compile('juyiting/PersonaCatalogPanel')
 const baseProps = { embeddedHall: true, detailAllowed: true, identityScope: 'owner-a',
   abilityText: () => '', canAssign: () => true, formatTime: () => '', portraitName: () => '', portraitStyle: () => ({}),
@@ -70,7 +70,7 @@ describe('flow gap actual UI consumers', () => {
     let resolver
     const Resources = Vue.defineComponent({ name: 'HallTaskResources', setup (_props, { slots }) { return () => Vue.h('section', slots.actions?.()) } })
     const Editor = Vue.defineComponent({ setup (_props, { expose }) { expose({ open: (field, resolveFocus) => { expect(field).to.equal('files'); resolver = resolveFocus } }); return () => null } })
-    const Component = compile('juyiting/BountyPanel', { './HallTaskResources.vue': Resources, './HallRequirementEditor.vue': Editor })
+    const Component = compilePanel({ './HallTaskResources.vue': Resources, './HallRequirementEditor.vue': Editor })
     const task = { id: 'focus-task', title: '待承办', description: '需求', status: 'open', taskVersion: '1', assignedAgentIds: [] }
     const wrapper = mount(Component, { props: { ...baseProps, tasks: [task], selectedTask: task } })
     try {

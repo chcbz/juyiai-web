@@ -661,7 +661,7 @@
             v-if="panelFrames.includes('formalDraft')"
             v-show="renderedPanel === 'formalDraft'"
             ref="formalDraftRef"
-            :key="formalDraftGeneration"
+            :key="`formal-draft:${formalDraftGeneration}`"
             :initial-context="formalDraftContext"
             :inert="renderedPanel !== 'formalDraft' ? '' : null"
             :aria-hidden="renderedPanel !== 'formalDraft' ? 'true' : null"
@@ -676,7 +676,7 @@
           <HallDraftEditor
             v-if="panelFrames.includes('draft')"
             v-show="renderedPanel === 'draft'"
-            :key="privateDraftGeneration"
+            :key="`private-draft:${privateDraftGeneration}`"
             ref="privateDraftRef"
             :inert="renderedPanel !== 'draft' ? '' : null"
             :aria-hidden="renderedPanel !== 'draft' ? 'true' : null"
