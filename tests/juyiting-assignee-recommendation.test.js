@@ -174,6 +174,29 @@ describe('single-track model assignee recommendation R1', () => {
     expect(data.recommendationState.value.state).to.equal('READY')
     data.dispose()
   })
+  it('keeps the new refresh active when the previous visit finishes on the same task version', async () => {
+    const selectedTask = ref(task()), details = []
+    let calls = 0
+    const data = useHallData({ selectedTask, selectedAgent: ref(null), identityScope: ref('owner'),
+      normalizeStatus: v => v, log: { warn() {} }, agentApi: {
+        get: async url => url.endsWith('/assignee-candidates') ? { items: [], nextAfterAgentId: null }
+          : new Promise(resolve => details.push(resolve)),
+        create: async (_url, _body, options) => { calls++; options.onSuccess(result()) }
+      } })
+    const refresh = () => data.loadTaskRecommendations(selectedTask.value, { refresh: true })
+    const old = refresh()
+    selectedTask.value = null; selectedTask.value = task()
+    const current = refresh()
+    expect(details).to.have.length(2)
+    details[0](task()); await old
+    expect(calls).to.equal(0)
+    expect(data.recommendationState.value.state).to.equal('LOADING')
+    expect(refresh()).to.equal(current)
+    details[1](task()); await current
+    expect(calls).to.equal(1)
+    expect(data.recommendationState.value.state).to.equal('READY')
+    data.dispose()
+  })
   it('does not call the model on failed detail refresh or after identity/task switching', async () => {
     for (const change of ['failure', 'identity', 'task']) {
       const selectedTask = ref(task()), identityScope = ref('owner')

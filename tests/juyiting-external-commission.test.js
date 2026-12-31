@@ -266,20 +266,32 @@ describe('D3.1 actual detail surfaces', () => {
   })
   it('uses inline confirmation, provider/availability, pagination and assignedTarget without operable roster', async () => {
     const task = { id: 'task', title: '需求', description: '内容', status: 'open', taskVersion: '1' }
-    const wrapper = mount(loadPanel('BountyPanel'), { props: { embeddedHall: true, selectedTask: task,
+    const wrapper = mount(loadPanel('BountyPanel'), { global: { stubs: { 'var-dialog': true } }, props: { embeddedHall: true, selectedTask: task,
       assigneeCandidates: [{ ...summary(), taskQuote: { state: 'AVAILABLE', quoteId: 'quote-test', recommendationId: 'recommendation-test', amount: { amountMinor: '10', currency: 'WEN' }, unavailableReason: null } }], candidatesNextAfterAgentId: 'external', canAssign: () => true,
       abilityText: () => '', formatTime: () => '', portraitName: () => '', portraitStyle: () => ({}),
       taskStatusText: () => '', taskStateClass: () => '', taskStatusCount: () => '0', taskAgentMatchScore: () => 0 } })
     mounted.push(() => wrapper.unmount())
     wrapper.vm.openTask(task); await Vue.nextTick()
     expect(wrapper.text()).not.to.include('其运行环境及模型服务会处理这些内容')
-      expect(wrapper.get('.matter-agent-toggle').attributes('aria-expanded')).to.equal('true')
+    expect(wrapper.get('.matter-agent-toggle').attributes('aria-expanded')).to.equal('true')
     expect(wrapper.text()).to.include('其他用户 · 离线')
     await wrapper.findAll('button').find(b => b.text() === '加载更多候选').trigger('click')
     expect(wrapper.emitted('more-candidates')).to.have.length(1)
     await wrapper.get('.matter-candidates button').trigger('click')
-    await wrapper.get('.matter-primary-action').trigger('click')
-    expect(wrapper.emitted('assign-task')[0][1].agentId).to.equal('external')
+    // The candidate's embedded price cannot authorize a new assignment.
+    const confirm = () => wrapper.get('.matter-primary-action')
+    expect(confirm().element.disabled).to.equal(true)
+    await confirm().trigger('click')
+    expect(wrapper.emitted('assign-task')).to.equal(undefined)
+    const quote = { agentId: 'external', state: 'AVAILABLE', quoteId: 'batch-quote', recommendationId: 'batch-intent',
+      amount: { amountMinor: '13', currency: 'WEN' }, unavailableReason: null }
+    await wrapper.setProps({ taskBudget: { state: 'READY', taskId: task.id, taskVersion: task.taskVersion,
+      scope: `${wrapper.props('authorizationGeneration')}\u0000${wrapper.props('identityScope')}`,
+      idsKey: JSON.stringify(['external']), quotesByAgentId: new Map([['external', quote]]) } })
+    expect(confirm().element.disabled).to.equal(false)
+    await confirm().trigger('click')
+    expect(wrapper.emitted('assign-task')).to.have.length(1)
+    expect(wrapper.emitted('assign-task')[0][1]).to.deep.include({ agentId: 'external', taskQuote: quote })
     await wrapper.setProps({ selectedTask: { ...task, status: 'assigned', assignedAgentId: 'external', assignedTarget: summary() }, assigneeCandidates: [] })
     const discuss = wrapper.findAll('button').find(b => b.text() === '继续议事')
     expect(discuss).not.to.equal(undefined)
