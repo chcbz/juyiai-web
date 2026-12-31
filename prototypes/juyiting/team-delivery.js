@@ -263,12 +263,16 @@ document.addEventListener('DOMContentLoaded', () => {
     const n = t.ids.length, delegated = t.mode === 2
     const reasons = {
       unpriced: '暂时无法报价，不能确认。人选与资料已保留。',
+      previewDiscarded: '已放弃本次预览，请核对选择后重新预览。',
+      previewExpired: '原预览已失效，请核对后重新预览。',
       stale: '人选或资料已变化，旧方案失效。请核对后重新预览。',
       limit: '目前最多 2 人，不能漏掉常见问题。可选单人或等名额开放。',
       funds: '可用文不足，未预占，也未开始办理。请核对余额后重新预览。',
       expired: '授权已过期，未预占。继续招募需要重新预览和授权。',
       budget: '提案超出授权上限 1 文，未签约。请撤回后调整授权。'
     }
+    if (t.issue === 'previewPending') return `${note('暂未查到预览结果。预览不会签约或扣费。', true)}
+      ${row(btn('lookup-preview', '查询原操作', 'primary') + btn('discard-preview', '放弃本次预览'))}`
     if (t.stage === 'unknown') return `${note('确认结果核对中，请勿重复交办或切回单人。', true)}${btn('lookup', '查询原确认结果', 'primary')}`
     if (t.stage === 'mandate') return `${note('招募授权已生效 · 尚未签约或预占，可随时撤回。')}${t.issue ? note(reasons[t.issue], true) : ''}${btn('revoke', '撤回授权', 'danger')}
       ${mandate(t)}${roster(t)}${replacement(t)}
@@ -292,10 +296,10 @@ document.addEventListener('DOMContentLoaded', () => {
     return `${controls}${t.notice ? note(t.notice) : ''}${roster(t)}${delegated ? mandate(t) : ledger(t)}${replacement(t)}
       <p class="hint">${delegated ? '授权不是扣款。' : '确认即预占并开始，验收扣款，取消全退。'}</p>
       ${row(btn('adjust', '调整方案') + btn(delegated ? 'grant' : 'confirm', delegated ? `授权主责 · 最多 ${n} 人 / ${esc(t.limit)} 文` : `确认 ${n} 人办理 · 共 ${price(t)} 文`, 'primary'))}
-      ${demo(btn('none', '无合格组合') + btn('unpriced', '暂无报价') + btn('stale', '协办停止接单') + btn('funds', '余额不足') + (n === 3 ? btn('limit', '上限降至两人') : '') + (delegated ? '' : btn('unknown', '确认超时')))}`
+      ${demo(btn('preview-lost', '预览超时后失效') + btn('none', '无合格组合') + btn('unpriced', '暂无报价') + btn('stale', '协办停止接单') + btn('funds', '余额不足') + (n === 3 ? btn('limit', '上限降至两人') : '') + (delegated ? '' : btn('unknown', '确认超时')))}`
   }
   function proposal(t) {
-    const choosing = t.stage === 'choose', unavailable = t.issue || t.invalid || t.files.length < 2
+    const choosing = t.stage === 'choose' && t.issue !== 'previewPending', unavailable = t.issue || t.invalid || t.files.length < 2
     return `<section class="stack panel">${title(goals(t).join('、'))}
       ${t.linked ? note('关联新事项 · 原预占已释放，按新报价独立确认。') : ''}
       ${choosing ? pick('side', [t.only ? '单人 · 暂不可用' : t.side && t.issue === 'none' ? '单人办理' : `单人办理 · ${single(t)} 文`, unavailable ? '分工办理' : `分工办理 · ${price(t)} 文`], t.only && !t.side ? -1 : t.side) : ''}
@@ -531,6 +535,9 @@ document.addEventListener('DOMContentLoaded', () => {
         }, 240)
         return
       }
+      case 'preview-lost': t.issue = 'previewPending'; break
+      case 'lookup-preview': t.issue = 'previewExpired'; break
+      case 'discard-preview': t.issue = 'previewDiscarded'; break
       case 'unknown': t.stage = 'unknown'; break
       case 'grant': t.stage = 'mandate'; log(t, '招募授权生效，尚未预占。'); break
       case 'revoke': case 'expired':

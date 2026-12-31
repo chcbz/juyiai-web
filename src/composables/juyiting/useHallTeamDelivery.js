@@ -46,12 +46,15 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
     else if (requireMatch) invalid()
     pending.value = null
   }
-  function discardPreview () {
-    if (!scope.value || !pendingPreview.value || busy.value || reading.value || stale.value) return
+  function releasePreview (message) {
     try {
       clearIntent({ requireMatch: true })
-      notice.value = '已放弃本次预览，请核对选择后重新预览。'
+      notice.value = message
     } catch { notice.value = '无法核对本地记录，请重新进入事项查询原操作。' }
+  }
+  function discardPreview () {
+    if (!scope.value || !pendingPreview.value || busy.value || reading.value || stale.value) return
+    releasePreview('已放弃本次预览，请核对选择后重新预览。')
   }
   const invalidate = () => {
     if (busy.value || reading.value) queued = true
@@ -230,6 +233,14 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
       return result
     } catch (error) {
       if (!current(token)) return
+      // A stale preview cannot be used again. A failed confirmation lookup proves no such thing.
+      if (!post && isPreview(op) && error.status === 409 && error.code === 'PLAN_STALE') {
+        if (await refresh() && current(token)) {
+          releasePreview(snapshot.value || mandate.value?.status === 'ACTIVE'
+            ? '原预览已失效，请核对当前分工。' : '原预览已失效，请核对后重新预览。')
+        }
+        return
+      }
       if (post && Object.hasOwn(teamErrors, error.code) && [400, 409, 429].includes(error.status)) {
         clearIntent(); notice.value = teamErrors[error.code]
       } else notice.value = isPreview(op) ? previewUnknown : unknown

@@ -32,13 +32,13 @@ function load (name, children = {}, clock = globalThis) {
     { ...Vue, ...wire, reviewVersion, ...children }, clock.Date, clock.setTimeout, clock.clearTimeout)
 }
 const missing = () => Object.assign(new Error('not found'), { status: 404 })
-function lostOperation () {
+function lostOperation (lookupError = missing()) {
   const calls = []
   const api = { execute: async req => {
     calls.push(req)
     if (req.url.endsWith('/options')) return envelope(options)
     if (req.method === 'POST') throw new Error('lost')
-    throw missing()
+    throw lookupError
   } }
   return { api, chat: api, calls }
 }
@@ -331,6 +331,62 @@ describe('team-2 actual page consumers', () => {
       expect(deps.calls.filter(r => r.method === 'POST')).to.have.length(2)
     } finally { wrapper.unmount() }
   })
+  const stalePreview = () => Object.assign(new Error(), { status: 409, code: 'PLAN_STALE' })
+  it('unlocks a stale preview on lookup without another POST, retaining choices for an explicit new preview', async () => {
+    const deps = lostOperation(stalePreview())
+    deps.api.get = async () => ({ items: candidates, nextAfterAgentId: null })
+    const wrapper = mount(delivery(deps), { props: { ...props(), assignable: true } })
+    try {
+      await flushPromises(); await openDelivery(wrapper)
+      await wrapper.get('select').setValue(template.template)
+      await wrapper.findAll('select')[1].setValue('0')
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      await wrapper.findAll('button').find(b => b.text() === '查询原操作').trigger('click'); await flushPromises()
+      expect(wrapper.text()).to.include('原预览已失效').and.not.match(/查询原操作|放弃本次预览|确认分工|160 文/)
+      expect(wrapper.get('fieldset.content').attributes('disabled')).to.equal(undefined)
+      expect(wrapper.emitted('exclusive').at(-1)).to.deep.equal([false])
+      expect(sessionStorage.length).to.equal(0)
+      const writes = () => deps.calls.filter(r => r.method === 'POST')
+      expect(writes()).to.have.length(1)
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(writes()).to.have.length(2)
+      expect(writes()[1].data).to.deep.equal(writes()[0].data)
+      expect(writes()[1].headers['Idempotency-Key']).not.to.equal(writes()[0].headers['Idempotency-Key'])
+    } finally { wrapper.unmount() }
+  })
+  it('requires a current read and the same saved key to release an expired preview', async () => {
+    const deps = lostOperation(stalePreview()), scope = Vue.effectScope()
+    const team = scope.run(() => useHallTeamDelivery(props(), deps))
+    try {
+      await flushPromises(); await team.submit('PREVIEW', {})
+      const slot = sessionStorage.key(0), original = sessionStorage.getItem(slot), execute = deps.api.execute
+      deps.api.execute = req => req.url.endsWith('/options') ? Promise.reject(new Error('offline')) : execute(req)
+      await team.check()
+      expect(sessionStorage.getItem(slot)).to.equal(original)
+      expect(team.stale.value && team.locked.value).to.equal(true)
+      deps.api.execute = execute
+      const other = JSON.stringify({ op: 'CONFIRM', key: '0123456789abcdef' })
+      sessionStorage.setItem(slot, other); await team.check()
+      expect(sessionStorage.getItem(slot)).to.equal(other)
+      expect(team.locked.value).to.equal(true)
+      expect(team.notice.value).to.include('重新进入')
+    } finally { scope.stop() }
+  })
+  for (const op of ['CONFIRM', 'MANDATE', 'SWAP_CONFIRM']) {
+    it(`does not release an unresolved ${op} on PLAN_STALE during lookup`, async () => {
+      const deps = lostOperation(stalePreview()), scope = Vue.effectScope()
+      const team = scope.run(() => useHallTeamDelivery(props(), deps))
+      try {
+        await flushPromises(); await team.submit(op, {})
+        const slot = sessionStorage.key(0), saved = sessionStorage.getItem(slot)
+        await team.check()
+        expect(team.notice.value).to.include('不要重复提交')
+        expect(team.locked.value).to.equal(true)
+        expect(sessionStorage.getItem(slot)).to.equal(saved)
+        expect(deps.calls.filter(r => r.method === 'POST')).to.have.length(1)
+      } finally { scope.stop() }
+    })
+  }
   it('restores the order form after a committed preview lookup without reusing a quote', async () => {
     const p = props(), scope = Vue.effectScope()
     sessionStorage.setItem('cyf.hall.team-2:["owner","t"]', JSON.stringify({ op: 'PREVIEW', key: '0123456789abcdef' }))
