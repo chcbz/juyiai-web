@@ -784,11 +784,14 @@ function canEditMatterRequirement(){return awaitingAssignment()&&!state.pending&
 function matterEditButton(field,label){return button(uiIcon(field==='files'?'attach':'edit'),'complete-edit-requirement',`data-field="${field}" class="matter-edit-button" aria-label="${label}" title="${label}"`);}
 function matterMaterialsHeading(){return `<div class="matter-edit-row"><h4>资料与成果</h4>${canEditMatterRequirement()?matterEditButton('files','选择资料'):''}</div>`;}
 // Offline declarations only. No price, quantity, file or consent is inferred from the request.
-function matterScopeEditor(task,direct){
+function matterScopeNotice(){
  const status=new URLSearchParams(location.search).get('scopeState');
+ return status==='empty'?'暂无可选的交付内容。':status==='error'?'交付内容暂时无法读取，请重试。':'';
+}
+function matterScopeEditor(task,direct){
  const prior=task.confirmedScope;
  const files=(task.files||[]).map(id=>`<label class="scope-tick"><input type="checkbox" data-scope-file value="${esc(id)}" ${prior?.files?.includes(id)?'checked':''}><span>${esc(asset(id)?.name||'资料')} · 版本 ${esc(asset(id)?.version||1)}</span></label>`).join('');
- const unavailable=status==='empty'?'暂无可选的交付内容。':status==='error'?'交付内容暂时无法读取，请稍后重试。':'';
+ const unavailable=matterScopeNotice();
  const content=unavailable?`<p role="status" tabindex="-1">${unavailable}${direct?'':'仍可保存需求。'}</p>`:`
   <label>要交付什么？<select data-scope-capability><option value="">请选择交付内容</option><option value="summary" data-quantity>文字摘要 · 版本 1</option><option value="compare">资料对照 · 版本 1</option></select></label>
   <div data-scope-extra hidden>
@@ -801,6 +804,12 @@ function matterScopeEditor(task,direct){
 }
 function openMatterRequirementEditor(field){
  if(!canEditMatterRequirement())return;
+ const notice=$('[data-scope-notice]');
+ if(notice){
+  notice.textContent=field==='scope'?matterScopeNotice():'';
+  notice.hidden=!notice.textContent;
+  if(!notice.hidden){$('.matter-scope-trigger').focus();return;}
+ }
  if(field==='files'){openMaterials('task-requirement',state.task.files||[]);return;}
  const direct=field==='scope';if(direct)field='description';
  if(!['title','description'].includes(field))return;
@@ -855,7 +864,7 @@ function renderMatterOverview(card,unified){
  const v=matterDetailPresentation(),t=state.task||{};card.classList.add('matter-state-card','mmd');card.dataset.matterState=v.label;
  if(awaitingAssignment()){
   card.dataset.agentRecommendation='';
-  card.innerHTML=`<div class="matter-advice-heading"><span>事项进展</span><strong class="matter-state-badge tone-warning">待承办</strong></div><div class="matter-edit-row"><h3>${esc(t.title||taskTitle())}</h3>${canEditMatterRequirement()?matterEditButton('title','修改事项标题'):''}</div><div class="matter-edit-row matter-description-row"><p class="matter-request">${esc(t.description||taskTitle())}</p>${canEditMatterRequirement()?matterEditButton('description','修改需求描述'):''}</div><dl><div><dt>承办好汉</dt><dd>待确认</dd></div><div><dt>资料 / 结果</dt><dd>${t.files?.length||0} 份资料 · ${state.outputs.length} 份结果</dd></div></dl><p class="matter-state-guidance">事项已保存，尚未安排承办、未开始处理。返回或刷新后可继续确认。</p>${button('确认交付范围','complete-edit-requirement','data-field="scope" class="matter-edit-button matter-scope-trigger"')}${assignmentSection()}<div class="matter-primary-actions">${button('确认承办，进入议事','complete-agent-confirm','class="matter-primary-action mmd-primary"')}</div><p class="draft-hint">离线原型：仅保存到当前浏览器会话，不调用真实 Agent、不扣费。</p>`;
+  card.innerHTML=`<div class="matter-advice-heading"><span>事项进展</span><strong class="matter-state-badge tone-warning">待承办</strong></div><div class="matter-edit-row"><h3>${esc(t.title||taskTitle())}</h3>${canEditMatterRequirement()?matterEditButton('title','修改事项标题'):''}</div><div class="matter-edit-row matter-description-row"><p class="matter-request">${esc(t.description||taskTitle())}</p>${canEditMatterRequirement()?matterEditButton('description','修改需求描述'):''}</div><dl><div><dt>承办好汉</dt><dd>待确认</dd></div><div><dt>资料 / 结果</dt><dd>${t.files?.length||0} 份资料 · ${state.outputs.length} 份结果</dd></div></dl><p class="matter-state-guidance">事项已保存，尚未安排承办、未开始处理。返回或刷新后可继续确认。</p>${button('确认交付范围','complete-edit-requirement','data-field="scope" class="matter-edit-button matter-scope-trigger"')}<p class="mmd-muted" role="status" data-scope-notice hidden></p>${assignmentSection()}<div class="matter-primary-actions">${button('确认承办，进入议事','complete-agent-confirm','class="matter-primary-action mmd-primary"')}</div><p class="draft-hint">离线原型：仅保存到当前浏览器会话，不调用真实 Agent、不扣费。</p>`;
   return;
  }
  delete card.dataset.agentRecommendation;

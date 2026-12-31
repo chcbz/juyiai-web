@@ -174,6 +174,7 @@
                   </dl>
                   <p v-if="!teamExclusive && hasTaskAction(detailTask, 'ASSIGN') && matterAgent?.recommendationReason" class="matter-selected-reason">{{ matterAgent.recommendationReason }}</p>
                   <button v-if="canEditRequirement" type="button" class="matter-edit-button matter-scope-trigger" :disabled="requirementEditBusy" @click="requirementEditor?.open('scope')">确认交付范围</button>
+                  <p v-if="canEditRequirement && scopeNotice" class="matter-scope-notice" role="status">{{ scopeNotice }}</p>
                   <HallInitialAction v-if="!teamExclusive && budgetTarget" :key="JSON.stringify([identityScope, authorizationGeneration, detailTask.id, detailTask.taskVersion, budgetTarget])"
                     :task-id="detailTask.id" :task-version="detailTask.taskVersion" :agent-id="budgetTarget" />
                   <div v-if="!teamExclusive && quoteMessage" class="matter-quote" role="status">
@@ -366,7 +367,7 @@
               <HallRequirementEditor v-if="embeddedHall && detailTask && hasTaskAction(detailTask, 'ASSIGN')"
                 ref="requirementEditor" :task="detailTask" :resource-names="taskResources?.materials" :enabled="canEditRequirement"
                 :identity-scope="identityScope" :identity-epoch="authorizationGeneration"
-                @busy="requirementEditBusy = $event" @saved="requirementSaved" />
+                @scope-notice="scopeNotice = $event" @busy="requirementEditBusy = $event" @saved="requirementSaved" />
               <HallTaskResources
                 ref="taskResources"
                 v-if="embeddedHall && resourcesActive"
@@ -876,6 +877,9 @@ const requirementMaterialTrigger = ref(null)
 const requirementEditBusy = ref(false)
 const canEditRequirement = computed(() => !teamExclusive.value && props.embeddedHall && hasTaskAction(detailTask.value, 'ASSIGN') &&
   !isFundedTask(detailTask.value) && !props.pointAndStartBusy && !pointAndStartForDetail.value)
+const scopeNotice = ref('')
+watch([requirementEditor, canEditRequirement, () => props.identityScope, () => props.authorizationGeneration,
+  () => detailTask.value?.id, () => detailTask.value?.taskVersion], () => { scopeNotice.value = '' })
 const requirementSaved = view => {
   if (view.changed !== false) { matterCandidateId.value = ''; matterCandidateExpansion.value = null }
   emit('requirement-saved', view)
@@ -1951,6 +1955,7 @@ button:disabled {
 .matter-edit-button,
 .matter-edit-button:hover:not(:disabled) { background: transparent; border: 1px solid transparent; box-shadow: none; color: var(--hall-text-muted, #68716b); cursor: pointer; }
 .matter-edit-button:focus-visible { outline: 2px solid var(--hall-brand, #923f30); outline-offset: 2px; }
+.matter-scope-notice { margin: 0; color: var(--hall-text-muted, #68716b); font-size: 13px; line-height: 1.65; }
 .matter-edit-button.matter-scope-trigger { width: auto; min-height: 44px; padding: 8px 0; }
 .matter-edit-button:disabled { opacity: .55; cursor: default; }
 </style>

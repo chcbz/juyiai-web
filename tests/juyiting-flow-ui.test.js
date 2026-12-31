@@ -66,6 +66,26 @@ describe('flow gap actual UI consumers', () => {
     } finally {panel.unmount()}
   })
 
+  it('shows scope feedback next to its trigger only for the current task version and identity', async () => {
+    const Editor = Vue.defineComponent({ emits: ['scope-notice'], setup (_props, { expose, emit }) {
+      expose({ open: field => { expect(field).to.equal('scope'); emit('scope-notice', '暂无可选的交付内容。') } })
+      return () => null
+    } })
+    const Component = compilePanel({ './HallRequirementEditor.vue': Editor })
+    const task = { id: 'scope-task', title: '核对通知', description: '需求', status: 'open', taskVersion: '1', assignedAgentIds: [] }
+    const wrapper = mount(Component, { props: { ...baseProps, tasks: [task], selectedTask: task } })
+    try {
+      wrapper.vm.openTask(task); await Vue.nextTick()
+      const updated = { ...task, taskVersion: '2' }
+      for (const change of [{ tasks: [updated], selectedTask: updated }, { identityScope: 'next' }]) {
+        await wrapper.get('.matter-scope-trigger').trigger('click')
+        expect(wrapper.get('.matter-scope-trigger + [role=status]').text()).to.equal('暂无可选的交付内容。')
+        await wrapper.setProps(change)
+        expect(wrapper.find('.matter-scope-notice').exists()).to.equal(false)
+      }
+      expect(wrapper.emitted('requirement-saved')).to.equal(undefined)
+    } finally { wrapper.unmount() }
+  })
   it('resolves the material action from its current ref after a task version remount', async () => {
     let resolver
     const Resources = Vue.defineComponent({ name: 'HallTaskResources', setup (_props, { slots }) { return () => Vue.h('section', slots.actions?.()) } })

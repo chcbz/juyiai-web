@@ -40,7 +40,7 @@ import HallMaterialPicker from './HallMaterialPicker.vue'
 import HallRequirementScopeFields from './HallRequirementScopeFields.vue'
 import { scopeDraft, buildScopeConfirmation } from '@/composables/juyiting/requirementScope.js'
 const props = defineProps({ task: { type: Object, required: true }, resourceNames: { type: Array, default: () => [] }, enabled: Boolean, identityScope: { type: String, default: '' }, identityEpoch: { type: [Number, String], default: 0 } })
-const emit = defineEmits(['saved', 'busy'])
+const emit = defineEmits(['saved', 'busy', 'scope-notice'])
 const picker = ref(null), dialog = ref(null), field = ref(null), dialogOpen = ref(false), lastField = ref('title')
 const title = ref(''), description = ref(''), materials = ref([])
 const scopeModel = ref(scopeDraft()), scopeIssue = ref(null)
@@ -82,8 +82,18 @@ const open = async (name, resolveTrigger) => {
   const trigger = document.activeElement
   returnFocus = typeof resolveTrigger === 'function' ? resolveTrigger : () => trigger
   if (pending.value) { await showDialog(); return }
+  emit('scope-notice', '')
   lastField.value = name
   if (!await load(direct.value || name === 'description')) return
+  if (direct.value) {
+    const options = snapshot.value.scopeOptions
+    if (!Array.isArray(options) || !options.length) {
+      emit('scope-notice', Array.isArray(options) ? '暂无可选的交付内容。' : '交付内容暂时无法读取，请重试。')
+      await nextTick()
+      if (document.activeElement === document.body) returnFocus()?.focus()
+      return
+    }
+  }
   title.value = snapshot.value.title; description.value = snapshot.value.description || ''
   materials.value = requirementPickerMaterials(snapshot.value.attachments)
   scopeModel.value = scopeDraft(snapshot.value.confirmedScope)

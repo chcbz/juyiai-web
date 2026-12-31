@@ -95,15 +95,37 @@ describe('published delivery scope form and actual edit consumer', () => {
       HallMaterialPicker: { render: () => null }, HallRequirementScopeFields: ScopeFields })
     wrapper = mount(Editor, { props: { task: { id: '1' }, enabled: true }, attachTo: document.body })
     await wrapper.vm.open('scope'); await flushPromises()
-    expect(document.activeElement).to.equal(document.querySelector('dialog [role=status]'))
-    expect(document.querySelector('dialog select, dialog textarea, dialog input')).to.equal(null)
-    expect(document.querySelector('.requirement-edit-save').disabled).to.equal(true)
-    document.querySelector('.requirement-edit-close').click(); await Vue.nextTick()
+    expect(document.querySelector('dialog')).to.equal(null)
+    expect(wrapper.emitted('scope-notice').at(-1)).to.deep.equal([options ? '暂无可选的交付内容。' : '交付内容暂时无法读取，请重试。'])
+    expect(writes).to.be.empty
     await wrapper.vm.open('description'); await flushPromises()
+    expect(wrapper.emitted('scope-notice').at(-1)).to.deep.equal([''])
     expect(document.querySelector('dialog details').open).to.equal(false)
     const text = document.querySelector('dialog textarea'); text.value = '核对通知'; text.dispatchEvent(new window.Event('input'))
     document.querySelector('.requirement-edit-save').click(); await flushPromises()
     expect(writes).to.have.length(1); expect(writes[0].description).to.equal('核对通知'); expect(writes[0]).not.to.have.property('scopeConfirmation')
+  })
+  it('retries optional declarations after a 503 without opening an empty dialog or taking focus back from another action', async () => {
+    const reads = []
+    const api = { get: async (_url, params) => {
+      reads.push(params)
+      if (reads.length === 1) throw Object.assign(new Error('unavailable'), { status: 503 })
+      return params ? initial() : { ...initial(), scopeOptions: undefined }
+    } }
+    const Editor = compile('HallRequirementEditor', { ...scopeHelpers, agentApi: api, useHallRequirementEdit, requirementPickerMaterials,
+      HallMaterialPicker: { render: () => null }, HallRequirementScopeFields: ScopeFields })
+    wrapper = mount(Editor, { props: { task: { id: '1' }, enabled: true }, attachTo: document.body })
+    const other = document.body.appendChild(document.createElement('button'))
+    const opening = wrapper.vm.open('scope')
+    other.focus(); await opening
+    expect(document.activeElement).to.equal(other)
+    expect(document.querySelector('dialog')).to.equal(null)
+    expect(wrapper.emitted('scope-notice').at(-1)).to.deep.equal(['交付内容暂时无法读取，请重试。'])
+    await wrapper.vm.open('scope')
+    expect(reads).to.deep.equal([{ includeScopeOptions: true }, undefined, { includeScopeOptions: true }])
+    expect(wrapper.emitted('scope-notice').at(-1)).to.deep.equal([''])
+    expect(document.activeElement).to.equal(document.querySelector('dialog select'))
+    expect(wrapper.emitted('saved')).to.equal(undefined)
   })
   it('does not invent a quantity for a declaration without fields', async () => {
     const options = initial().scopeOptions; options[0].fields = {}
