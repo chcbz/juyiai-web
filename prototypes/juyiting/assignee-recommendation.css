@@ -5,6 +5,11 @@
 .model-recommendation-page .matter-advice-card button { max-width:100%; white-space:normal; min-height:36px; }
 .model-recommendation-page .matter-advice-card button:disabled { opacity:.5; cursor:not-allowed; }
 
+.matter-quote { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 12px; padding:8px 12px; border-radius:10px; background:var(--hall-surface-subtle,#f8f6ef); color:var(--hall-text,#242e2b); font-size:15px; line-height:1.6; }
+.matter-quote span { min-width:0; overflow-wrap:anywhere; font-weight:600; }
+.matter-quote small { display:block; font-size:13px; color:var(--hall-muted,#58635c); font-weight:400; }
+.matter-advice-card .matter-quote button { flex:none; min-height:44px; padding:6px 12px; background:var(--hall-surface,#fffefa); color:var(--hall-brand,#923f30); border:1px solid var(--hall-border,#e3e5dc); border-radius:8px; font-size:14px; }
+
 /* Pending assignment follows the existing commission candidate cards. */
 .model-manual-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
 .model-manual-options button { display:flex; gap:12px; align-items:center; width:100%; text-align:left; padding:12px; }
