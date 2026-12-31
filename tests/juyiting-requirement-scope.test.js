@@ -183,7 +183,8 @@ describe('published delivery scope form and actual edit consumer', () => {
     })
     const model = draft()
     Object.assign(model.items[0].values, { 'parameters.ratio': '1.200', 'parameters.flag': 'false', 'parameters.mode': 'review' })
-    expect(() => scopeHelpers.buildScopeConfirmation(model, options, initial().attachments)).to.throw('请填写note')
+    expect(() => scopeHelpers.buildScopeConfirmation(model, options, initial().attachments))
+      .to.throw('请填写此项。').that.includes({ itemId: model.items[0].itemId, path: 'parameters.note' })
     model.items[0].values['parameters.note'] = ''
     const parameters = scopeHelpers.buildScopeConfirmation(model, options, initial().attachments).workItems[0].parameters
     expect(parameters.note).to.deep.equal({ type: 'TEXT', unit: 'unit/text', value: '' })
