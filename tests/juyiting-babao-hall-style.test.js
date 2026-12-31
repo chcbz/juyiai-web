@@ -16,7 +16,12 @@ const archiveReader = readFileSync(new URL('../src/components/juyiting/archive/A
 describe('1.13.6 Babao-box modal-stack hall presentation', () => {
   it('uses the embedded Juyi Hall treasure style instead of the former blue-white workspace shell', () => {
     assert.match(workspace, /'is-hall-treasure': embedded/)
-    assert.match(workspace, /'is-progress-view': activeModal === 'delivery' && showDeliveryProgress/)
+    assert.match(workspace, /'is-compact-hall': embedded && compact/)
+    assert.match(workspace, /v-if="embedded" class="treasure-content" :data-view="treasureView"/)
+    assert.match(workspace, /v-if="!embedded" class="modal-stage"/)
+    assert.match(workspace, /v-if="!embedded && activeModal === 'delivery'"/)
+    assert.match(workspace, /只带入密议，不自动发送/)
+    assert.match(workspace, /历史记录（只读）/)
     assert.match(workspace, /--treasure-wood: #6d3f1f/)
     assert.match(workspace, /--treasure-paper: #fff8e8/)
     assert.match(workspace, /--treasure-line: #d7c3a2/)

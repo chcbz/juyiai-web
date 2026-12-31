@@ -2,6 +2,8 @@ import { expect } from 'chai'
 import { readFileSync } from 'node:fs'
 import { parse as parseSfc, compileScript } from '@vue/compiler-sfc'
 import postcss from 'postcss'
+import { useLoginGrant } from '../src/composables/useLoginGrant.js'
+import { createHydratedIdentityScope } from '../src/utils/identityScope.js'
 
 const source = file => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')
 const css = postcss.parse(source('styles/hall-controls.css'))
@@ -74,13 +76,19 @@ describe('OAuth callback real App shell', () => {
     expect(callback, 'actual callback route metadata').not.to.equal(null)
     const meta = new Function(`return (${callback[1]})`)()
     expect(meta.publicEntry).to.equal(true)
-    const route = Vue.reactive({ meta: {} })
+    const route = Vue.reactive({ name: 'Home', meta: {} })
+    const events = []
     const store = Vue.reactive({ showAppBar: true, showSideMenu: false, showBack: false, showMore: true, title: '聚义' })
     const { descriptor } = parseSfc(source('App.vue'))
     const imports = {
       vue: { ...Vue, defineAsyncComponent: () => ({ template: '<aside class="test-side-menu" />' }) },
       'vue-router': { useRoute: () => route },
       '@/stores/global': { useGlobalStore: () => store },
+      '@/stores/api': { useApiStore: () => ({ oauthClientId: 'test-client', authorizationGeneration: 1 }) },
+      '@/composables/useHttp': { economyApi: { create: async (path, body) => { events.push([path, body]); return { grants: [] } } } },
+      '@/composables/useLoginGrant': { useLoginGrant },
+      '@/utils/identityScope': { createHydratedIdentityScope },
+      '@/utils/logger.js': { log: console },
       '@/utils/pwa': {
         usePwaState: () => ({ hasUpdate: Vue.ref(true), isInstallable: Vue.ref(true), isOfflineReady: Vue.ref(true) }),
         applyAppUpdate: () => {}, dismissOfflineReady: () => {}, promptInstall: () => {}
@@ -104,12 +112,17 @@ describe('OAuth callback real App shell', () => {
         expect(wrapper.find('.test-route-page').exists()).to.equal(true)
       }
       checkShell(true)
+      route.name = 'OAuthCallback'
       route.meta = meta
+      store.user = { id: 'owner', tenantId: 'test-tenant' }
       await Vue.nextTick()
       checkShell(false)
+      expect(events).to.deep.equal([])
+      route.name = 'Home'
       route.meta = {}
       await Vue.nextTick()
       checkShell(true)
+      expect(events).to.deep.equal([['/events', { event: 'USER_AUTHENTICATED' }]])
     } finally { wrapper.unmount() }
   })
 })

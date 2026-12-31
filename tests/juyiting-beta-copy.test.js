@@ -23,14 +23,16 @@ describe('beta workbench copy boundaries', () => {
     expect(panel).to.include('查询发送结果')
     expect(panel).to.include('继续原请求')
   })
-  it('does not promise download inside discussion or confuse file viewing with task input', () => {
+  it('offers preview and download only for available files and keeps fixed inputs distinct from viewing', () => {
     const outputs = source('components/juyiting/BountyExecutionOutputs.vue')
     expect(outputs).not.to.include('请下载查看')
-    expect(outputs).to.include('暂不支持在议事中预览')
+    expect(outputs).to.include('v-if="item.downloadUrl && filePreviewKind(item.contentMimeType, outputDownloadName(item))" type="button" @click="loadPreview(item)"')
+    expect(outputs).to.include('v-if="item.downloadUrl" type="button" @click="downloadOutput(item)"')
+    expect(outputs).to.include('结果已记录；事项是否完成，请以验收状态为准。')
     const files = source('components/workspace/PersonalWorkspace.vue')
     expect(files).not.to.include('仅自己可见')
     expect(files).to.include('资料由你管理')
-    expect(files).to.include('当前查看版本 {{ selectedVersion }}')
+    expect(files).to.include('当前查看版本 {{ selectedVersion }}；上传新版本不会替换已提交事项中的资料。')
     expect(files).to.include('@click="download(selectedVersion)"')
   })
   it('keeps write recovery and lifetime explicit instead of calling replay a query', () => {

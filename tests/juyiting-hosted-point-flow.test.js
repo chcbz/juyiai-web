@@ -40,8 +40,12 @@ describe('Juyi Hall hosted point flow', () => {
     expect(selection).to.include('matterCandidateExpansion.value = false')
     expect(selection).to.include('matterCandidateToggle.value?.focus()')
     expect(selection).not.to.include("emit('assign-task'")
-    expect(bounty).to.include('@click="confirmMatterAgent"')
-    expect(bounty).to.include("emit('assign-task', detailTask.value, agent)")
+    expect(bounty).to.include(':disabled="!canConfirmAgent(matterAgent)"')
+    expect(bounty).to.include('@click="confirmAgent(matterAgent)"')
+    expect(bounty).to.include('agent.agentId === budgetTarget.value && isAvailableTaskQuote(selectedQuote.value)')
+    const confirmation = bounty.match(/const confirmAgent = agent => \{([\s\S]*?)\n\}/)?.[1]
+    expect(confirmation).to.include('if (!canConfirmAgent(agent)) return')
+    expect(confirmation).to.include("emit('assign-task', detailTask.value, { ...agent, taskQuote: selectedQuote.value })")
     expect(bounty).not.to.include("props.recommendedAgents.filter(agent => ['吴用', '林冲']")
   })
 

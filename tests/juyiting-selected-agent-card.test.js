@@ -1,3 +1,6 @@
+import { armoryDraftSource } from '../src/components/tools/armoryDraftSource.js'
+import { browserLogoutPending } from '../src/utils/browserSessionBoundary.js'
+import { hasMeaningfulHallLeaveWork } from '../src/composables/juyiting/hallAccountNavigation.js'
 import { useHallPageReturn } from '../src/composables/juyiting/useHallPageReturn.js'
 import { useHallTerminalTextHistory } from '../src/composables/juyiting/useHallTerminalTextHistory.js'
 import { useHallAgentAbilitiesEditor } from '../src/composables/juyiting/useHallAgentAbilitiesEditor.js'
@@ -80,7 +83,7 @@ const loadActualJuyiHall = mocks => {
     .replace(/^import\s+(\w+)\s+from\s+['"][^'"]+['"];?\s*$/gm, (_line, name) => `var ${name} = mocks.${name}`)
     .replace(/import\.meta\.env/g, 'mocks.env')
     .replace('export default', 'return')
-  return new Function('Vue', 'mocks', body)(Vue, { useHallPageReturn, useHallSelectedOutputReview, selectionKey, useHallDeliveryReview, useHallAgentProfileCapabilities, useHallAgentAbilitiesEditor, useExternalServicePolicy, assignedTaskTarget, useHallSkillCapabilities, currentBountyAssignmentRevision, ...mocks })
+  return new Function('Vue', 'mocks', body)(Vue, { armoryDraftSource, browserLogoutPending, hasMeaningfulHallLeaveWork, useHallPageReturn, useHallSelectedOutputReview, selectionKey, useHallDeliveryReview, useHallAgentProfileCapabilities, useHallAgentAbilitiesEditor, useExternalServicePolicy, assignedTaskTarget, useHallSkillCapabilities, currentBountyAssignmentRevision, ...mocks })
 }
 
 const createHallMocks = ({ SelectedAgentCard, counters }) => {
@@ -123,7 +126,7 @@ const createHallMocks = ({ SelectedAgentCard, counters }) => {
  capturePanelReturnTarget: () => null, focusHallPanel: noop, isCurrentPanelGeneration: () => true, isSafePanelFocusTarget: () => false,
     resolvePanelReturnTarget: () => null, restorePanelFocus: noop, trapPanelFocus: noop,
     onBeforeRouteLeave: noop, useRouter: () => ({ currentRoute: Vue.ref({ query: {} }), push: asyncNoop }),
-    useGlobalStore: () => ({ setTitle: noop, setShowBack: noop, setShowAppBar: noop, setShowMore: noop }), useApiStore: () => ({ token: async () => true, authorizationGeneration: 0 }),
+    useGlobalStore: () => ({ setTitle: noop, setShowBack: noop, setShowAppBar: noop, setShowMore: noop }), useApiStore: () => ({ token: async () => true, authorizationGeneration: 0, getUserInfo: asyncNoop }),
     agentApi: {}, chatApi: {}, log: { warn: noop }, juyitingGame: {}, roleDialogues: { default: [''] }, statusFilters: [], taskStatusFilters: [],
     useHallData: ({ selectedAgent }) => { selectedAgent.value = selected; return hallData },
     useHallExperienceMode: () => ({ experienceMode: Vue.ref('landscape-map'), isMobileCoarse: Vue.ref(false), orientationHint: text, orientationRequestPending: Vue.ref(false), requestLandscape: asyncNoop }),
@@ -314,7 +317,7 @@ describe('SelectedAgentCard interaction contract', () => {
     expect(hallSource).not.to.include('\\u5df2\\u9009\\u4e2d')
   })
 
-  it('routes a selected Hall context through private conversation, setDraft, and mention insertion', async () => {
+  it('opens the selected roster agent in private without changing the draft or inserting mentions', async () => {
     const SelectedAgentCard = loadSelectedAgentCard()
     const counters = { drafts: [], mentions: [], privateTargets: [], explicitActors: [] }
     const mocks = createHallMocks({ SelectedAgentCard, counters })
