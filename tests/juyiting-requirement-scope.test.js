@@ -134,8 +134,8 @@ describe('published delivery scope form and actual edit consumer', () => {
   })
   it('uses no declared capability fallback when discovery is empty, and can still edit ordinary text', () => {
     wrapper = mount(ScopeFields, { props: { modelValue: scopeHelpers.scopeDraft(), options: [] } })
-    expect(wrapper.text()).to.include('暂未提供可确认的交付能力')
-    expect(wrapper.get('button').attributes('disabled')).not.to.equal(undefined)
+    expect(wrapper.get('[role=status]').text()).to.include('暂无可选的交付内容')
+    expect(wrapper.find('select, button, input, textarea').exists()).to.equal(false)
     expect(scopeHelpers.buildScopeConfirmation(scopeHelpers.scopeDraft(), [], [])).to.equal(undefined)
     expect(() => scopeHelpers.buildScopeConfirmation(draft(), [], [])).to.throw('不可用')
   })

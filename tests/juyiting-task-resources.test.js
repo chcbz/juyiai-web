@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs'
 import { parse, compileScript } from '@vue/compiler-sfc'
 import * as Vue from 'vue'
 import { mount } from '@vue/test-utils'
+import * as hallPageReturn from '../src/composables/juyiting/useHallPageReturn.js'
+import * as pageReturnState from '../src/utils/pageReturnState.js'
 import { validMaterialVersion } from '../src/composables/juyiting/materialVersion.js'
 
 const compile = (name, imports) => {
@@ -35,6 +37,7 @@ describe('matter resources matches prototype without duplicate acceptance', () =
       expect(h.wrapper.text()).to.include('真实-file v2').and.include('真实-file v3').and.include('已有 1 份成果引用')
       expect(h.wrapper.text()).not.to.include('removed')
       expect(h.calls).to.deep.equal(['file'])
+      expect(h.wrapper.vm.materials).to.deep.equal(['2', '3'].map(version => ({ fileId: 'file', version, displayName: '真实-file' })))
       expect(h.wrapper.findComponent(PickerStub).props('readOnly')).to.equal(true)
       expect(h.wrapper.emitted('summary').at(-1)[0]).to.deep.equal({ taskId: 'a', materials: 2, outputs: 1 })
       expect(h.wrapper.text()).not.to.include('验收按钮')
@@ -67,6 +70,7 @@ describe('matter resources matches prototype without duplicate acceptance', () =
       await flush(); await h.wrapper.setProps(change); await flush()
       late.resolve({ file: { displayName: '旧资料不能污染' } }); await flush()
       expect(h.wrapper.text()).to.include('新资料').and.not.include('旧资料不能污染')
+      expect(h.wrapper.vm.materials).to.deep.equal([{ fileId: 'new', version: '2', displayName: '新资料' }])
     } finally { h.wrapper.unmount() }
   })
   it('discards late directory results after changing tasks', async () => {
@@ -78,10 +82,16 @@ describe('matter resources matches prototype without duplicate acceptance', () =
   })
   it('readonly picker shows only fixed-version preview, no add/remove/upload entry', async () => {
     const selected = [], previewed = []
-    const workspace = { items: Vue.ref([]), detail: Vue.ref(null), error: Vue.ref(''), listState: Vue.ref('idle'), preview: Vue.ref({ kind: 'none' }), pendingWrites: Vue.ref([]),
+    const workspace = { items: Vue.ref([]), loading: Vue.ref(false), nextCursor: Vue.ref(null), detail: Vue.ref(null), error: Vue.ref(''), listState: Vue.ref('idle'), preview: Vue.ref({ kind: 'none' }), pendingWrites: Vue.ref([]),
       closeDetail() {}, revokePreview() {}, select: async id => { selected.push(id); workspace.detail.value = { file: { fileId: id, state: 'ACTIVE' }, versions: [{ version: '2' }], latestVersion: { version: '9' } }; return workspace.detail.value },
       previewVersion: async version => { previewed.push(version); return {} }, dispose() {}, reset() {} }
-    const Picker = compile('HallMaterialPicker', { '../../composables/juyiting/materialVersion.js': { validMaterialVersion }, '@/composables/usePersonalWorkspace': { usePersonalWorkspace: () => workspace, savePersonalWorkspaceBlob() {} } })
+    const Picker = compile('HallMaterialPicker', {
+      '../../composables/juyiting/useHallPageReturn.js': hallPageReturn,
+      '../../utils/pageReturnState.js': pageReturnState,
+      '../preview/FilePreview.vue': Vue.defineComponent({ render: () => null }),
+      '../../composables/juyiting/materialVersion.js': { validMaterialVersion },
+      '@/composables/usePersonalWorkspace': { usePersonalWorkspace: () => workspace }
+    })
     const w = mount(Picker, { props: { readOnly: true, identityScope: 'owner', modelValue: [{ fileId: 'f', version: '2', displayName: '资料.md' }] }, global: { stubs: { 'var-icon': true } } })
     try {
       expect(w.find('.quick-material-open').exists()).to.equal(false)
