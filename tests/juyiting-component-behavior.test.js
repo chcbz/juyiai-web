@@ -10,6 +10,7 @@ import { createRequirementCreateIntentStore } from '../src/composables/juyiting/
 import { useHallTerminalTextHistory } from '../src/composables/juyiting/useHallTerminalTextHistory.js'
 import * as historyWindowHelpers from '../src/composables/juyiting/hallHistoryWindow.js'
 import { useHallData } from '../src/composables/juyiting/useHallData.js'
+import { useHallPointAndStart } from '../src/composables/juyiting/useHallPointAndStart.js'
 import { useHallTaskBudget } from '../src/composables/juyiting/useHallTaskBudget.js'
 import * as recommendationHelpers from '../src/composables/juyiting/hallAssigneeRecommendation.js'
 import { useHallAgentAbilitiesEditor } from '../src/composables/juyiting/useHallAgentAbilitiesEditor.js'
@@ -2088,7 +2089,7 @@ describe('JuyiHall component behavior', () => {
     } finally { wrapper.unmount() }
   })
 
-  it('uses the quoted peer without replacing an explicit choice when another candidate cannot take new work', async () => {
+  const mountQuotedPeers = () => {
     const fixture = JSON.parse(readFileSync(new URL('./fixtures/billing/task-quote-availability.json', import.meta.url), 'utf8'))
     const task = { id: 'task', taskVersion: '7', status: 'open' }
     const agents = ['a', 'b'].map((agentId, i) => ({ agentId, displayName: ['甲', '乙'][i], recommendationEvidence: [{ id: `skill${i}` }] }))
@@ -2098,10 +2099,16 @@ describe('JuyiHall component behavior', () => {
       canAssign: () => true, abilityText: () => '', formatTime: v => v, portraitName: a => a.displayName,
       portraitStyle: () => ({}), taskStateClass: () => '', taskStatusText: () => '', taskStatusCount: () => 1, taskStatusFilters: []
     } })
-    const savedFetch = globalThis.fetch
     const api = createApi('/agent'), authStore = { authorizationGeneration: 1, token: async () => 'synthetic-test-only' }
+    const create = (path, body, opts) => api.create(path, body, { ...opts, authStore, rum: false })
     const prices = useHallTaskBudget({ getTask: () => task, eligible: () => true, identity: () => '1\u0000owner',
-      api: { create: (path, body, opts) => api.create(path, body, { ...opts, authStore, rum: false }) } })
+      api: { create } })
+    return { fixture, task, wrapper, prices, create }
+  }
+
+  it('uses the quoted peer without replacing an explicit choice when another candidate cannot take new work', async () => {
+    const { fixture, task, wrapper, prices } = mountQuotedPeers()
+    const savedFetch = globalThis.fetch
     const wires = []
     globalThis.fetch = async (url, config) => {
       const requestId = config.headers['X-Request-Id']
@@ -2131,6 +2138,56 @@ describe('JuyiHall component behavior', () => {
       expect(events.at(-1)).to.deep.equal([task, ['a', 'b'], 'renew'])
       expect(wrapper.emitted('assign-task')).to.equal(undefined)
     } finally { globalThis.fetch = savedFetch; wrapper.unmount() }
+  })
+
+  it('retires the rejected price through the HTTP adapter and only renews on click without switching the chosen agent', async () => {
+    const rejection = JSON.parse(readFileSync(new URL('./fixtures/billing/point-quote-rejected.json', import.meta.url), 'utf8'))
+    const { fixture, task, wrapper, prices, create } = mountQuotedPeers()
+    const flow = useHallPointAndStart({ actorScopeKey: 'point-lease', storage: window.sessionStorage,
+      canAssign: () => true, createIdempotencyKey: randomUUID, agentApi: { create,
+        get: async path => path.endsWith('/requirements/current') ? { taskId: task.id, taskVersion: task.taskVersion,
+          requirementRevision: '1', title: '核对通知', description: null, contentSha256: 'a'.repeat(64), source: 'CREATE' } : task } })
+    const savedFetch = globalThis.fetch
+    const wires = []
+    globalThis.fetch = async (url, config) => {
+      const requestId = config.headers['X-Request-Id']
+      const confirm = url.endsWith('/point-and-deliberate')
+      wires.push({ url, key: config.headers['Idempotency-Key'], body: JSON.parse(config.body).data })
+      return new Response(JSON.stringify({ ...(confirm ? rejection : fixture), requestId }),
+        { status: confirm ? 409 : 200, headers: { 'content-type': 'application/json', 'x-request-id': requestId } })
+    }
+    try {
+      wrapper.vm.openTask(task); await Vue.nextTick()
+      const events = wrapper.emitted('request-budgets')
+      await prices.requestBudgets(...events.at(-1))
+      await wrapper.setProps({ taskBudget: prices.budget.value })
+      if (!wrapper.find('.matter-candidate-card').exists()) await wrapper.get('.matter-agent-toggle').trigger('click')
+      await wrapper.findAll('.matter-candidate-card')[1].trigger('click')
+      await wrapper.get('.matter-primary-action').trigger('click')
+      const [selected, agent] = wrapper.emitted('assign-task')[0]
+      expect(await flow.start({ task: selected, agent })).to.equal(false)
+      expect(flow.state.value).to.include({ status: 'QUOTE_REJECTED', intent: null })
+      expect(wires[1].body).to.include({ targetAgentId: 'b', quoteId: 'quote-b', recommendationId: 'batch' })
+      prices.rejectBudgetQuote(agent.agentId, agent.taskQuote)
+      await wrapper.setProps({ taskBudget: prices.budget.value })
+      expect(wrapper.get('.matter-quote').text()).to.include('原报价已失效')
+      expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(true)
+      expect(wires).to.have.length(2)
+      // A fresh batch has a qualified peer, but the user's choice still controls confirmation.
+      fixture.data.quotes = fixture.data.quotes.map((row, index) => ({ ...row, agentId: ['b', 'a'][index],
+        recommendationId: 'next', quoteId: row.quoteId ? 'quote-a' : null }))
+      await wrapper.get('.matter-quote button').trigger('click')
+      expect(events.at(-1)).to.deep.equal([task, ['a', 'b'], 'renew'])
+      await prices.requestBudgets(...events.at(-1))
+      await wrapper.setProps({ taskBudget: prices.budget.value })
+      expect(wires).to.have.length(3)
+      expect(wires[2].url).to.equal(wires[0].url)
+      expect(wires[2].key).not.to.equal(wires[0].key)
+      expect(wrapper.get('.matter-primary-action').text()).to.equal('确认由乙承办')
+      expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(true)
+      expect(wrapper.get('.matter-quote').text()).to.include('暂无法报价')
+      expect(wrapper.emitted('assign-task')).to.have.length(1)
+    } finally { globalThis.fetch = savedFetch; flow.dispose(); wrapper.unmount() }
   })
 
   it('defaults to a quoted recommendation, retains unavailable candidates and never replaces a manual choice', async () => {
