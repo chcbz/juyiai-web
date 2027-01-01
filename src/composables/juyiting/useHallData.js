@@ -343,12 +343,13 @@ export const useHallData = ({
   // intentionally invalidates any old response via the existing synchronous watcher.
   const loadTaskRecommendations = (task = selectedTask.value, { refresh = false } = {}) => {
     const identity = identityFingerprint()
-    if (recommendationRefresh?.taskId === task?.id && recommendationRefresh.identity === identity) return recommendationRefresh.promise
+    if (recommendationRefresh && recommendationRefresh.taskId === task?.id && recommendationRefresh.identity === identity &&
+        recommendationRefresh.taskVersion === task.taskVersion) return recommendationRefresh.promise
     if (!refresh) return generateTaskRecommendations(task)
     if (!task?.id || selectedTask.value?.id !== task.id) return Promise.resolve([])
     if (recommendationRequest?.key === `${identity}\u0000${recommendationTaskKey(task)}`) return recommendationRequest.promise
     const previousBudget = budget.value
-    const operation = { taskId: task.id, identity }
+    const operation = { taskId: task.id, taskVersion: task.taskVersion, identity }
     recommendationPreparation.value = operation
     const promise = (async () => {
       const loaded = await loadTaskDetail(task)
@@ -359,6 +360,8 @@ export const useHallData = ({
         } }
         return []
       }
+      // The detail read can advance the version. Only coalesce calls for the version now being ranked.
+      operation.taskVersion = selectedTask.value.taskVersion
       const rows = await generateTaskRecommendations(selectedTask.value, { refresh: true })
       if (rows.length) candidatesRechecked(previousBudget, rows)
       return rows

@@ -174,6 +174,76 @@ describe('single-track model assignee recommendation R1', () => {
     expect(data.recommendationState.value.state).to.equal('READY')
     data.dispose()
   })
+  for (const phase of ['detail', 'recommendation']) it(`starts a fresh version on save during ${phase} and ignores the old response`, async () => {
+    const [old, saved] = ['new-order-quote-01', 'after-baseline'].map(name =>
+      JSON.parse(readFileSync(new URL(`./fixtures/billing/hall-supply/${name}.json`, import.meta.url), 'utf8')))
+    const selectedTask = ref(old.task), recommendations = [], quotes = []
+    let release, started, current = old
+    const waiting = new Promise(resolve => { started = resolve })
+    const pause = () => new Promise(resolve => { release = resolve; started() })
+    const data = useHallData({ selectedTask, selectedAgent: ref(null), identityScope: ref('owner'),
+      normalizeStatus: v => v, log: { warn() {} }, agentApi: {
+        get: async url => {
+          const wire = current
+          if (url.endsWith('/assignee-candidates')) return wire.candidates.data
+          if (wire === old && phase === 'detail') await pause()
+          return wire.task
+        },
+        create: async (url, body, options) => {
+          const wire = current
+          if (url.endsWith('/quotes')) {
+            quotes.push(body.expectedTaskVersion)
+            return wire.quotes.data
+          }
+          recommendations.push(body.expectedTaskVersion)
+          if (wire === old && phase === 'recommendation') await pause()
+          options.onSuccess(wire.recommend.data)
+        }
+      } })
+    const refresh = () => data.loadTaskRecommendations(selectedTask.value, { refresh: true })
+    const getPrices = () => data.requestBudgets(selectedTask.value, data.assigneeCandidates.value.map(a => a.agentId))
+    try {
+      const first = refresh(); await waiting
+      await getPrices(); expect(data.budget.value.state).to.equal('READY')
+      current = saved; selectedTask.value = saved.task
+      expect(data.budget.value.state).to.equal('IDLE')
+      const latest = refresh()
+      expect(latest).not.to.equal(first)
+      expect(refresh()).to.equal(latest)
+      await latest; await getPrices()
+      expect(data.recommendationState.value.state).to.equal('READY')
+      const match = data.recommendedAgents.value.find(a => a.recommendationEvidence.length)
+      const price = data.budget.value.quotesByAgentId.get(match.agentId)
+      expect(price.amount.amountMinor).to.equal('7')
+      release(); await first
+      expect(data.recommendationState.value.result.taskVersion).to.equal('1')
+      expect(data.budget.value.quotesByAgentId.get(match.agentId)).to.equal(price)
+      expect(quotes).to.deep.equal(['0', '1'])
+      expect(recommendations).to.deep.equal(phase === 'detail' ? ['1'] : ['0', '1'])
+    } finally { release(); data.dispose() }
+  })
+  it('coalesces the version adopted by the detail read while the recommendation is pending', async () => {
+    let release, started, reads = 0
+    const waiting = new Promise(resolve => { started = resolve }), selectedTask = ref(task())
+    const data = useHallData({ selectedTask, selectedAgent: ref(null), identityScope: ref('owner'),
+      normalizeStatus: v => v, log: { warn() {} }, agentApi: {
+        get: async url => {
+          if (url.endsWith('/assignee-candidates')) return { items: [], nextAfterAgentId: null }
+          reads++; return { ...task(), taskVersion: '8' }
+        },
+        create: async (_url, body, options) => {
+          await new Promise(resolve => { release = resolve; started() })
+          options.onSuccess({ ...result(), taskVersion: body.expectedTaskVersion })
+        }
+      } })
+    const first = data.loadTaskRecommendations(selectedTask.value, { refresh: true })
+    await waiting
+    expect(data.loadTaskRecommendations()).to.equal(first)
+    expect(data.loadTaskRecommendations(selectedTask.value, { refresh: true })).to.equal(first)
+    release(); await first
+    expect(reads).to.equal(1); expect(data.recommendationState.value.result.taskVersion).to.equal('8')
+    data.dispose()
+  })
   it('keeps the new refresh active when the previous visit finishes on the same task version', async () => {
     const selectedTask = ref(task()), details = []
     let calls = 0

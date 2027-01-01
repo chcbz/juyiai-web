@@ -39,6 +39,19 @@
     action.disabled = !name || stage === 'NO_CANDIDATES' || params.get('fundedHistory') === 'true';
     action.dataset.reviewCandidate = name || '';
   };
+  let requirement, refreshTimer;
+  function startRecommendation(next) {
+    clearTimeout(refreshTimer);
+    const previous = budget;
+    stage='LOADING';
+    refreshTimer=setTimeout(()=>{
+      if(page!=='detail'||stage!=='LOADING')return;
+      stage=labels[next] ? next : 'READY';
+      if(previous===budget && budget?.status==='CHECK_CANDIDATES' && ['READY','NO_MATCH'].includes(stage)) budget.status='RECHECKED';
+      render();
+      if (budget?.status==='RECHECKED') document.querySelector('[data-budget-renew]')?.focus();
+    },900);
+  }
   const previous = renderDetail;
   renderDetail = function () {
     previous();
@@ -51,8 +64,15 @@
       card.innerHTML = '<div class="matter-advice-heading"><span>历史资金榜</span><strong>仅供查阅</strong></div><h3>原资金榜事项</h3><p>旧资金榜已停止创建、领令、恢复、退款和结算操作；历史记录仍可查阅。</p><p>原请求结果未知时，不会自动重发，不会按新规则补价执行。</p><button type="button" data-history-settlement>查看历史结算示例</button><p data-history-receipt hidden>原始历史结算：总额100文，成本3文，平台费2文，好汉所得95文。仅为离线示例。</p>';
       return;
     }
+    const {title,description,files,confirmedScope} = state.task;
+    const current = JSON.stringify([title,description,files,confirmedScope]);
+    if (requirement && requirement !== current) {
+      manual=''; alternatives=null; budget=null;
+      startRecommendation('READY');
+    }
+    requirement=current;
     const candidates = stage === 'NO_CANDIDATES' ? [] : [
-      {name:'林冲',mine:true,status:'在线',reason:'具备识图能力，适合读取成绩图片并整理统计。',price:'13文'},
+      {name:'林冲',mine:true,status:'在线',reason:'已登记资料核对、识图与统计整理能力。',price:'13文'},
       {name:'吴用',mine:false,status:'离线',price:'1文'}
     ].filter(a => a.name !== removed);
     const setKey = JSON.stringify(candidates.map(a => a.name).sort());
@@ -74,7 +94,6 @@
     const prompt = !candidates.length ? '暂无可选承办人' : manual ? '请重新选择承办人' : stage === 'NO_MATCH' ? '暂无推荐，可手选' : stage === 'LOADING' ? '正在推荐…' : '请选择承办人';
     const refresh = (['NO_MATCH','NO_CANDIDATES'].includes(stage) || (needsCheck && stage === 'READY')) ? '<button type="button" class="matter-recommend-again" data-model-retry>重新推荐</button>' : '';
     const reason = a => stage === 'READY' && a.reason ? `<small>${a.reason}</small>` : '';
-    const {title, description} = state.task;
     const same = title === description, editable = canEditMatterRequirement();
     const edits = `<span class="matter-short-edits">${button('改标题','complete-edit-requirement','class="matter-edit-button" data-field="title"')}${button('改描述','complete-edit-requirement','class="matter-edit-button" data-field="description"')}</span>`;
     const shared = stage === 'NO_MATCH' && !selected && candidates.length > 1;
@@ -108,16 +127,8 @@
     if(b.hasAttribute('data-model-alternatives')){alternatives=b.getAttribute('aria-expanded')!=='true';render();document.querySelector('[data-model-alternatives]')?.focus();}
     if(b.dataset.modelCandidate){manual=b.dataset.modelCandidate;alternatives=false;render();document.querySelector('[data-model-alternatives]')?.focus();}
     if(b.hasAttribute('data-model-retry')){
-      const previous=budget;
       if(manual) alternatives=true;
-      stage='LOADING';render();
-      setTimeout(()=>{
-        if(page!=='detail'||stage!=='LOADING')return;
-        stage=labels[params.get('retryState')] ? params.get('retryState') : 'READY';
-        if(previous===budget && budget?.status==='CHECK_CANDIDATES' && ['READY','NO_MATCH'].includes(stage)) budget.status='RECHECKED';
-        render();
-        if (budget?.status==='RECHECKED') document.querySelector('[data-budget-renew]')?.focus();
-      },900);
+      startRecommendation(params.get('retryState'));render();
     }
     if(b.hasAttribute('data-budget-retry') && budget?.status==='ERROR'){estimate(budget.name,true);render();}
     if(b.hasAttribute('data-budget-renew') && budget){estimate(budget.name);render();}
