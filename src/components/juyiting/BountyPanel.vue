@@ -161,8 +161,15 @@
               <section v-if="embeddedHall || (pointAndStartForDetail && !isTerminalMatter(detailTask))" class="matter-advice-card" aria-label="事项进展">
                 <template v-if="embeddedHall">
                   <div class="matter-advice-heading"><span>事项进展</span><strong>{{ simpleMatterStatus(detailTask) }}</strong></div>
-                  <div class="matter-edit-row"><h3>{{ detailTask.title }}</h3><button v-if="canEditRequirement" type="button" class="matter-edit-button" aria-label="修改事项标题" title="修改事项标题" :disabled="requirementEditBusy" @click="requirementEditor?.open('title')"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 4 5 5M4 20l4-1 12-12-5-5L3 14l-1 8Z"/></svg></button></div>
-                  <div class="matter-edit-row matter-description-row"><p class="matter-request">{{ detailTask.description }}</p><button v-if="canEditRequirement" type="button" class="matter-edit-button" aria-label="修改需求描述" title="修改需求描述" :disabled="requirementEditBusy" @click="requirementEditor?.open('description')"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 4 5 5M4 20l4-1 12-12-5-5L3 14l-1 8Z"/></svg></button></div>
+                  <div class="matter-edit-row" :class="{ 'matter-short-request': sameRequestText }">
+                    <h3>{{ detailTask.title }}</h3>
+                    <span v-if="canEditRequirement && sameRequestText" class="matter-short-edits">
+                      <button type="button" class="matter-edit-button" :disabled="requirementEditBusy" @click="requirementEditor?.open('title')">改标题</button>
+                      <button type="button" class="matter-edit-button" :disabled="requirementEditBusy" @click="requirementEditor?.open('description')">改描述</button>
+                    </span>
+                    <button v-else-if="canEditRequirement" type="button" class="matter-edit-button" aria-label="修改事项标题" title="修改事项标题" :disabled="requirementEditBusy" @click="requirementEditor?.open('title')"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 4 5 5M4 20l4-1 12-12-5-5L3 14l-1 8Z"/></svg></button>
+                  </div>
+                  <div v-if="!sameRequestText" class="matter-edit-row matter-description-row"><p class="matter-request">{{ detailTask.description }}</p><button v-if="canEditRequirement" type="button" class="matter-edit-button" aria-label="修改需求描述" title="修改需求描述" :disabled="requirementEditBusy" @click="requirementEditor?.open('description')"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 4 5 5M4 20l4-1 12-12-5-5L3 14l-1 8Z"/></svg></button></div>
                   <HallTeamDelivery v-if="!isFundedTask(detailTask) && !scheduleSource" :task="detailTask" :active="resourcesActive"
                     :identity-scope="identityScope" :epoch="authorizationGeneration" :assignable="hasTaskAction(detailTask, 'ASSIGN')"
                     :disabled="requirementEditBusy || pointAndStartBusy || Boolean(pointAndStartForDetail && hasTaskAction(detailTask, 'ASSIGN'))"
@@ -241,6 +248,7 @@
                       @click="showMatterCandidates = !showMatterCandidates"
                     >{{ showMatterCandidates ? '收起候选列表' : (matterAgent ? '更换承办人' : '选择承办人') }}</button>
                     <div v-if="showMatterCandidates && !showNoAssigneeRecruitment" class="matter-candidate-picker">
+                      <small v-if="sharedNoMatch && !matterAgent" class="matter-common-reason">暂无匹配的能力信息。</small>
                       <div class="matter-candidates" aria-label="承办候选">
                       <button
                         v-for="agent in matterCandidates"
@@ -256,7 +264,7 @@
                           <strong>{{ agentDisplayName(agent) }}</strong>
                           <small>{{ assigneeProviderText(agent) }} · {{ assigneeAvailabilityText(agent) }}</small>
                           <small v-for="hit in agent.recommendationEvidence" :key="hit.id">{{ hit.label }}</small>
-                          <small v-if="agent.recommendationReason">{{ agent.recommendationReason }}</small>
+                          <small v-if="!sharedNoMatch && agent.recommendationReason">{{ agent.recommendationReason }}</small>
                           <small v-if="currentBudget?.state === 'READY' && !isFundedTask(detailTask)">{{ taskQuoteText(currentBudget.quotesByAgentId.get(agent.agentId)) }}</small>
                         </span>
                         <span class="matter-candidate-check" aria-hidden="true">{{ matterAgent?.agentId === agent.agentId ? '✓' : '' }}</span>
@@ -794,6 +802,12 @@ const matterCandidates = computed(() => {
   return [...assignableRecommendedAgents.value, ...props.assigneeCandidates]
     .filter(agent => agent?.agentId && props.canAssign(detailTask.value, agent) && !seen.has(agent.agentId) && seen.add(agent.agentId))
 })
+const sharedNoMatch = computed(() => {
+  const candidates = matterCandidates.value
+  if (props.recommendationState.state !== 'NO_MATCH' || candidates.length < 2) return false
+  const reason = candidates[0].recommendationReason
+  return Boolean(reason) && candidates.every(agent => agent.recommendationReason === reason && agent.recommendationEvidence?.length === 0)
+})
 const showNoAssigneeRecruitment = computed(() => hasTaskAction(detailTask.value, 'ASSIGN') &&
   !matterCandidates.value.length && !props.candidatesLoading && !props.candidatesError &&
   !props.candidatesNextAfterAgentId && (isFundedTask(detailTask.value)
@@ -881,6 +895,7 @@ const simpleMatterStatus = task => props.taskStatusText(task)
 const taskPresentation = task => projectHallTask({ task })
 const hasTaskAction = (task, action) => taskPresentation(task).actions.includes(action)
 const canActOnTask = task => hasTaskAction(task, 'ASSIGN') || hasTaskAction(task, 'DISCUSS')
+const sameRequestText = computed(() => Boolean(detailTask.value?.title) && detailTask.value.title === detailTask.value.description)
 const requirementEditor = ref(null)
 const requirementMaterialTrigger = ref(null)
 const requirementEditBusy = ref(false)
@@ -1974,6 +1989,10 @@ button:disabled {
 .matter-edit-button:hover:not(:disabled) { background: transparent; border: 1px solid transparent; box-shadow: none; color: var(--hall-text-muted, #68716b); cursor: pointer; }
 .matter-edit-button:focus-visible { outline: 2px solid var(--hall-brand, #923f30); outline-offset: 2px; }
 .matter-scope-notice { margin: 0; color: var(--hall-text-muted, #68716b); font-size: 13px; line-height: 1.65; }
+.matter-short-request { flex-wrap:wrap; gap:0 8px; }
+.matter-short-edits { display:flex; gap:4px; margin-inline-start:auto; }
+.matter-short-edits .matter-edit-button { width:auto; min-height:44px; padding:0 6px; font-size:13px; white-space:nowrap; color:var(--hall-brand,#923f30); }
+.matter-common-reason { display:block; font-size:13px; color:var(--hall-text-muted,#58635c); overflow-wrap:anywhere; }
 .matter-edit-button.matter-scope-trigger { width: auto; min-height: 44px; padding: 8px 0; }
 .matter-edit-button:disabled { opacity: .55; cursor: default; }
 </style>

@@ -1766,6 +1766,47 @@ describe('JuyiHall component behavior', () => {
     } finally { wrapper.unmount() }
   })
 
+  it('shows one copy of a short request and shared no-match feedback without merging individual offers', async () => {
+    const task = { id: 'short', title: '校对公告', description: '校对公告', status: 'open', taskVersion: '1' }
+    const agents = ['甲', '乙'].map((displayName, i) => ({ agentId: `a${i}`, displayName, recommendationEvidence: [],
+      recommendationReason: '共同原因', taskQuote: syntheticTaskQuote() }))
+    const wrapper = mount(BountyPanel, { global: { stubs }, props: {
+      embeddedHall: true, tasks: [task], selectedTask: task, recommendedAgents: agents, candidatesTaskId: task.id,
+      recommendationState: { state: 'NO_MATCH' }, canAssign: () => true, abilityText: () => '', formatTime: v => v,
+      portraitName: a => a.displayName, portraitStyle: () => ({}), taskStateClass: () => '', taskStatusText: () => '',
+      taskStatusCount: () => 1, taskStatusFilters: []
+    } })
+    try {
+      wrapper.vm.openTask(task); await Vue.nextTick()
+      await wrapper.setProps({ taskBudget: selectedBudget(wrapper, task, agents) })
+      const card = () => wrapper.get('.matter-advice-card')
+      expect(card().text().split(task.title)).to.have.length(2)
+      expect(card().findAll('.matter-short-edits button').map(b => b.text())).to.deep.equal(['改标题', '改描述'])
+      expect(card().findAll('.matter-common-reason')).to.have.length(1)
+      const offers = card().findAll('.matter-candidate-card')
+      expect(offers).to.have.length(2)
+      for (const offer of offers) {
+        expect(offer.text()).not.to.include('共同原因')
+        expect(offer.text()).to.include('本次固定报价')
+        expect(offer.attributes('aria-pressed')).to.equal('false')
+      }
+      const count = wrapper.emitted('request-budgets').length
+      await wrapper.setProps({ recommendedAgents: [agents[0], { ...agents[1], recommendationReason: '单独原因' }] })
+      expect(card().find('.matter-common-reason').exists()).to.equal(false)
+      expect(card().text()).to.include('共同原因').and.include('单独原因')
+      await wrapper.setProps({ recommendedAgents: [{ ...agents[0], recommendationEvidence: [{ id: 'skill', label: '文字校对' }] }, agents[1]],
+        recommendationState: { state: 'DEGRADED' } })
+      expect(card().text()).to.include('文字校对').and.include('共同原因')
+      expect(wrapper.emitted('request-budgets')).to.have.length(count)
+      await wrapper.setProps({ pointAndStartBusy: true })
+      expect(card().find('.matter-short-edits').exists()).to.equal(false)
+      await wrapper.setProps({ pointAndStartBusy: false, selectedTask: { ...task, description: '校对公告，保留格式' } })
+      expect(card().get('.matter-request').text()).to.equal('校对公告，保留格式')
+      expect(card().findAll('.matter-edit-row button')).to.have.length(2)
+      expect(wrapper.emitted('assign-task')).to.equal(undefined)
+    } finally { wrapper.unmount() }
+  })
+
   it('recovers a quote batch before selection without changing eligibility or implying a recommendation', async () => {
     const task = { id: 'unmatched', status: 'open', taskVersion: '1' }
     const agents = ['甲', '乙'].map((displayName, i) => ({ agentId: `a${i}`, displayName, taskQuote: syntheticTaskQuote() }))
