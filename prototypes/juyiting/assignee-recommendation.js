@@ -108,7 +108,8 @@
     const batch = {CHECK_CANDIDATES:'暂时无法报价，请重新推荐', RECHECKED:'已核对承办人，请重新取价', INACCESSIBLE:'当前不可取价，请核对访问权限', LOADING:'正在获取报价…', ERROR:'未能获取报价', REJECTED:'原报价已失效', UNAVAILABLE:'暂无法报价'}[budget?.status];
     const noPrice = budget?.status === 'UNAVAILABLE' || (ready && candidates.every(incapable));
     const noneEligible = ready && !selected && noPrice;
-    const price = batch || (noneEligible ? '当前候选人均暂不能承办' : selected ? quote(selectedAgent) : '');
+    const unpricedMatches = ready && stage === 'READY' && !manual && !selected && !noPrice && candidates.some(a => a.reason);
+    const price = batch || (noneEligible ? '当前候选人均暂不能承办' : selected ? quote(selectedAgent) : unpricedMatches ? '匹配人选暂无报价' : '');
     const action = budget?.status === 'ERROR' ? '<button type="button" data-budget-retry>重试报价</button>' :
       ['RECHECKED','REJECTED','UNAVAILABLE','AVAILABLE'].includes(budget?.status) ? '<button type="button" data-budget-renew>重新取价</button>' : '';
     const prompt = !candidates.length ? '暂无可选承办人' : manual ? '请重新选择承办人' : stage === 'UNAVAILABLE' ? '暂不能推荐，可手选' : stage === 'NO_MATCH' ? '暂无推荐，可手选' : stage === 'LOADING' ? '正在推荐…' : noPrice ? '暂无可用报价' : '请选择承办人';

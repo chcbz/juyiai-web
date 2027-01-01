@@ -819,16 +819,18 @@ const showNoAssigneeRecruitment = computed(() => hasTaskAction(detailTask.value,
   !props.candidatesNextAfterAgentId && (isFundedTask(detailTask.value)
     ? props.recommendationState.state === 'NO_CANDIDATES'
     : props.candidatesTaskId === detailTask.value?.id))
+const currentMatches = computed(() => {
+  const { state, result } = props.recommendationState
+  if (!props.embeddedHall || result?.taskId !== detailTask.value?.id || result?.taskVersion !== detailTask.value?.taskVersion ||
+      !(state === 'READY' || (state === 'DEGRADED' && result?.retrievalMode === 'LEXICAL_ONLY'))) return []
+  return assignableRecommendedAgents.value.filter(agent => agent.recommendationEvidence?.length)
+})
 const matterAgent = computed(() => {
   if (!hasTaskAction(detailTask.value, 'ASSIGN')) return assignedAgentForTask(detailTask.value)
   // A refreshed shortlist may invalidate a choice, but it cannot choose a replacement.
   if (matterCandidateId.value) return matterCandidates.value.find(agent => agent.agentId === matterCandidateId.value) ?? null
-  const { state, result } = props.recommendationState
-  if (!props.embeddedHall || result?.taskId !== detailTask.value?.id || result?.taskVersion !== detailTask.value?.taskVersion ||
-      !(state === 'READY' || (state === 'DEGRADED' && result?.retrievalMode === 'LEXICAL_ONLY'))) return null
-  return assignableRecommendedAgents.value.find(agent => agent.recommendationEvidence?.length &&
-    (detailTask.value?.funding?.mode === 'FUNDED_SINGLE_AGENT' ||
-      (currentBudget.value?.state === 'READY' && isAvailableTaskQuote(currentBudget.value.quotesByAgentId?.get(agent.agentId))))) || null
+  return currentMatches.value.find(agent => isFundedTask(detailTask.value) ||
+    (currentBudget.value?.state === 'READY' && isAvailableTaskQuote(currentBudget.value.quotesByAgentId?.get(agent.agentId)))) || null
 })
 const assigneeLabel = computed(() => {
   if (!hasTaskAction(detailTask.value, 'ASSIGN')) return '承办好汉'
@@ -974,6 +976,8 @@ const quoteMessage = computed(() => {
   if (budgetTarget.value) return taskQuoteText(selectedQuote.value)
   if (sharedCapabilityMismatch.value) return '当前候选人均暂不能承办'
   if (currentBudget.value?.state === 'READY') {
+    // No default: the only available quotes may belong to people without matching evidence.
+    if (!matterCandidateId.value && currentMatches.value.length && !allQuotesUnavailable.value) return '匹配人选暂无报价'
     for (const quote of currentBudget.value.quotesByAgentId.values()) {
       if (canRenewUnavailableQuote(quote)) return '有候选人暂无法报价'
     }

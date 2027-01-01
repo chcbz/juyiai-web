@@ -4947,6 +4947,48 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
       } finally { wrapper.unmount(); data.dispose() }
     })
 
+    for (const lexical of [false, true]) {
+      it(`renews when only unmatched candidates have prices without switching a manual selection (${layout}, ${lexical ? 'lexical' : 'hybrid'})`, async () => {
+        const read = name => JSON.parse(readFileSync(new URL(`./fixtures/billing/hall-supply/pair-${name}.json`, import.meta.url), 'utf8'))
+        const first = read('first'), both = read('both')
+        // Separate observations: only A has evidence now, but only B had a quote in the first batch.
+        const result = first.recommend.data
+        const missingId = first.quotes.data.quotes.find(q => !q.amount).agentId
+        const a = both.recommend.data.recommendations.find(item => item.agent.agentId === missingId)
+        const b = result.recommendations.find(item => item.agent.agentId !== missingId)
+        const { reason } = result.recommendations.find(item => !item.evidence.length)
+        result.recommendations = [a, { ...b, evidence: [], reason }]
+        if (lexical) Object.assign(result, { state: 'DEGRADED', retrievalMode: 'LEXICAL_ONLY', degradedReasons: ['CAPABILITY_VECTOR_INCOMPLETE'] })
+        const { task, wrapper, keys, counts, changeSupply, data } = await pendingHall(layout, first)
+        const confirm = () => wrapper.get('.matter-primary-action')
+        const quote = () => wrapper.get('.matter-quote')
+        try {
+          await flushPromises(); await wrapper.vm.$.setupState.openPendingTaskDetail(task); await flushPromises()
+          expect(quote().text()).to.include('匹配人选暂无报价')
+          expect(quote().get('button').text()).to.equal('重新取价')
+          expect(wrapper.findAll('.matter-candidate-card[aria-pressed="true"]')).to.have.length(0)
+          expect(confirm().element.disabled).to.equal(true)
+          const cards = wrapper.findAll('.matter-candidate-card')
+          expect(cards[0].text()).to.include(a.agent.name).and.include('暂不能承办')
+          expect(cards[1].text()).to.include(b.agent.name).and.include('本次固定报价 7文')
+          expect(counts()).to.deep.equal([1, 1, 1])
+          if (lexical) {
+            await cards[1].trigger('click')
+            expect(quote().text()).to.include('本次固定报价 7文').and.not.include('匹配人选')
+          }
+          changeSupply(both)
+          await quote().get('button').trigger('click'); await flushPromises()
+          expect(counts()).to.deep.equal([1, 1, 2]); expect(new Set(keys).size).to.equal(2)
+          const selected = lexical ? b.agent : a.agent
+          expect(wrapper.get('.matter-assignee-row').text()).to.include(lexical ? '已选承办' : '默认推荐').and.include(selected.name)
+          expect(data.budget.value.quotesByAgentId.get(selected.agentId).quoteId).to.equal(both.quotes.data.quotes.find(q => q.agentId === selected.agentId).quoteId)
+          expect(quote().text()).to.include('本次固定报价 7文')
+          expect(confirm().element.disabled).to.equal(false)
+          expect(wrapper.find('.matter-send-status').exists()).to.equal(false)
+        } finally { wrapper.unmount(); data.dispose() }
+      })
+    }
+
     it(`refreshes a manual choice without evidence in a partial match before explicit repricing (${layout})`, async () => {
       const read = name => JSON.parse(readFileSync(new URL(`./fixtures/billing/hall-supply/pair-${name}.json`, import.meta.url), 'utf8'))
       const first = read('first'), both = read('both')
