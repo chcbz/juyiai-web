@@ -4754,7 +4754,12 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
       }
       const { task, data, wrapper, keys, counts, changeSupply } = await pendingHall(layout, before, false, pointApi)
       const confirm = () => wrapper.get('.matter-primary-action')
-      const click = async control => { await control.trigger('click'); await flushPromises() }
+      const click = async control => {
+        await control.trigger('click')
+        // Drain the entire preflight → detail → ranking/price chain, not just the first render.
+        await new Promise(resolve => setImmediate(resolve))
+        await Vue.nextTick()
+      }
       const lag = layout === 'landscape-map'
       try {
         await flushPromises()
@@ -4773,6 +4778,8 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
             await click(wrapper.get('.matter-recommendation button'))
           }
         }
+        expect(data.recommendationState.value.state).to.equal('READY')
+        expect(data.budget.value.state).to.equal('READY')
         expect(counts()).to.deep.equal([lag ? 4 : 2, 2, 2])
         expect(new Set(keys).size).to.equal(2)
         expect(posts).to.be.empty
