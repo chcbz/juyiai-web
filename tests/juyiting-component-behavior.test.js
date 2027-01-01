@@ -1988,6 +1988,81 @@ describe('JuyiHall component behavior', () => {
 
   // Captured from TeamDeliveryCanaryTest.indexedOrdinaryManagedInstallToSignedQuote.
   // Discovery and quote order differ; only the quote belonging to the selected Agent may travel on confirmation.
+  it('keeps a cold external roster unselected, then separates new evidence, explicit repricing and a new scope version on the same order', async () => {
+    const [cold, installed, priced] = ['new-order-quote-01', 'before-confirm', 'after-baseline'].map(name =>
+      JSON.parse(readFileSync(new URL(`./fixtures/billing/hall-supply/${name}.json`, import.meta.url), 'utf8')))
+    const selectedTask = Vue.ref(cold.task), keys = [], path = `/tasks/${cold.task.id}`
+    let wire = cold
+    const data = useHallData({ selectedTask, selectedAgent: Vue.ref(null), identityScope: 'owner',
+      authorizationGeneration: 1, normalizeStatus: v => v, log: { warn () {} }, agentApi: {
+        get: async url => url === `${path}/assignee-candidates` ? wire.candidates.data : wire.task,
+        create: async (url, body, options) => {
+          expect(body.expectedTaskVersion).to.equal(wire.task.taskVersion)
+          if (url === `${path}/recommend`) return options.onSuccess(wire.recommend.data)
+          expect(url).to.equal(`${path}/quotes`)
+          expect(body.agentIds).to.deep.equal(wire.quotes.data.quotes.map(q => q.agentId))
+          keys.push(options.headers['Idempotency-Key'])
+          return wire.quotes.data
+        }
+      } })
+    await data.loadTaskRecommendations()
+    const props = () => ({ tasks: [selectedTask.value], selectedTask: selectedTask.value, taskBudget: data.budget.value,
+      assigneeCandidates: data.assigneeCandidates.value, recommendedAgents: data.recommendedAgents.value,
+      recommendationState: data.recommendationState.value })
+    const wrapper = mount(BountyPanel, { global: { stubs }, props: {
+      ...props(), embeddedHall: true, identityScope: 'owner', authorizationGeneration: 1, canAssign: data.canAssign,
+      abilityText: () => '', formatTime: v => v, portraitName: a => a.displayName, portraitStyle: () => ({}),
+      taskStateClass: () => '', taskStatusText: () => '', taskStatusCount: () => 1, taskStatusFilters: []
+    } })
+    try {
+      wrapper.vm.openTask(selectedTask.value); await Vue.nextTick()
+      const events = () => wrapper.emitted('request-budgets')
+      const confirm = () => wrapper.get('.matter-primary-action')
+      const fetchPrice = async () => {
+        await data.requestBudgets(...events().at(-1)); await wrapper.setProps(props())
+        expect(data.budget.value.state).to.equal('READY')
+      }
+      await fetchPrice()
+      expect(data.recommendationState.value.state).to.equal('NO_MATCH')
+      expect(wrapper.get('.matter-assignee-row').text()).to.include('暂无推荐，可手选')
+      const cards = wrapper.findAll('.matter-candidate-card')
+      expect(cards).to.have.length(2)
+      for (const card of cards) {
+        expect(card.attributes('aria-pressed')).to.equal('false')
+        expect(card.text()).to.include('本次固定报价 1文')
+      }
+      expect(confirm().element.disabled).to.equal(true)
+      const original = data.budget.value.quotesByAgentId
+      wire = installed
+      await wrapper.get('.matter-recommend-again').trigger('click')
+      expect(wrapper.emitted('refresh-recommendation')).to.have.length(1)
+      await data.loadTaskRecommendations(selectedTask.value, { refresh: true }); await wrapper.setProps(props())
+      expect(data.recommendationState.value.state).to.equal('READY')
+      const match = data.recommendedAgents.value[0]
+      expect(match.recommendationEvidence[0].kind).to.equal('INSTALLED_SKILL')
+      expect(confirm().text()).to.equal(`确认由${match.displayName}承办`)
+      expect(events()).to.have.length(1); expect(data.budget.value.quotesByAgentId).to.equal(original)
+      await wrapper.get('.matter-quote button').trigger('click')
+      expect(events().at(-1)[2]).to.equal('renew'); await fetchPrice()
+      expect(data.budget.value.quotesByAgentId.get(match.agentId).quoteId).not.to.equal(original.get(match.agentId).quoteId)
+      expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 1文')
+      // The confirmed requirement is a different version even with the same two Agents.
+      wire = priced
+      expect(await data.loadTaskDetail(selectedTask.value, { minimumTaskVersion: '1' })).to.equal(true)
+      await data.loadTaskRecommendations(); await wrapper.setProps(props())
+      expect(confirm().element.disabled).to.equal(true)
+      expect(wrapper.text()).not.to.include('本次固定报价 1文')
+      expect(events()).to.have.length(3); await fetchPrice()
+      expect(new Set(keys).size).to.equal(3)
+      expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 7文')
+      expect(wrapper.emitted('assign-task')).to.equal(undefined)
+      await confirm().trigger('click')
+      expect(wrapper.emitted('assign-task')).to.have.length(1)
+      const [task, chosen] = wrapper.emitted('assign-task')[0]
+      expect(task.taskVersion).to.equal('1'); expect(chosen.agentId).to.equal(match.agentId)
+      expect(chosen.taskQuote).to.deep.equal(priced.quotes.data.quotes.find(q => q.agentId === chosen.agentId))
+    } finally { wrapper.unmount(); data.dispose() }
+  })
   for (const [fixture, wen] of [['hall-pair', '7'], ['hall-inline', '4']]) {
     const read = prefix => JSON.parse(readFileSync(new URL(`./fixtures/billing/${prefix}${fixture}.json`, import.meta.url), 'utf8'))
     it(`withdraws ${fixture} after explicit renewal and requires a fresh price and consent after re-enable`, async () => {
