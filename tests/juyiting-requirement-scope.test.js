@@ -61,6 +61,51 @@ describe('published delivery scope form and actual edit consumer', () => {
     expect(calls[0].body).to.deep.equal(expected)
     expect(wrapper.emitted('saved')).to.have.length(1); expect(document.querySelector('dialog')).to.equal(null)
   })
+  it('uses the saved sentence only as an editable draft and sends no guessed scope or inputs', async () => {
+    const text = '核对通知：读书会由周五改到周六'
+    const view = { ...initial(), description: text, attachments: [], scopeOptions: [{ ...initial().scopeOptions[0], fields: {} }] }
+    const writes = []
+    const api = { get: async () => fresh(view), put: async (_, body) => {
+      writes.push(fresh(body))
+      return { ...view, taskVersion: '1', requirementRevision: '2', confirmedScope: fresh(body.scopeConfirmation) }
+    } }
+    const Editor = compile('HallRequirementEditor', { ...scopeHelpers, agentApi: api, useHallRequirementEdit, requirementPickerMaterials,
+      HallMaterialPicker: { render: () => null }, HallRequirementScopeFields: ScopeFields })
+    wrapper = mount(Editor, { props: { task: { id: '1', description: 'stale' }, enabled: true }, attachTo: document.body })
+    await wrapper.vm.open('scope'); await flushPromises()
+    const root = document.querySelector('dialog'), select = root.querySelector('select')
+    expect(select.value).to.equal('')
+    expect(root.querySelector('textarea')).to.equal(null)
+    select.selectedIndex = 1; select.dispatchEvent(new window.Event('change')); await Vue.nextTick()
+    const acceptance = root.querySelector('textarea'), consent = root.querySelector('.scope-check input')
+    expect(acceptance.value).to.equal(text)
+    expect(consent.checked).to.equal(false)
+    expect(root.querySelector('.requirement-edit-save').disabled).to.equal(true)
+    expect(writes).to.be.empty
+    consent.click(); await Vue.nextTick(); root.querySelector('.requirement-edit-save').click(); await flushPromises()
+    expect(writes).to.have.length(1)
+    expect(writes[0].scopeConfirmation.acceptanceText).to.equal(text)
+    expect(writes[0].scopeConfirmation.workItems[0]).to.deep.include({ parameters: {}, deliverables: {}, inputRefs: [], dependsOn: [] })
+    expect(wrapper.emitted('saved')).to.have.length(1)
+  })
+  it('respects prior criteria, does not copy titles, truncate text or seed ordinary description edits', async () => {
+    let view
+    const Editor = compile('HallRequirementEditor', { ...scopeHelpers, agentApi: { get: async () => view }, useHallRequirementEdit, requirementPickerMaterials,
+      HallMaterialPicker: { render: () => null }, HallRequirementScopeFields: ScopeFields })
+    wrapper = mount(Editor, { props: { task: { id: '1' }, enabled: true }, attachTo: document.body })
+    for (const [field, description, prior, expected] of [
+      ['scope', '另外的正文', payload(), payload().acceptanceText], ['scope', null, null, ''], ['scope', '   ', null, ''],
+      ['scope', '文'.repeat(20001), null, ''], ['description', '不自动同步', null, '']
+    ]) {
+      view = { ...initial(), description, confirmedScope: prior }
+      await wrapper.vm.open(field); await flushPromises()
+      const root = document.querySelector('dialog'), select = root.querySelector('select')
+      if (!prior) { select.selectedIndex = 1; select.dispatchEvent(new window.Event('change')); await Vue.nextTick() }
+      expect(root.querySelector('.requirement-scope > label textarea').value).to.equal(expected)
+      expect(root.querySelector('.requirement-scope > .scope-check input').checked).to.equal(false)
+      root.querySelector('.requirement-edit-close').click(); await Vue.nextTick()
+    }
+  })
   it('focuses the incomplete field, clears its hint on edit, and requires fresh consent', async () => {
     const writes = []
     const Editor = compile('HallRequirementEditor', { ...scopeHelpers, agentApi: { get: async () => initial(), put: async (...args) => writes.push(args) },
@@ -71,6 +116,9 @@ describe('published delivery scope form and actual edit consumer', () => {
     select.selectedIndex = 1; select.dispatchEvent(new window.Event('change')); await Vue.nextTick()
     const consent = root.querySelector('.requirement-scope > .scope-check input')
     const submit = root.querySelector('.requirement-edit-save')
+    const criteria = root.querySelector('.requirement-scope > label textarea')
+    expect(criteria.value).to.equal(initial().description)
+    criteria.value = ''; criteria.dispatchEvent(new window.Event('input')); await Vue.nextTick()
     for (const [control, value, message] of [
       [root.querySelector('fieldset input:not([type=checkbox])'), '800', '请填写此项。'],
       [root.querySelector('.requirement-scope > label textarea'), '列出三条结论', '请填写验收要求。']

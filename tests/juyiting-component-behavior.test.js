@@ -1989,8 +1989,70 @@ describe('JuyiHall component behavior', () => {
   // Captured from TeamDeliveryCanaryTest.indexedOrdinaryManagedInstallToSignedQuote.
   // Discovery and quote order differ; only the quote belonging to the selected Agent may travel on confirmation.
   for (const [fixture, wen] of [['hall-pair', '7'], ['hall-inline', '4']]) {
+    const read = prefix => JSON.parse(readFileSync(new URL(`./fixtures/billing/${prefix}${fixture}.json`, import.meta.url), 'utf8'))
+    it(`withdraws ${fixture} after explicit renewal and requires a fresh price and consent after re-enable`, async () => {
+      const initial = read(''), disabled = read('off-'), restored = read('on-')
+      const { task } = initial, keys = []
+      let wire = initial
+      const data = useHallData({ selectedTask: Vue.ref(task), selectedAgent: Vue.ref(null), identityScope: 'owner',
+        authorizationGeneration: 1, normalizeStatus: v => v, log: { warn () {} }, agentApi: {
+          get: async url => url.endsWith('/assignee-candidates') ? wire.candidates.data : wire.task,
+          create: async (url, body, options) => {
+            if (url.endsWith('/recommend')) return options.onSuccess(wire.recommend.data)
+            expect(url).to.equal(`/tasks/${task.id}/quotes`)
+            expect(body.agentIds).to.deep.equal(wire.quotes.data.quotes.map(q => q.agentId))
+            keys.push(options.headers['Idempotency-Key'])
+            return wire.quotes.data
+          }
+        } })
+      await data.loadTaskRecommendations()
+      const props = () => ({ taskBudget: data.budget.value, assigneeCandidates: data.assigneeCandidates.value,
+        recommendedAgents: data.recommendedAgents.value, recommendationState: data.recommendationState.value })
+      const wrapper = mount(BountyPanel, { global: { stubs }, props: {
+        embeddedHall: true, tasks: [task], selectedTask: task, identityScope: 'owner', authorizationGeneration: 1,
+        ...props(), canAssign: data.canAssign, abilityText: () => '', formatTime: v => v, portraitName: a => a.displayName,
+        portraitStyle: () => ({}), taskStateClass: () => '', taskStatusText: () => '', taskStatusCount: () => 1, taskStatusFilters: []
+      } })
+      try {
+        wrapper.vm.openTask(task); await Vue.nextTick()
+        const events = () => wrapper.emitted('request-budgets')
+        const fetchPrice = async () => {
+          await data.requestBudgets(...events().at(-1)); await wrapper.setProps(props())
+        }
+        const renew = async () => {
+          await wrapper.get('.matter-quote button').trigger('click')
+          expect(events().at(-1)[2]).to.equal('renew')
+          await fetchPrice()
+        }
+        const confirm = () => wrapper.get('.matter-primary-action')
+        await fetchPrice()
+        expect(wrapper.get('.matter-quote').text()).to.include(`本次固定报价 ${wen}文`)
+        wire = disabled
+        await renew()
+        expect(confirm().element.disabled).to.equal(true)
+        expect(wrapper.text()).not.to.include('本次固定报价')
+        await data.loadTaskRecommendations(task, { refresh: true }); await wrapper.setProps(props())
+        expect(data.recommendationState.value.state).to.equal('NO_MATCH')
+        expect(wrapper.get('.matter-quote').text()).to.include('当前候选人均暂不能承办')
+        await wrapper.get('.matter-recommend-again').trigger('click')
+        wire = restored
+        await data.loadTaskRecommendations(task, { refresh: true }); await wrapper.setProps(props())
+        expect(data.recommendationState.value.state).to.equal('READY')
+        expect(events()).to.have.length(2)
+        expect(confirm().element.disabled).to.equal(true)
+        await renew()
+        expect(keys).to.have.length(3); expect(new Set(keys).size).to.equal(3)
+        expect(confirm().element.disabled).to.equal(false)
+        expect(wrapper.emitted('assign-task')).to.equal(undefined)
+        await confirm().trigger('click')
+        const [, agent] = wrapper.emitted('assign-task')[0]
+        const current = restored.quotes.data.quotes.find(q => q.agentId === agent.agentId)
+        expect(agent.taskQuote).to.deep.equal(current)
+        expect(current.quoteId).not.to.equal(initial.quotes.data.quotes.find(q => q.agentId === agent.agentId).quoteId)
+      } finally { wrapper.unmount(); data.dispose() }
+    })
     it(`shows the confirmed ${fixture} recommendation and forwards its ${wen} wen quote only on explicit confirmation`, async () => {
-      const { task, candidates, recommend, quotes } = JSON.parse(readFileSync(new URL(`./fixtures/billing/${fixture}.json`, import.meta.url), 'utf8'))
+      const { task, candidates, recommend, quotes } = read('')
       for (const envelope of [candidates, recommend, quotes]) {
         expect(envelope.protocolVersion).to.equal(1)
         expect(envelope.code).to.equal('E0')

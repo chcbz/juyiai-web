@@ -97,6 +97,11 @@ const open = async (name, resolveTrigger) => {
   title.value = snapshot.value.title; description.value = snapshot.value.description || ''
   materials.value = requirementPickerMaterials(snapshot.value.attachments)
   scopeModel.value = scopeDraft(snapshot.value.confirmedScope)
+  // Seed once on open. Editing or clearing the draft must never restore it or imply consent.
+  if (direct.value && !snapshot.value.confirmedScope) {
+    const text = description.value.trim()
+    if (text.length <= 20000) scopeModel.value.acceptanceText = text
+  }
   if (name === 'files') { await nextTick(); picker.value?.open(returnFocus()) } else await showDialog()
 }
 const close = () => { if (busy.value) return; dialog.value?.close(); dialogOpen.value = false; const target = returnFocus(); if (target?.isConnected) target.focus() }

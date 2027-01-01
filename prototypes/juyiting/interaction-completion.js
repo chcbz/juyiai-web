@@ -790,6 +790,8 @@ function matterScopeNotice(){
 }
 function matterScopeEditor(task,direct){
  const prior=task.confirmedScope;
+ const description=(task.description||'').trim();
+ const acceptance=prior?.acceptance??(direct&&description.length<=20000?description:'');
  const files=(task.files||[]).map(id=>`<label class="scope-tick"><input type="checkbox" data-scope-file value="${esc(id)}" ${prior?.files?.includes(id)?'checked':''}><span>${esc(asset(id)?.name||'资料')} · 版本 ${esc(asset(id)?.version||1)}</span></label>`).join('');
  const unavailable=matterScopeNotice();
  const content=unavailable?`<p role="status" tabindex="-1">${unavailable}${direct?'':'仍可保存需求。'}</p>`:`
@@ -797,7 +799,7 @@ function matterScopeEditor(task,direct){
   <div data-scope-extra hidden>
    <label data-scope-volume hidden>交付字数<input data-scope-quantity inputmode="numeric" value="${esc(prior?.quantity||'')}" placeholder="填写字数"></label>
    ${files?`<fieldset><legend>使用哪些资料？</legend>${files}</fieldset>`:''}
-   <label>验收要求<textarea data-scope-acceptance rows="2" placeholder="怎样算完成？">${esc(prior?.acceptance||'')}</textarea></label>
+   <label>验收要求<textarea data-scope-acceptance maxlength="20000" rows="2" placeholder="怎样算完成？">${esc(acceptance)}</textarea></label>
    <label class="scope-tick scope-consent"><input type="checkbox" data-scope-consent><span>我已核对，按此范围估价</span></label>
   </div>`;
  return direct?`<section class="matter-scope-fields">${content}</section>`:`<details class="matter-scope-fields"><summary>交付范围（选填）</summary>${content}</details>`;
