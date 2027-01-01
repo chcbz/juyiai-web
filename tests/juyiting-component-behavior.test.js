@@ -1728,6 +1728,9 @@ describe('JuyiHall component behavior', () => {
       expect(wrapper.find('.recommendation-understanding').exists()).to.equal(false)
       expect(wrapper.find('.matter-recommendation button').exists()).to.equal(false)
       await wrapper.setProps({ recommendationState: { state: 'DEGRADED', result: { retrievalMode: 'UNAVAILABLE' } }, recommendedAgents: agents.slice(3) })
+      expect(wrapper.get('.matter-assignee-row').text()).to.include('暂不能推荐，可手选')
+      expect(wrapper.find('.matter-recommendation').exists()).to.equal(false)
+      await wrapper.setProps({ recommendationState: { state: 'DEGRADED', result: { ...state.result, retrievalMode: 'LEXICAL_ONLY' } }, recommendedAgents: agents })
       expect(wrapper.get('.recommendation-status').text()).to.include('仍可查看候选并手动选择')
       for (const state of ['ERROR', 'STALE']) {
         await wrapper.setProps({ recommendationState: { state, result: null } })
@@ -4881,6 +4884,44 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
     }
     it(`submits a short home request, scopes and quotes it, then checks the same assignment (${layout})`, () => exerciseQuickRequest(false))
     it(`recovers the same short home request after skill installation without reposting or auto-renewing (${layout})`, () => exerciseQuickRequest(true))
+
+    it(`keeps manual offers during a search outage and recovers without requoting (${layout})`, async () => {
+      const ready = JSON.parse(readFileSync(new URL('./fixtures/billing/hall-supply/two-installed.json', import.meta.url), 'utf8'))
+      const result = ready.recommend.data
+      const reason = '未检索到该候选的相关能力依据。'
+      const unavailable = { ...ready, recommend: { ...ready.recommend, data: { ...result, state: 'DEGRADED', retrievalMode: 'UNAVAILABLE',
+        degradedReasons: ['CAPABILITY_INDEX_INCOMPLETE'], recommendations: result.recommendations.map(row => ({ ...row, reason, evidence: [] })) } } }
+      const { task, data, wrapper, counts, changeSupply } = await pendingHall(layout, unavailable)
+      const row = () => wrapper.get('.matter-assignee-row')
+      const confirm = () => wrapper.get('.matter-primary-action')
+      try {
+        await flushPromises(); await wrapper.vm.$.setupState.openPendingTaskDetail(task); await flushPromises()
+        expect(counts()).to.deep.equal([1, 1, 1])
+        expect(row().text()).to.include('暂不能推荐，可手选').and.not.include('默认推荐')
+        expect(wrapper.findAll('.matter-recommend-again')).to.have.length(1)
+        expect(wrapper.find('.matter-recommendation').exists()).to.equal(false)
+        expect(wrapper.text()).not.to.include(reason).and.not.include('CAPABILITY_INDEX_INCOMPLETE')
+        const cards = wrapper.findAll('.matter-candidate-card')
+        expect(cards).to.have.length(2)
+        for (const card of cards) expect(card.text()).to.include('本次固定报价 4文')
+        expect(confirm().element.disabled).to.equal(true)
+        const quotes = data.budget.value.quotesByAgentId
+        await cards.find(card => card.get('strong').text() === 'Agent-b').trigger('click')
+        expect(row().text()).to.include('已选承办').and.include('Agent-b')
+        expect(wrapper.text()).not.to.include(reason)
+        expect(confirm().element.disabled).to.equal(false)
+        expect(counts()).to.deep.equal([1, 1, 1])
+        changeSupply(ready)
+        await row().get('.matter-recommend-again').trigger('click'); await flushPromises()
+        expect(counts()).to.deep.equal([2, 2, 1])
+        expect(data.budget.value.quotesByAgentId).to.equal(quotes)
+        expect(wrapper.find('.matter-recommend-again').exists()).to.equal(false)
+        expect(row().text()).to.include('已选承办').and.include('Agent-b')
+        expect(wrapper.findAll('.matter-candidate-card')).to.have.length(2)
+        expect(wrapper.get('.matter-selected-reason').text()).to.equal(result.recommendations[1].reason)
+        expect(confirm().text()).to.include('Agent-b')
+      } finally { wrapper.unmount(); data.dispose() }
+    })
 
     it(`recovers an interrupted first detail read from the pending order without replaying its quote (${layout})`, async () => {
       const wire = JSON.parse(readFileSync(new URL('./fixtures/billing/hall-supply/before-confirm.json', import.meta.url), 'utf8'))

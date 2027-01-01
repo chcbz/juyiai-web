@@ -6,7 +6,7 @@
   let stage = 'READY', alternatives = null;
   let removed = params.get('selectionLost') === '1' ? '吴用' : '';
   let manual = removed;
-  const labels = { LOADING:'推荐中', READY:'推荐完成', NO_MATCH:'暂无合适推荐', NO_CANDIDATES:'暂无可承办候选', ERROR:'推荐暂不可用', STALE:'推荐已过期' };
+  const labels = { LOADING:'推荐中', READY:'推荐完成', UNAVAILABLE:'推荐暂不可用', NO_MATCH:'暂无合适推荐', NO_CANDIDATES:'暂无可承办候选', ERROR:'推荐暂不可用', STALE:'推荐已过期' };
   if (labels[params.get('recommendationState')]) stage = params.get('recommendationState');
   // Local fixtures only. One visible candidate set, one intent; retry preserves its identity.
   let budget = null, sequence = 0, rejectOnce = params.get('confirmState') === 'QUOTE_UNAVAILABLE';
@@ -110,8 +110,8 @@
     const price = batch || (noneEligible ? '当前候选人均暂不能承办' : selected ? quote(selectedAgent) : '');
     const action = budget?.status === 'ERROR' ? '<button type="button" data-budget-retry>重试报价</button>' :
       ['RECHECKED','REJECTED','UNAVAILABLE','AVAILABLE'].includes(budget?.status) ? '<button type="button" data-budget-renew>重新取价</button>' : '';
-    const prompt = !candidates.length ? '暂无可选承办人' : manual ? '请重新选择承办人' : stage === 'NO_MATCH' ? '暂无推荐，可手选' : stage === 'LOADING' ? '正在推荐…' : noPrice ? '暂无可用报价' : '请选择承办人';
-    const refresh = (['NO_MATCH','NO_CANDIDATES'].includes(stage) || ((needsCheck || noPrice) && stage === 'READY')) ? '<button type="button" class="matter-recommend-again" data-model-retry>重新推荐</button>' : '';
+    const prompt = !candidates.length ? '暂无可选承办人' : manual ? '请重新选择承办人' : stage === 'UNAVAILABLE' ? '暂不能推荐，可手选' : stage === 'NO_MATCH' ? '暂无推荐，可手选' : stage === 'LOADING' ? '正在推荐…' : noPrice ? '暂无可用报价' : '请选择承办人';
+    const refresh = (['NO_MATCH','NO_CANDIDATES','UNAVAILABLE'].includes(stage) || ((needsCheck || noPrice) && stage === 'READY')) ? '<button type="button" class="matter-recommend-again" data-model-retry>重新推荐</button>' : '';
     const reason = a => stage === 'READY' && a.reason ? `<small>${a.reason}</small>` : '';
     const same = title === description, editable = canEditMatterRequirement();
     const edits = `<span class="matter-short-edits">${button('改标题','complete-edit-requirement','class="matter-edit-button" data-field="title"')}${button('改描述','complete-edit-requirement','class="matter-edit-button" data-field="description"')}</span>`;
@@ -119,7 +119,7 @@
     card.innerHTML = `<div class="matter-advice-heading"><span>事项进展</span><strong>待承办</strong></div>
       <div class="matter-edit-row${same?' matter-short-request':''}"><h3>${esc(title)}</h3>${editable?(same?edits:matterEditButton('title','修改事项标题')):''}</div>
       ${same?'':`<div class="matter-edit-row matter-description-row"><p class="matter-request">${esc(description)}</p>${editable?matterEditButton('description','修改需求描述'):''}</div>`}
-      <dl><div><dt>${selected?(manual?'已选承办':'默认推荐'):'承办人'}</dt><dd>${selected || prompt}${refresh}</dd></div>
+      <dl><div><dt>${selected?(manual?'已选承办':'默认推荐'):'承办人'}</dt><dd aria-live="polite">${selected || prompt}${refresh}</dd></div>
       ${selectedAgent?`<div><dt>所属用户 / 当前状态</dt><dd>${selectedAgent.mine?'我的':'外部'} · ${selectedAgent.status}</dd></div>`:''}
       <div><dt>资料 / 成果</dt><dd data-model-resources>${state.task.files.length} 份资料 · 0 份成果引用</dd></div></dl>
       ${selectedAgent?(stage==='NO_MATCH'?'<small>未检索到该候选的相关能力依据。</small>':reason(selectedAgent)):''}

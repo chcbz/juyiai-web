@@ -180,7 +180,7 @@
                   <dl v-else-if="!teamExclusive">
                     <div class="matter-assignee-row">
                       <dt>{{ assigneeLabel }}</dt>
-                      <dd>{{ assigneeSummary }}<button
+                      <dd aria-live="polite">{{ assigneeSummary }}<button
                         v-if="!isFundedTask(detailTask) && hasTaskAction(detailTask, 'ASSIGN') && showRecommendAgain"
                         type="button" class="matter-recommend-again"
                         :disabled="requirementEditBusy || pointAndStartBusy || Boolean(pointAndStartForDetail)"
@@ -190,7 +190,7 @@
                     <div v-if="matterAgent"><dt>所属用户 / 当前状态</dt><dd>{{ assigneeProviderText(matterAgent) }} · {{ assigneeAvailabilityText(matterAgent) }}</dd></div>
                     <div><dt>资料 / 成果</dt><dd>{{ matterResourceSummary?.taskId === String(detailTask.id) ? (['completed', 'archived'].includes(detailTask.status) ? `${matterResourceSummary.materials} 份资料 · 成果见验收记录` : `${matterResourceSummary.materials} 份资料 · ${matterResultCount ?? matterResourceSummary.outputs} 份${matterResultCount == null ? '成果引用' : '成果'}`) : '见下方资料与成果' }}</dd></div>
                   </dl>
-                  <p v-if="!teamExclusive && !recoveringAssignment && hasTaskAction(detailTask, 'ASSIGN') && matterAgent?.recommendationReason" class="matter-selected-reason">{{ matterAgent.recommendationReason }}</p>
+                  <p v-if="!teamExclusive && !recoveringAssignment && hasTaskAction(detailTask, 'ASSIGN') && !manualOnly && matterAgent?.recommendationReason" class="matter-selected-reason">{{ matterAgent.recommendationReason }}</p>
                   <button v-if="canEditRequirement" type="button" class="matter-edit-button matter-scope-trigger" :disabled="requirementEditBusy" @click="requirementEditor?.open('scope')">确认交付范围</button>
                   <p v-if="canEditRequirement && scopeNotice" class="matter-scope-notice" role="status">{{ scopeNotice }}</p>
                   <HallInitialAction v-if="!teamExclusive && !recoveringAssignment && budgetTarget" :key="JSON.stringify([identityScope, authorizationGeneration, detailTask.id, detailTask.taskVersion, budgetTarget])"
@@ -231,7 +231,7 @@
                 </section>
                 <template v-if="embeddedHall && !teamExclusive && !recoveringAssignment">
                   <template v-if="hasTaskAction(detailTask, 'ASSIGN')">
-                  <section v-if="['LOADING', 'ERROR', 'STALE', 'DEGRADED'].includes(recommendationState.state)" class="matter-recommendation" :aria-busy="recommendationState.state === 'LOADING'" aria-label="智能推荐" aria-live="polite">
+                  <section v-if="!manualOnly && ['LOADING', 'ERROR', 'STALE', 'DEGRADED'].includes(recommendationState.state)" class="matter-recommendation" :aria-busy="recommendationState.state === 'LOADING'" aria-label="智能推荐" aria-live="polite">
 
                     <div class="recommendation-status" role="status">
                       <span v-if="recommendationState.state === 'LOADING'" class="recommendation-spinner" aria-hidden="true" />
@@ -267,7 +267,7 @@
                           <strong>{{ agentDisplayName(agent) }}</strong>
                           <small>{{ assigneeProviderText(agent) }} · {{ assigneeAvailabilityText(agent) }}</small>
                           <small v-for="hit in agent.recommendationEvidence" :key="hit.id">{{ hit.label }}</small>
-                          <small v-if="!sharedNoMatch && agent.recommendationReason">{{ agent.recommendationReason }}</small>
+                          <small v-if="!manualOnly && !sharedNoMatch && agent.recommendationReason">{{ agent.recommendationReason }}</small>
                           <small v-if="currentBudget?.state === 'READY' && !isFundedTask(detailTask) && !sharedCapabilityMismatch">{{ taskQuoteText(currentBudget.quotesByAgentId.get(agent.agentId)) }}</small>
                         </span>
                         <span class="matter-candidate-check" aria-hidden="true">{{ matterAgent?.agentId === agent.agentId ? '✓' : '' }}</span>
@@ -843,7 +843,8 @@ const assigneeSummary = computed(() => {
   if (props.recommendationState.state === 'LOADING') return '正在推荐…'
   if (matterCandidateId.value && matterCandidates.value.length) return '请重新选择承办人'
   if (props.recommendationState.state === 'NO_MATCH' && matterCandidates.value.length) return '暂无推荐，可手选'
-  return allQuotesUnavailable.value ? '暂无可用报价' : '请选择承办人'
+  if (allQuotesUnavailable.value) return '暂无可用报价'
+  return manualOnly.value ? '暂不能推荐，可手选' : '请选择承办人'
 })
 const showMatterCandidates = computed({
   get: () => matterCandidateExpansion.value ?? (!matterAgent.value && props.recommendationState.state !== 'LOADING'),
@@ -937,7 +938,11 @@ const confirmAgentLabel = computed(() => {
   if (allQuotesUnavailable.value) return '暂不能确认承办'
   return matterAgent.value ? `确认由${agentDisplayName(matterAgent.value)}承办` : '请选择承办人'
 })
+// A failed search says nothing about a candidate's abilities or their independent quote.
+const manualOnly = computed(() => !isFundedTask(detailTask.value) && matterCandidates.value.length > 0 &&
+  props.recommendationState.state === 'DEGRADED' && props.recommendationState.result?.retrievalMode === 'UNAVAILABLE')
 const showRecommendAgain = computed(() =>
+  manualOnly.value ||
   ['NO_MATCH', 'NO_CANDIDATES'].includes(props.recommendationState.state) ||
   (props.recommendationState.state === 'READY' && (currentBudget.value?.state === 'CHECK_CANDIDATES' || allQuotesUnavailable.value)))
 const refreshAssignees = () => {
