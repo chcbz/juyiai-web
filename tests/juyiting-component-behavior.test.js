@@ -4675,6 +4675,54 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
   })
 
   for (const layout of ['portrait-command', 'landscape-map']) {
+    it(`recovers an interrupted first detail read from the pending order without replaying its quote (${layout})`, async () => {
+      const wire = JSON.parse(readFileSync(new URL('./fixtures/billing/hall-supply/before-confirm.json', import.meta.url), 'utf8'))
+      const task = { ...wire.task, title: '核对活动通知', requiredAbilities: [] }
+      const counters = { panelHelpers: await import('../src/composables/juyiting/useHallPanels.js') }
+      const mocks = createActualHallMocks({ mode: Vue.ref(layout), mounts: { library: 0, archive: 0 }, counters, actualBountyPanel: BountyPanel })
+      const originalData = mocks.useHallData, originalGlobal = mocks.useGlobalStore
+      mocks.useGlobalStore = () => ({ ...originalGlobal(), user: { id: 'owner-a', tenantId: 'tenant-a' } })
+      mocks.useApiStore = () => ({ oauthClientId: 'client-a', authorizationGeneration: 1, token: async () => {} })
+      let data, reads = 0, recommendations = 0, quotes = 0
+      mocks.useHallData = bindings => {
+        const base = originalData(bindings)
+        data = useHallData({ ...bindings, agentApi: {
+          get: async url => {
+            if (url.endsWith('/assignee-candidates')) return wire.candidates.data
+            expect(url).to.equal(`/tasks/${task.id}`)
+            if (++reads === 1) throw new Error('offline')
+            return task
+          },
+          create: async (url, body, options) => {
+            expect(body.expectedTaskVersion).to.equal(task.taskVersion)
+            if (url.endsWith('/quotes')) { quotes++; return wire.quotes.data }
+            expect(url).to.equal(`/tasks/${task.id}/recommend`)
+            recommendations++; options.onSuccess(wire.recommend.data)
+          }
+        } })
+        for (const field of ['loadTaskDetail', 'loadTaskRecommendations', 'recommendedAgents', 'recommendationState',
+          'assigneeCandidates', 'canAssign', 'budget', 'requestBudgets', 'clearBudget']) base[field] = data[field]
+        return base
+      }
+      const wrapper = mount(loadActualJuyiHall(mocks), { attachTo: document.body, global: { stubs } })
+      try {
+        await flushPromises()
+        await wrapper.vm.$.setupState.openPendingTaskDetail(task); await flushPromises()
+        expect([reads, recommendations, quotes]).to.deep.equal([1, 0, 1])
+        expect(wrapper.get('.matter-recommendation').text()).to.include('重新推荐')
+        expect(wrapper.findAll('.matter-candidate-card')).to.have.length(2)
+        expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(true)
+        await wrapper.get('.matter-recommendation button').trigger('click'); await flushPromises()
+        expect([reads, recommendations, quotes]).to.deep.equal([2, 1, 1])
+        expect(wrapper.find('.matter-recommendation').exists()).to.equal(false)
+        expect(wrapper.get('.matter-assignee-row').text()).to.include('默认推荐')
+        expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 1文')
+        expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(false)
+      } finally { wrapper.unmount(); data.dispose() }
+    })
+  }
+
+  for (const layout of ['portrait-command', 'landscape-map']) {
     it(`loads the task list when returning from a direct home detail (${layout})`, async () => {
       const mode = Vue.ref(layout)
       const counters = { panelHelpers: await import('../src/composables/juyiting/useHallPanels.js') }

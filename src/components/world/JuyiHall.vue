@@ -1719,11 +1719,11 @@ const selectTask = async (task, { fromTaskList = false } = {}) => {
   selectedTask.value = task
   if (task) {
     const identity = hallIdentityScope.value, generation = apiStore.authorizationGeneration
-    // This handler receives list summaries; full create/overview/save receipts
-    // use their existing detail paths without another read.
-    if (!await loadTaskDetail(task)) return false
+    // On pending orders the recommendation owns the detail read, including its retry state.
+    const pending = projectHallTask({ task }).actions.includes('ASSIGN')
+    if (!pending && !await loadTaskDetail(task)) return false
     if (identity !== hallIdentityScope.value || generation !== apiStore.authorizationGeneration || selectedTask.value?.id !== task.id) return false
-    await loadTaskRecommendations(selectedTask.value)
+    await loadTaskRecommendations(selectedTask.value, { refresh: pending })
     markRecommendedAgents(recommendedAgents.value.filter(agent => agent.recommendationEvidence?.length))
   } else if (returningToList && !fromTaskList) {
     // Overview opens an exact detail without loading the underlying list.
