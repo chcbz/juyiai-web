@@ -173,12 +173,15 @@ describe('five fixes poll lifecycle and projection hints', () => {
   })
   it('shows authoritative current and historical deliveries without fetching their conversation history', async () => {
     const h = acceptanceHarness(); let wrapper
-    const item = { artifactId: 'artifact', artifactVersion: '2', displayRole: 'RESULT', purpose: '固定版本成果', unavailableReason: null }
+    const item = { artifactId: 'artifact', artifactVersion: '2', displayRole: 'RESULT', purpose: 'result', unavailableReason: null,
+      display: { title: '固定版本成果', contentMimeType: 'text/plain', contentByteLength: 12, unavailableReason: null } }
     const context = { currentDelivery: { summary: '当前正式交付', items: [item], allowedActions: ['ACCEPT'] },
-      history: [{ deliveryId: 'old', summary: '原正式交付', state: 'SUPERSEDED', items: [] }] }
+      history: [{ deliveryId: 'old', summary: '原正式交付', state: 'CHANGES_REQUESTED', items: [{ ...item, artifactVersion: '1', display: null }] }] }
     try {
       wrapper = mount(h.Panel, { props: { taskId: 'task', identityKey: 'owner-formal', reviewContext: context } }); await settle()
       expect(wrapper.text()).to.include('当前正式交付').and.include('原正式交付').and.include('固定版本成果')
+      expect(wrapper.get('details').text()).to.include('已要求修改').and.include('成果 1 · 版本 1').and.not.include('固定版本成果')
+      expect(wrapper.text()).not.to.include(item.purpose).and.not.to.include('CHANGES_REQUESTED')
       await wrapper.findAll('button').find(button => button.text() === '预览').trigger('click')
       expect(wrapper.emitted('preview-output')).to.deep.equal([[item]])
       await wrapper.findAll('button').find(button => button.text() === '查看成果并验收').trigger('click')
