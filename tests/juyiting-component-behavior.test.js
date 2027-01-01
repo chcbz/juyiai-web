@@ -4539,7 +4539,7 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
     const records = new Map()
     const storage = { getItem: key => records.get(key) ?? null, setItem: (key, value) => records.set(key, value), removeItem: key => records.delete(key) }
     mocks.useHallRequirementCreate = options => useHallRequirementCreate({ ...options, storage, createIdempotencyKey: randomUUID })
-    return storage
+    return { storage, records }
   }
 
   it('rejects stale quick requests before props flush without persisting an intent or posting as the next owner', async () => {
@@ -4550,7 +4550,7 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
     mocks.useGlobalStore = () => globalStore
     mocks.useApiStore = () => apiStore
     const posts = [], response = deferred()
-    const storage = await installQuickForm(mocks)
+    const { storage, records } = await installQuickForm(mocks)
     mocks.agentApi.create = (path, body) => { posts.push({ path, body }); return response.promise }
     mocks.BountyPanel = { template: '<section />', methods: { openTask: () => true } }
     const wrapper = mount(loadActualJuyiHall(mocks), { attachTo: document.body, global: { stubs } })
