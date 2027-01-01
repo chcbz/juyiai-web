@@ -1,5 +1,5 @@
 import { expect } from 'chai'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { flushPromises } from '@vue/test-utils'
 import { readFileSync } from 'node:fs'
 import { webcrypto } from 'node:crypto'
@@ -21,7 +21,17 @@ const setup = (overrides = {}) => {
   const client = useHallDeliveryReview({ api, taskId: task, identityScope: scope, storage, idempotencyKeyFactory: () => 'review-fixture-0001', ...overrides })
   return { client, calls, scope, task, storage }
 }
-const ready = async client => { await client.refresh(); await flushPromises() }
+// Mount starts both the context read and any saved operation lookup. A second
+// refresh or one event-loop turn cannot establish that both have finished.
+const ready = async client => {
+  const pending = () => client.loading.value || client.operation.value.busy
+  if (!pending()) return
+  await new Promise(resolve => {
+    const stop = watch(pending, busy => {
+      if (!busy) { stop(); resolve() }
+    })
+  })
+}
 describe('explicit whole-batch review contract and immutable recovery', () => {
   const prior = Object.getOwnPropertyDescriptor(globalThis, 'crypto')
   before(() => { if (!globalThis.crypto?.subtle) Object.defineProperty(globalThis, 'crypto', { value: webcrypto, configurable: true }) })
@@ -63,7 +73,7 @@ describe('explicit whole-batch review contract and immutable recovery', () => {
     } finally { first.dispose() }
     const reopened = setup({ taskId, storage, api }).client
     try {
-      for (let i = 0; i < 100 && reopened.operation.value.busy; i++) await new Promise(resolve => setTimeout(resolve, 2))
+      await ready(reopened)
       expect(calls).to.have.length(2)
       expect(calls[1]).to.include({ method: 'GET', url: `${path}/request` })
       expect(calls[1].headers).to.deep.equal(calls[0].headers)
@@ -145,6 +155,9 @@ describe('explicit whole-batch review contract and immutable recovery', () => {
         expect([...storage.map.values()]).to.deep.equal([saved])
       }
       await verify(); s.client.dispose(); s = setup({ api, storage })
+      expect(s.client.operation.value.busy).to.equal(true)
+      expect(s.client.canReview.value).to.equal(false)
+      expect(await s.client.resumeOriginal()).to.equal(null)
       await ready(s.client); await verify(); await s.client.checkOriginal(); await verify()
       expect(calls.map(c => c.method)).to.deep.equal(['POST', 'GET', 'GET'])
       expect(calls.slice(1).every(c => c.url.endsWith('/request') && c.headers['Idempotency-Key'] === calls[0].headers['Idempotency-Key'])).to.equal(true)
@@ -276,7 +289,7 @@ describe('explicit whole-batch review contract and immutable recovery', () => {
     } }
     const a = setup({ storage, api }); await ready(a.client); await a.client.openConfirmation(); await a.client.confirmAcceptance(); a.client.dispose()
     const b = setup({ storage, api }); try {
-      await ready(b.client); await flushPromises(); expect(calls.filter(c => c.method === 'POST')).to.have.length(1)
+      await ready(b.client); expect(calls.filter(c => c.method === 'POST')).to.have.length(1)
       expect(calls.some(c => c.method === 'GET' && c.url.endsWith('/request'))).to.equal(true)
       await b.client.resumeOriginal(); const posts = calls.filter(c => c.method === 'POST'); expect(posts).to.have.length(2)
       expect(posts[1].data).to.deep.equal(posts[0].data); expect(posts[1].headers).to.deep.equal(posts[0].headers)
