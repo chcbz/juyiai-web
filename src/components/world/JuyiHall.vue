@@ -2482,14 +2482,15 @@ const {
   identityEpoch: () => apiStore.authorizationGeneration,
   storage: requirementCreateStorage,
   schemaVersion: 2,
-  onCommitted: (receipt, fence) => {
+  onCommitted: async (receipt, fence) => {
     if (!fence.isCurrent()) return false
     tasks.value = [receipt.task, ...tasks.value.filter(task => task.id !== receipt.taskId)]
     selectedTask.value = receipt.task
     markTaskCreated(receipt.task)
     playSuccess()
-    showToast('需求已保存，待承办；确认后才交给好汉办理。')
-    void openPendingTaskDetail(receipt.task)
+    // Navigation failure does not invalidate a committed creation receipt.
+    const opened = await openPendingTaskDetail(receipt.task).catch(() => false)
+    if (!opened && fence.isCurrent()) showToast('需求已保存，请在事项中查看。')
     return true
   }
 })

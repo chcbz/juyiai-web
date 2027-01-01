@@ -116,7 +116,7 @@
     const same = title === description, editable = canEditMatterRequirement();
     const edits = `<span class="matter-short-edits">${button('改标题','complete-edit-requirement','class="matter-edit-button" data-field="title"')}${button('改描述','complete-edit-requirement','class="matter-edit-button" data-field="description"')}</span>`;
     const shared = stage === 'NO_MATCH' && !selected && candidates.length > 1;
-    card.innerHTML = `<div class="matter-advice-heading"><span>事项进展</span><strong>待确认承办</strong></div>
+    card.innerHTML = `<div class="matter-advice-heading"><span>事项进展</span><strong>待承办</strong></div>
       <div class="matter-edit-row${same?' matter-short-request':''}"><h3>${esc(title)}</h3>${editable?(same?edits:matterEditButton('title','修改事项标题')):''}</div>
       ${same?'':`<div class="matter-edit-row matter-description-row"><p class="matter-request">${esc(description)}</p>${editable?matterEditButton('description','修改需求描述'):''}</div>`}
       <dl><div><dt>${selected?(manual?'已选承办':'默认推荐'):'承办人'}</dt><dd>${selected || prompt}${refresh}</dd></div>

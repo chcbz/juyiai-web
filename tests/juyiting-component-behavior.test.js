@@ -4542,6 +4542,39 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
     return { storage, records }
   }
 
+  for (const failure of ['refused', 'exception']) {
+    it(`settles a saved quick request even if opening its detail fails (${failure})`, async () => {
+      const counters = { panelHelpers: await import('../src/composables/juyiting/useHallPanels.js') }
+      const mocks = createActualHallMocks({ mode: Vue.ref('portrait-command'), mounts: { library: 0, archive: 0 }, counters })
+      const globalStore = { ...mocks.useGlobalStore(), user: { tenantId: 'quick-test', id: 'owner' } }
+      const apiStore = { oauthClientId: 'client-a', authorizationGeneration: 1, token: async () => 'test-token' }
+      mocks.useGlobalStore = () => globalStore
+      mocks.useApiStore = () => apiStore
+      const { records } = await installQuickForm(mocks)
+      let posts = 0, opens = 0
+      mocks.agentApi.create = async () => {
+        posts++
+        return { schemaVersion: 2, operationId: 'op-b', taskId: 'task-b', requirementRevision: '1',
+          state: 'COMMITTED', attachments: [], task: { id: 'task-b', status: 'open' } }
+      }
+      mocks.BountyPanel = { template: '<section />', methods: { openTask () {
+        opens++
+        if (failure === 'exception') throw new Error('detail unavailable')
+        return false
+      } } }
+      const wrapper = mount(loadActualJuyiHall(mocks), { attachTo: document.body, global: { stubs } })
+      try {
+        await flushPromises()
+        const form = wrapper.get('.overview-quick-request')
+        await form.get('textarea').setValue('核对通知')
+        form.element.requestSubmit()
+        await new Promise(resolve => setImmediate(resolve))
+        expect([posts, opens, records.size]).to.deep.equal([1, 1, 0])
+        expect(wrapper.get('.toast').text()).to.equal('需求已保存，请在事项中查看。')
+      } finally { wrapper.unmount() }
+    })
+  }
+
   it('rejects stale quick requests before props flush without persisting an intent or posting as the next owner', async () => {
     const counters = { panelHelpers: await import('../src/composables/juyiting/useHallPanels.js') }
     const mocks = createActualHallMocks({ mode: Vue.ref('portrait-command'), mounts: { library: 0, archive: 0 }, counters })
@@ -4789,6 +4822,7 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
         await settle(); expect(store.read().state).to.equal('ABSENT')
         const form = wrapper.get('.overview-quick-request')
         await form.get('textarea').setValue(text); form.element.requestSubmit(); await settle()
+        expect(wrapper.find('.toast').exists()).to.equal(false)
         expect(created).to.deep.equal([{ url: '/tasks/creation-operations/v2', body: { title: text, description: text, requiredAbilities: null, reward: null, attachments: [] } }])
         expect(wrapper.get('.matter-assignee-row').text()).to.include('默认推荐')
         expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 1文')
