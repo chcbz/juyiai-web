@@ -880,6 +880,48 @@ describe('team-2 actual page consumers', () => {
       expect(deps.opened).to.have.length(1)
     } finally { wrapper.unmount() }
   })
+  it('releases recruitment after a text-only edit in another tab and previews only the new revision', async () => {
+    const deps = recruitment(), execute = deps.api.execute
+    deps.api.execute = async req => {
+      const response = await execute(req)
+      if (req.url.endsWith('/options') && deps.state.status === 'SUPERSEDED') return { ...response, taskVersion: '8', requirementRevision: '4' }
+      if (req.url.endsWith('/previews')) return committed(refused)
+      return response
+    }
+    const wrapper = mount(delivery(deps), { props: { ...props(), assignable: true } })
+    try {
+      await flushPromises(); await openDelivery(wrapper)
+      expect(wrapper.emitted('exclusive').at(-1)).to.deep.equal([true])
+      expect(sessionStorage.getItem(`${ownerSlot}:mandate`)).to.equal('m')
+      deps.state.status = 'SUPERSEDED'
+      await wrapper.findAll('button').find(b => b.text() === '刷新招募进展').trigger('click'); await flushPromises()
+      expect(deps.calls.slice(-2).map(r => r.url)).to.deep.equal(['/tasks/t/team/options', '/tasks/t/team/mandates/m'])
+      expect(wrapper.text()).not.to.match(/撤回未使用授权|尚未预占|招募授权已过期/)
+      expect(wrapper.emitted('exclusive').at(-1)).to.deep.equal([false])
+      expect(sessionStorage.getItem(`${ownerSlot}:mandate`)).to.equal(null)
+      expect(deps.calls.every(r => r.method === 'GET')).to.equal(true)
+      await wrapper.get('form select').setValue(template.template)
+      await wrapper.findAll('select')[1].setValue('0')
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      const writes = deps.calls.filter(r => r.method === 'POST')
+      expect(writes.map(r => r.url)).to.deep.equal(['/tasks/t/team/previews'])
+      expect(writes[0].data).to.include({ taskVersion: '8', requirementRevision: '4', mode: 'RECOMMENDED' })
+    } finally { wrapper.unmount() }
+  })
+  it('only looks up a lost mandate preview and releases it on PLAN_STALE after a current read', async () => {
+    const deps = lostOperation(stalePreview()), key = 'mandate-preview-001'
+    sessionStorage.setItem(ownerSlot, JSON.stringify({ op: 'MANDATE_PREVIEW', key }))
+    const wrapper = mount(delivery(deps), { props: { ...props(), assignable: true } })
+    try {
+      await flushPromises()
+      expect(deps.calls.map(r => r.url)).to.deep.equal(['/tasks/t/team/operations/request', '/tasks/t/team/options'])
+      expect(deps.calls[0].headers).to.include({ 'Team-Operation': 'MANDATE_PREVIEW', 'Idempotency-Key': key })
+      expect(deps.calls.every(r => r.method === 'GET')).to.equal(true)
+      expect(wrapper.emitted('exclusive').at(-1)).to.deep.equal([false])
+      expect(sessionStorage.getItem(ownerSlot)).to.equal(null)
+      expect(wrapper.get('section.team > button').text()).to.equal('比较分工办理')
+    } finally { wrapper.unmount() }
+  })
   it('rechecks long mandates at the timer limit without expiring early, and cancels the current slice', async () => {
     const limit = 2147483647, start = Date.now()
     let now = start, timer
