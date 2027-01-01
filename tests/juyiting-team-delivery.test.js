@@ -722,7 +722,11 @@ describe('team-2 actual page consumers', () => {
       expect(reads).to.have.length(3); expect(people).to.equal(1); expect(writes).to.be.empty
       expect(wrapper.get('form select').element.value).to.equal('')
       await wrapper.get('form select').setValue(template.template)
-      expect(wrapper.text()).to.include('新资料').and.include('丙 · 对外接单').and.not.match(/简报|甲 · 对外接单/)
+      const files = wrapper.findAll('select')[1].findAll('option').map(o => o.text())
+      expect(files).to.deep.equal(['请选择资料', '新资料 · 第 4 版'])
+      const choices = wrapper.findAll('.team-preferences select')
+      expect(choices).to.have.length(2)
+      for (const choice of choices) expect(choice.findAll('option').map(o => o.element.value)).to.deep.equal(['', third.agentId])
       await wrapper.findAll('select')[1].setValue('0')
       await wrapper.get('form').trigger('submit'); await flushPromises()
       expect(writes).to.have.length(1)
