@@ -1986,6 +1986,49 @@ describe('JuyiHall component behavior', () => {
     } finally { wrapper.unmount() }
   })
 
+  it('never defaults a priced lexical candidate after its evidence disappears, but keeps manual choice', async () => {
+    const fixture = JSON.parse(readFileSync(new URL('./fixtures/billing/task-recommendation.json', import.meta.url), 'utf8')).data
+    const task = { id: fixture.taskId, status: 'open', taskVersion: fixture.taskVersion }
+    const hit = { id: 'public-skill:1', kind: 'INSTALLED_SKILL', label: '通知核对', description: '核对通知', available: true }
+    let evidence = [hit]
+    const data = useHallData({ selectedTask: Vue.ref(task), selectedAgent: Vue.ref(null), identityScope: 'owner',
+      authorizationGeneration: 1, normalizeStatus: v => v, log: { warn () {} }, agentApi: {
+        get: async url => url.endsWith('/assignee-candidates') ? { items: [], nextAfterAgentId: null } : task,
+        create: async (_, __, options) => options.onSuccess({ ...fixture, state: 'DEGRADED', retrievalMode: 'LEXICAL_ONLY',
+          degradedReasons: ['CAPABILITY_VECTOR_INCOMPLETE'], recommendations: ['甲', '乙'].map((name, i) => ({
+            agent: { ...fixture.recommendations[0].agent, agentId: `a${i}`, name, boundToMe: false, canOperate: false },
+            evidence: i ? evidence : [], reason: i && evidence.length ? '核对通知' : '暂无匹配', gaps: []
+          })) })
+      } })
+    const props = () => ({ assigneeCandidates: data.assigneeCandidates.value, recommendedAgents: data.recommendedAgents.value,
+      recommendationState: data.recommendationState.value })
+    await data.loadTaskRecommendations()
+    const wrapper = mount(BountyPanel, { global: { stubs }, props: {
+      embeddedHall: true, tasks: [task], selectedTask: task, identityScope: 'owner', authorizationGeneration: 1,
+      ...props(), canAssign: data.canAssign, abilityText: () => '', formatTime: v => v, portraitName: a => a.displayName,
+      portraitStyle: () => ({}), taskStateClass: () => '', taskStatusText: () => '', taskStatusCount: () => 1, taskStatusFilters: []
+    } })
+    try {
+      wrapper.vm.openTask(task); await Vue.nextTick()
+      const agents = data.recommendedAgents.value.map(a => ({ ...a, taskQuote: { ...syntheticTaskQuote(), quoteId: `q-${a.agentId}` } }))
+      await wrapper.setProps({ taskBudget: selectedBudget(wrapper, task, agents) })
+      expect(wrapper.get('.matter-primary-action').text()).to.equal('确认由乙承办')
+      evidence = []
+      await data.loadTaskRecommendations(task, { refresh: true }); await wrapper.setProps(props())
+      expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(true)
+      const cards = wrapper.findAll('.matter-candidate-card')
+      expect(cards).to.have.length(2)
+      for (const card of cards) {
+        expect(card.attributes('aria-pressed')).to.equal('false')
+        expect(card.text()).to.include('本次固定报价 13文')
+      }
+      await cards[0].trigger('click')
+      expect(wrapper.get('.matter-primary-action').text()).to.equal('确认由甲承办')
+      expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(false)
+      expect(wrapper.emitted('assign-task')).to.equal(undefined)
+    } finally { wrapper.unmount(); data.dispose() }
+  })
+
   it('rechecks the same roster after a quote 404 and preserves the manual choice until explicit renewal', async () => {
     const task = { id: 'opt-out', status: 'open', taskVersion: '1' }
     const calls = [], keys = []
