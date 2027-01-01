@@ -2843,6 +2843,11 @@ const assignTask = async (task, agent) => {
     return false
   }
   const started = await startPointAndStart({ task, agent: targetAgents[0] })
+  if (!started && pointAndStartState.value.status === 'TASK_CHANGED') {
+    showToast('事项已变化，请核对后再确认。')
+    await loadTaskRecommendations(task, { refresh: true, minimumTaskVersion: pointAndStartState.value.minimumTaskVersion })
+    return false
+  }
   if (!started && pointAndStartState.value.status === 'QUOTE_REJECTED') {
     rejectBudgetQuote(targetAgents[0].agentId, targetAgents[0].taskQuote)
     return false

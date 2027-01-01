@@ -10,6 +10,12 @@
   if (labels[params.get('recommendationState')]) stage = params.get('recommendationState');
   // Local fixtures only. One visible candidate set, one intent; retry preserves its identity.
   let budget = null, sequence = 0, rejectOnce = params.get('confirmState') === 'QUOTE_UNAVAILABLE';
+  let changeOnce = params.get('confirmState') === 'TASK_CHANGED', waitingForDetail = false;
+  function readNewVersion() {
+    waitingForDetail=false;
+    state.task.description='请核对更新后的活动通知和报名时间';
+    render();
+  }
   function estimate(name, retry = false) {
     const intent = retry ? budget : {name, key:`demo-key-${++sequence}`, requestId:`demo-request-${sequence}`};
     budget = intent;
@@ -76,7 +82,7 @@
       {name:'吴用',mine:false,status:'离线',price:'1文'}
     ].filter(a => a.name !== removed);
     const setKey = JSON.stringify(candidates.map(a => a.name).sort());
-    if (!candidates.length) budget = null;
+    if (waitingForDetail || !candidates.length) budget = null;
     else if (setKey !== budget?.name) estimate(setKey);
     const ready = budget?.status === 'AVAILABLE';
     const incapable = a => !(params.get('recoverOnRenew') === '1' && sequence > 1) && params.get('budgetReason') === 'CAPABILITY_MISMATCH' && (params.get('allUnavailable') === 'true' || a.mine);
@@ -128,16 +134,23 @@
     if(b.hasAttribute('data-model-alternatives')){alternatives=b.getAttribute('aria-expanded')!=='true';render();document.querySelector('[data-model-alternatives]')?.focus();}
     if(b.dataset.modelCandidate){manual=b.dataset.modelCandidate;alternatives=false;render();document.querySelector('[data-model-alternatives]')?.focus();}
     if(b.hasAttribute('data-model-retry')){
+      if(waitingForDetail){readNewVersion();return;}
       if(manual) alternatives=true;
       startRecommendation(params.get('retryState'));render();
     }
     if(b.hasAttribute('data-budget-retry') && budget?.status==='ERROR'){estimate(budget.name,true);render();}
     if(b.hasAttribute('data-budget-renew') && budget){estimate(budget.name);render();}
+    if(b.hasAttribute('data-model-confirm') && budget?.status==='AVAILABLE' && changeOnce){
+      changeOnce=false;
+      if(params.get('detailLag')==='1') {waitingForDetail=true;stage='STALE';render();}
+      else readNewVersion();
+      feedback('事项已变化，请核对后再确认。');return;
+    }
     if(b.hasAttribute('data-model-confirm') && budget?.status==='AVAILABLE' && rejectOnce){
       rejectOnce=false; budget.status='REJECTED'; if(!manual)alternatives=null; render();
       document.querySelector('[data-budget-renew]')?.focus(); return;
     }
-    if(b.hasAttribute('data-model-confirm') && budget?.status==='AVAILABLE')toast(params.get('funds') === 'insufficient' ? '可用文余额不足，无法确认承办；本次未预占费用。' : '离线演示：仅确认选择，未发送真实任务。');
+    if(b.hasAttribute('data-model-confirm') && budget?.status==='AVAILABLE')feedback(params.get('funds') === 'insufficient' ? '可用文余额不足，无法确认承办；本次未预占费用。' : '离线演示：仅确认选择，未发送真实任务。');
   }, true);
   state.task=params.get('shortRequest')==='1'?{title:'帮我核对活动通知',description:'帮我核对活动通知',files:[],complete:false}:{title:'统计一下成绩',description:'请根据上传的成绩图片整理统计。',files:[],complete:false};
   state.agent=null; render();

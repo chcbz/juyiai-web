@@ -10,7 +10,9 @@ import { createRequirementCreateIntentStore } from '../src/composables/juyiting/
 import { useHallTerminalTextHistory } from '../src/composables/juyiting/useHallTerminalTextHistory.js'
 import * as historyWindowHelpers from '../src/composables/juyiting/hallHistoryWindow.js'
 import { useHallData } from '../src/composables/juyiting/useHallData.js'
-import { useHallPointAndStart } from '../src/composables/juyiting/useHallPointAndStart.js'
+import { useHallPointAndStart, pointAndStartFeedback } from '../src/composables/juyiting/useHallPointAndStart.js'
+import { createPointAndStartIntentStore } from '../src/composables/juyiting/hallPointAndStartIntent.js'
+import { pointAndStartIntentReadLane } from '../src/composables/juyiting/hallNativeBountyCapability.js'
 import { useHallTaskBudget } from '../src/composables/juyiting/useHallTaskBudget.js'
 import * as recommendationHelpers from '../src/composables/juyiting/hallAssigneeRecommendation.js'
 import { useHallAgentAbilitiesEditor } from '../src/composables/juyiting/useHallAgentAbilitiesEditor.js'
@@ -4681,10 +4683,12 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
     } finally { wrapper.unmount() }
   })
 
-  const pendingHall = async (layout, wire, offline = false) => {
+  const pendingHall = async (layout, wire, offline = false, pointApi = null) => {
     const task = { ...wire.task, title: '核对活动通知', requiredAbilities: [] }
     const counters = { panelHelpers: await import('../src/composables/juyiting/useHallPanels.js') }
     const mocks = createActualHallMocks({ mode: Vue.ref(layout), mounts: { library: 0, archive: 0 }, counters, actualBountyPanel: BountyPanel })
+    if (pointApi) Object.assign(mocks, { agentApi: pointApi, useHallPointAndStart, createPointAndStartIntentStore,
+      pointAndStartFeedback, pointAndStartIntentReadLane })
     const originalData = mocks.useHallData, originalGlobal = mocks.useGlobalStore
     mocks.useGlobalStore = () => ({ ...originalGlobal(), user: { id: 'owner-a', tenantId: 'tenant-a' } })
     mocks.useApiStore = () => ({ oauthClientId: 'client-a', authorizationGeneration: 1, token: async () => {} })
@@ -4697,17 +4701,17 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
           if (url.endsWith('/assignee-candidates')) return wire.candidates.data
           expect(url).to.equal(`/tasks/${task.id}`)
           if (++reads === 1 && offline) throw new Error('offline')
-          return task
+          return { ...task, ...wire.task }
         },
         create: async (url, body, options) => {
-          expect(body.expectedTaskVersion).to.equal(task.taskVersion)
+          expect(body.expectedTaskVersion).to.equal(wire.task.taskVersion)
           if (url.endsWith('/quotes')) { keys.push(options.headers['Idempotency-Key']); return wire.quotes.data }
           expect(url).to.equal(`/tasks/${task.id}/recommend`)
           recommendations++; options.onSuccess(wire.recommend.data)
         }
       } })
       for (const field of ['loadTaskDetail', 'loadTaskRecommendations', 'recommendedAgents', 'recommendationState',
-        'assigneeCandidates', 'canAssign', 'budget', 'requestBudgets', 'clearBudget']) base[field] = data[field]
+        'assigneeCandidates', 'canAssign', 'budget', 'requestBudgets', 'clearBudget', 'rejectBudgetQuote']) base[field] = data[field]
       return base
     }
     const wrapper = mount(loadActualJuyiHall(mocks), { attachTo: document.body, global: { stubs } })
@@ -4731,6 +4735,57 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
         expect(wrapper.get('.matter-assignee-row').text()).to.include('默认推荐')
         expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 1文')
         expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(false)
+      } finally { wrapper.unmount(); data.dispose() }
+    })
+
+    it(`requires a second explicit confirmation after a remote scope edit reprices the same order (${layout})`, async () => {
+      const read = name => JSON.parse(readFileSync(new URL(`./fixtures/billing/hall-supply/${name}.json`, import.meta.url), 'utf8'))
+      const before = read('before-confirm'), after = read('after-baseline'), posts = [], preflight = []
+      const pointApi = {
+        get: async path => {
+          preflight.push(path)
+          return path.endsWith('/requirements/current') ? { taskId: after.task.id, taskVersion: '1', requirementRevision: '2',
+            title: '核对活动通知', description: null, contentSha256: 'a'.repeat(64), source: 'SCOPED' } : after.task
+        },
+        create: async (path, body) => {
+          posts.push({ path, body })
+          throw Object.assign(new Error('withdrawn'), { status: 409, code: 'TASK_QUOTE_UNAVAILABLE' })
+        }
+      }
+      const { task, data, wrapper, keys, counts, changeSupply } = await pendingHall(layout, before, false, pointApi)
+      const confirm = () => wrapper.get('.matter-primary-action')
+      const click = async control => { await control.trigger('click'); await flushPromises() }
+      const lag = layout === 'landscape-map'
+      try {
+        await flushPromises()
+        await wrapper.vm.$.setupState.openPendingTaskDetail(task); await flushPromises()
+        expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 1文')
+        if (!lag) changeSupply(after)
+        await click(confirm())
+        expect(preflight).to.deep.equal([`/tasks/${task.id}/requirements/current`])
+        if (lag) {
+          for (let n = 2; n <= 3; n++) {
+            expect(counts()).to.deep.equal([n, 1, 1])
+            expect(confirm().element.disabled).to.equal(true)
+            expect(wrapper.find('.matter-quote').exists()).to.equal(false)
+            expect(data.recommendationState.value.state).to.equal('STALE')
+            if (n === 3) changeSupply(after)
+            await click(wrapper.get('.matter-recommendation button'))
+          }
+        }
+        expect(counts()).to.deep.equal([lag ? 4 : 2, 2, 2])
+        expect(new Set(keys).size).to.equal(2)
+        expect(posts).to.be.empty
+        expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 7文')
+        expect(confirm().element.disabled).to.equal(false)
+        await click(confirm())
+        const selected = after.quotes.data.quotes.find(q => q.state === 'AVAILABLE')
+        expect(posts).to.deep.equal([{ path: `/tasks/${task.id}/point-and-deliberate`, body: {
+          expectedTaskVersion: '1', requirementRevision: '2', targetAgentId: selected.agentId,
+          quoteId: selected.quoteId, recommendationId: selected.recommendationId
+        } }])
+        expect(confirm().element.disabled).to.equal(true)
+        expect(wrapper.get('.matter-quote').text()).to.include('原报价已失效')
       } finally { wrapper.unmount(); data.dispose() }
     })
 

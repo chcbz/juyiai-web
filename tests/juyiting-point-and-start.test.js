@@ -132,6 +132,34 @@ describe('persisted exact point-and-start source contract', () => {
     expect(posts[0][3]).to.equal('original-key')
   })
 
+  it('never couples a clicked price to a newer requirement or a newer canonical detail', async () => {
+    for (const stage of ['requirement', 'detail']) {
+      const selected = args(), reads = []
+      const h = harness({ api: { get: async path => {
+        reads.push(path)
+        selected.task.taskVersion = '7' // the click belonged to version 6, even if the caller mutates its object
+        if (path.endsWith('/requirements/current')) return { ...req(), taskVersion: stage === 'requirement' ? '7' : '6' }
+        return { ...task(), taskVersion: '7' }
+      } } })
+      expect(await h.flow.start(selected)).to.equal(false)
+      expect(h.flow.state.value).to.include({ status: 'TASK_CHANGED', minimumTaskVersion: '7', intent: null })
+      expect(reads).to.have.length(stage === 'requirement' ? 1 : 2)
+      expect(h.calls).to.be.empty
+      expect(h.memory.values.size).to.equal(0)
+    }
+  })
+
+  it('does not adapt a price to an older snapshot or follow an unrelated order', async () => {
+    for (const change of [{ taskVersion: '5' }, { taskVersion: '7', taskId: 'other' }]) {
+      const h = harness({ api: { get: async path => path.endsWith('/requirements/current')
+        ? { ...req(), ...change } : { ...task(), taskVersion: change.taskVersion } } })
+      expect(await h.flow.start(args())).to.equal(false)
+      expect(h.flow.state.value.status).to.equal('REJECTED')
+      expect(h.calls).to.be.empty
+      expect(h.memory.values.size).to.equal(0)
+    }
+  })
+
   it('unknown requirement source never creates an assignment intent or sends a POST', async () => {
     const h = harness({ api: { get: async path => path.endsWith('/requirements/current')
       ? { ...req(), source: 'UNKNOWN' } : task() } })

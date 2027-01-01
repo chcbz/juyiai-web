@@ -163,6 +163,7 @@ export const useHallPointAndStart = ({ agentApi, actorScopeKey, storage = null,
     // read. Editing the draft while GET runs must never alter the admitted body.
     const taskId = task?.id
     const targetId = agent?.agentId
+    const quotedVersion = task?.taskVersion
     const selectedQuote = isAvailableTaskQuote(agent?.taskQuote) ? clone(agent.taskQuote) : null
     return run(taskId, async (captured, epoch, contextEpoch) => {
       if (task?.funding?.mode === 'FUNDED_SINGLE_AGENT' ||
@@ -175,19 +176,28 @@ export const useHallPointAndStart = ({ agentApi, actorScopeKey, storage = null,
         throw new Error(consentPending ? '存在费用同意意图，请使用费用意图恢复；未调用旧点将' : '存在原点将记录，请明确核对或恢复原操作')
       }
       if (!selectedQuote) throw new Error('请先取得该承办人的有效事项报价；未发送承办请求')
+      // The two preflight reads may agree with each other but belong to a newer order than the clicked quote.
+      if (!pointAndStartLong(quotedVersion, true)) throw new Error('事项版本尚未核对')
+      const versionChanged = (id, version) => {
+        if (id !== taskId || !pointAndStartLong(version, true)) throw new Error('事项版本尚未核对')
+        if (version === quotedVersion) return false
+        if (BigInt(version) < BigInt(quotedVersion)) throw new Error('事项版本尚未核对')
+        state.value = { ...initialState(), status: 'TASK_CHANGED', minimumTaskVersion: version }
+        return true
+      }
       const requirement = await get(`/tasks/${encodeURIComponent(taskId)}/requirements/current`)
       if (!current(captured, epoch, contextEpoch)) return false
       if (task?.id !== taskId || agent?.agentId !== targetId) throw new Error('榜文或显式目标已变化；未发送点将')
+      if (versionChanged(requirement?.taskId, requirement?.taskVersion)) return false
       const canonical = await get(`/tasks/${encodeURIComponent(taskId)}`)
       if (!current(captured, epoch, contextEpoch)) return false
       if (task?.id !== taskId || agent?.agentId !== targetId) throw new Error('榜文或显式目标已变化；未发送点将')
-      if (requirement?.taskId !== taskId || !pointAndStartLong(requirement.taskVersion, true) ||
-      !pointAndStartLong(requirement.requirementRevision) || typeof requirement.title !== 'string' || !requirement.title ||
+      if (versionChanged(canonical?.id, canonical?.taskVersion)) return false
+      if (!pointAndStartLong(requirement.requirementRevision) || typeof requirement.title !== 'string' || !requirement.title ||
       !(requirement.description === null || typeof requirement.description === 'string') ||
       !/^[a-f0-9]{64}$/.test(requirement.contentSha256) || !['CREATE', 'RECONFIRM', 'SCOPED'].includes(requirement.source) ||
-      canonical?.id !== taskId || canonical.taskVersion !== requirement.taskVersion ||
       canonical.status !== 'open' || canonical.funding?.mode === 'FUNDED_SINGLE_AGENT' || canAssign(canonical, agent) !== true) throw new Error('真实需求修订、榜文版本或目标准入未能核对')
-      const body = pointAndDeliberateBody({ targetAgentId: targetId, expectedTaskVersion: requirement.taskVersion,
+      const body = pointAndDeliberateBody({ targetAgentId: targetId, expectedTaskVersion: quotedVersion,
         requirementRevision: requirement.requirementRevision, quoteId: selectedQuote.quoteId, recommendationId: selectedQuote.recommendationId })
       if (!body) throw new Error('目标或版本无效；未发送点将')
       const key = createIdempotencyKey()
