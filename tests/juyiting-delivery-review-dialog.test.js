@@ -42,6 +42,27 @@ describe('shared delivery review modal interaction', () => {
     }
     for (const name of installed) delete globalThis[name]
   })
+  it('presents one captured ordinary text result without exposing manifest or source identifiers', async () => {
+    const { submitted } = JSON.parse(readFileSync(new URL('./fixtures/juyiting/hall-text-review.json', import.meta.url), 'utf8'))
+    const frozenBatch = submitted.currentDelivery
+    const result = frozenBatch.items.find(item => item.displayRole === 'RESULT')
+    const wrapper = mount(Dialog, { props: { open: true, context: submitted, frozenBatch }, attachTo: document.body })
+    try {
+      await flushPromises()
+      expect(wrapper.findAll('.review-preview')).to.have.length(1)
+      expect(wrapper.text()).to.include('本次验收包含 1 项成果')
+      for (const hidden of [frozenBatch.deliveryId, frozenBatch.batchSha256, result.source.requestId, ...frozenBatch.items.map(item => item.artifactId)]) {
+        expect(wrapper.text()).not.to.include(hidden)
+      }
+      await wrapper.get('.review-preview').trigger('click')
+      expect(wrapper.emitted('preview')).to.deep.equal([[result]])
+      expect(wrapper.emitted('confirm')).to.equal(undefined)
+      await wrapper.get('.review-confirm').trigger('click')
+      expect(wrapper.emitted('confirm')).to.have.length(1)
+      await wrapper.setProps({ pending: true })
+      expect(wrapper.get('.review-confirm').element.disabled).to.equal(true)
+    } finally { wrapper.unmount() }
+  })
   it('requires the verified frozen team batch, never mounts generic preview, retries and drops late reads', async () => {
     const text = '<img src=x> 正式成果\n第二行'
     const result = { artifactId: 'result', artifactVersion: '1', purpose: '正文', contentHash: createHash('sha256').update(text).digest('hex') }

@@ -32,6 +32,59 @@ describe('explicit whole-batch review contract and immutable recovery', () => {
     c.currentDelivery.items.pop(); expect(await batchDigest(c.taskId, c.currentDelivery)).not.to.equal(fixture.batchDigestVector.expectedSha256)
     expect(reviewBody(context())).to.deep.equal(fixture.acceptRequest.data)
   })
+  it('resumes the captured ordinary text review only after explicit confirmation and clears it only against the completed batch', async () => {
+    // Unmodified API data from TeamDeliveryCanaryTest, including the interrupted transaction and its later receipt.
+    const wire = JSON.parse(readFileSync(new URL('./fixtures/juyiting/hall-text-review.json', import.meta.url), 'utf8'))
+    const taskId = wire.submitted.taskId; const path = `/tasks/${taskId}/delivery-review-operations`
+    const storage = memory(); const calls = []
+    let current = wire.submitted
+    const api = {
+      get: async () => current,
+      execute: async request => {
+        calls.push(request)
+        if (request.method === 'GET') return current === wire.completed ? wire.receipt : wire.pending
+        if (current === wire.submitted) {
+          current = wire.recovery
+          throw Object.assign(new Error('interrupted'), { status: 503, code: 'DELIVERY_REVIEW_STORAGE_UNAVAILABLE' })
+        }
+        current = wire.completed
+        return wire.receipt
+      }
+    }
+    const first = setup({ taskId, storage, api }).client
+    try {
+      expect(await first.openConfirmation()).to.equal(true)
+      expect(first.frozenContext.value).to.deep.equal(wire.submitted)
+      expect(calls).to.have.length(0)
+      await first.confirmAcceptance()
+      expect(first.operation.value.state).to.equal('UNKNOWN')
+      expect(calls[0]).to.include({ method: 'POST', url: path })
+      expect(calls[0].data).to.deep.equal(wire.command)
+    } finally { first.dispose() }
+    const reopened = setup({ taskId, storage, api }).client
+    try {
+      for (let i = 0; i < 100 && reopened.operation.value.busy; i++) await new Promise(resolve => setTimeout(resolve, 2))
+      expect(calls).to.have.length(2)
+      expect(calls[1]).to.include({ method: 'GET', url: `${path}/request` })
+      expect(calls[1].headers).to.deep.equal(calls[0].headers)
+      expect(reopened.context.value).to.deep.equal(wire.recovery)
+      expect(reopened.operation.value.receipt).to.deep.equal(wire.pending)
+      expect(reopened.canReview.value).to.equal(false)
+      expect(reopened.recoveryNeeded.value).to.equal(true)
+      expect(await reopened.settleOriginal()).to.equal(false)
+      expect(await reopened.resumeOriginal()).to.deep.equal(wire.receipt)
+      expect(calls[2]).to.include({ method: 'POST', url: path })
+      expect(calls[2].headers).to.deep.equal(calls[0].headers)
+      expect(calls[2].data).to.deep.equal(wire.command)
+      expect(reopened.context.value).to.deep.equal(wire.completed)
+      expect(reopened.recoveryNeeded.value).to.equal(false)
+      expect(await reopened.checkOriginal()).to.deep.equal(wire.receipt)
+      expect(calls[3]).to.include({ method: 'GET', url: `${path}/${wire.receipt.operationId}` })
+      expect(await reopened.resumeOriginal()).to.equal(null)
+      expect(await reopened.settleOriginal()).to.equal(true)
+      expect(storage.map.size).to.equal(0); expect(calls).to.have.length(4)
+    } finally { reopened.dispose() }
+  })
   it('negotiates team review only against matching frozen allocation and delivery', async () => {
     const data = { ...context(), schemaVersion: 3, planId: 'p', allocationRevision: '2', allocationDigest: 'd'.repeat(64) }
     const team = { ...data, deliveryRef: data.currentDelivery, allowedActions: ['ACCEPT'] }
