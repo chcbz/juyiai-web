@@ -1988,7 +1988,7 @@ describe('JuyiHall component behavior', () => {
 
   // Captured from TeamDeliveryCanaryTest.indexedOrdinaryManagedInstallToSignedQuote.
   // Discovery and quote order differ; only the quote belonging to the selected Agent may travel on confirmation.
-  it('keeps a cold external roster unselected, then separates new evidence, explicit repricing and a new scope version on the same order', async () => {
+  const recheckColdRoster = async manual => {
     const [cold, installed, priced] = ['new-order-quote-01', 'before-confirm', 'after-baseline'].map(name =>
       JSON.parse(readFileSync(new URL(`./fixtures/billing/hall-supply/${name}.json`, import.meta.url), 'utf8')))
     const selectedTask = Vue.ref(cold.task), keys = [], path = `/tasks/${cold.task.id}`
@@ -2033,14 +2033,35 @@ describe('JuyiHall component behavior', () => {
       }
       expect(confirm().element.disabled).to.equal(true)
       const original = data.budget.value.quotesByAgentId
+      const other = installed.recommend.data.recommendations.find(row => !row.evidence.length).agent
+      if (manual) {
+        await cards.find(card => card.text().includes(other.name)).trigger('click')
+        expect(confirm().text()).to.equal(`确认由${other.name}承办`)
+        expect(wrapper.find('.matter-candidates').exists()).to.equal(false)
+      }
       wire = installed
       await wrapper.get('.matter-recommend-again').trigger('click')
       expect(wrapper.emitted('refresh-recommendation')).to.have.length(1)
-      await data.loadTaskRecommendations(selectedTask.value, { refresh: true }); await wrapper.setProps(props())
+      const refresh = data.loadTaskRecommendations(selectedTask.value, { refresh: true })
+      await wrapper.setProps(props())
+      expect(wrapper.find('.matter-recommend-again').exists()).to.equal(false)
+      expect(confirm().element.disabled).to.equal(true)
+      await confirm().trigger('click')
+      expect(wrapper.emitted('assign-task')).to.equal(undefined)
+      await refresh; await wrapper.setProps(props())
       expect(data.recommendationState.value.state).to.equal('READY')
       const match = data.recommendedAgents.value[0]
       expect(match.recommendationEvidence[0].kind).to.equal('INSTALLED_SKILL')
-      expect(confirm().text()).to.equal(`确认由${match.displayName}承办`)
+      expect(confirm().text()).to.equal(`确认由${manual ? other.name : match.displayName}承办`)
+      expect(confirm().element.disabled).to.equal(false)
+      if (manual) {
+        expect(wrapper.get('.matter-candidate-card[aria-pressed=true]').text()).to.include(other.name)
+        const first = wrapper.get('.matter-candidate-card')
+        expect(first.text()).to.include(match.recommendationEvidence[0].label)
+        expect(first.attributes('aria-pressed')).to.equal('false')
+        await first.trigger('click')
+        expect(confirm().text()).to.equal(`确认由${match.displayName}承办`)
+      }
       expect(events()).to.have.length(1); expect(data.budget.value.quotesByAgentId).to.equal(original)
       await wrapper.get('.matter-quote button').trigger('click')
       expect(events().at(-1)[2]).to.equal('renew'); await fetchPrice()
@@ -2062,7 +2083,9 @@ describe('JuyiHall component behavior', () => {
       expect(task.taskVersion).to.equal('1'); expect(chosen.agentId).to.equal(match.agentId)
       expect(chosen.taskQuote).to.deep.equal(priced.quotes.data.quotes.find(q => q.agentId === chosen.agentId))
     } finally { wrapper.unmount(); data.dispose() }
-  })
+  }
+  it('keeps a cold external roster unselected, then separates new evidence, explicit repricing and a new scope version on the same order', () => recheckColdRoster(false))
+  it('rechecks an unmatched manual choice in place without switching to the new match or renewing its quote', () => recheckColdRoster(true))
   for (const [fixture, wen] of [['hall-pair', '7'], ['hall-inline', '4']]) {
     const read = prefix => JSON.parse(readFileSync(new URL(`./fixtures/billing/${prefix}${fixture}.json`, import.meta.url), 'utf8'))
     it(`withdraws ${fixture} after explicit renewal and requires a fresh price and consent after re-enable`, async () => {

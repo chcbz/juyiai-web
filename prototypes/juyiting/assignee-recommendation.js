@@ -72,7 +72,7 @@
     const action = budget?.status === 'ERROR' ? '<button type="button" data-budget-retry>重试报价</button>' :
       ['RECHECKED','REJECTED','UNAVAILABLE','AVAILABLE'].includes(budget?.status) ? '<button type="button" data-budget-renew>重新取价</button>' : '';
     const prompt = !candidates.length ? '暂无可选承办人' : manual ? '请重新选择承办人' : stage === 'NO_MATCH' ? '暂无推荐，可手选' : stage === 'LOADING' ? '正在推荐…' : '请选择承办人';
-    const refresh = ((!selected && ['NO_MATCH','NO_CANDIDATES'].includes(stage)) || (needsCheck && ['READY','NO_MATCH'].includes(stage))) ? '<button type="button" class="matter-recommend-again" data-model-retry>重新推荐</button>' : '';
+    const refresh = (['NO_MATCH','NO_CANDIDATES'].includes(stage) || (needsCheck && stage === 'READY')) ? '<button type="button" class="matter-recommend-again" data-model-retry>重新推荐</button>' : '';
     const reason = a => stage === 'READY' && a.reason ? `<small>${a.reason}</small>` : '';
     const {title, description} = state.task;
     const same = title === description, editable = canEditMatterRequirement();
@@ -89,7 +89,7 @@
       ${['LOADING','ERROR','STALE'].includes(stage)?`<section class="model-recommendation-demo" aria-live="polite"><div class="model-recommendation-status" role="status">${stage==='LOADING'?'<span class="model-recommendation-spinner" aria-hidden="true"></span>':''}<strong>${stage==='LOADING'?'正在为你挑选合适的好汉…':labels[stage]}</strong></div>${stage==='LOADING'?'<p class="model-recommendation-hint">推荐期间仍可手动选择承办人。</p>':'<button type="button" data-model-retry>重新推荐</button>'}</section>`:''}
       ${candidates.length?`<button type="button" data-model-alternatives aria-expanded="${expanded}">${expanded?'收起候选列表':selected?'更换承办人':'选择承办人'}</button>
       ${expanded?`${shared?'<small class="matter-common-reason">暂无匹配的能力信息。</small>':''}<div class="model-manual-options">${candidates.map(a=>`<button type="button" data-model-candidate="${a.name}" aria-pressed="${selected===a.name}"><span class="model-candidate-avatar" aria-hidden="true">${a.name.slice(0,1)}</span><span><strong>${a.name}</strong><small>${a.mine?'我的':'外部'} · ${a.status}</small>${reason(a)}${ready && !noneEligible?`<small>${quote(a)}</small>`:''}</span><span aria-hidden="true">${selected===a.name?'✓':''}</span></button>`).join('')}</div>`:''}
-      <div class="matter-primary-actions"><button type="button" class="matter-primary-action" data-model-confirm ${!selected || !eligible(selectedAgent)?'disabled':''}>${selected?`确认由${selected}承办`:'请选择承办人'}</button></div>`:''}
+      <div class="matter-primary-actions"><button type="button" class="matter-primary-action" data-model-confirm ${stage==='LOADING' || !selected || !eligible(selectedAgent)?'disabled':''}>${selected?`确认由${selected}承办`:'请选择承办人'}</button></div>`:''}
       <p class="draft-hint">离线演示：人物、能力和报价均为合成示例，不执行、不预占、不扣费。</p><details><summary>切换演示状态</summary><div class="model-state-options">${removed?'<button type="button" data-model-return>恢复原名单</button>':manual?'<button type="button" data-model-remove>手选人退出</button>':''}${Object.entries(labels).map(([key,label])=>`<button type="button" data-recommendation-stage="${key}" aria-pressed="${key===stage}">${label}</button>`).join('')}</div></details>`;
   };
   document.addEventListener('click', e => {
@@ -109,6 +109,7 @@
     if(b.dataset.modelCandidate){manual=b.dataset.modelCandidate;alternatives=false;render();document.querySelector('[data-model-alternatives]')?.focus();}
     if(b.hasAttribute('data-model-retry')){
       const previous=budget;
+      if(manual) alternatives=true;
       stage='LOADING';render();
       setTimeout(()=>{
         if(page!=='detail'||stage!=='LOADING')return;

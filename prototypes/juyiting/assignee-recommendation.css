@@ -7,6 +7,7 @@
 .model-recommendation-page .model-recommendation-demo h4 { margin:0 0 8px; }
 .model-manual-options,.model-recommendation-page .model-state-options { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0; }
 .model-recommendation-page .matter-advice-card button { max-width:100%; white-space:normal; min-height:36px; }
+.model-recommendation-page .matter-advice-card dd { overflow-wrap:anywhere; }
 .model-recommendation-page .matter-advice-card dl div:has(.matter-recommend-again) { align-items:baseline; }
 .model-recommendation-page .matter-advice-card .matter-recommend-again { min-height:44px; padding:0 6px; margin-inline-start:4px; border:0; background:transparent; color:var(--hall-brand,#923f30); font-size:13px; text-decoration:underline; text-underline-offset:3px; }
 .model-recommendation-page .matter-advice-card button:disabled { opacity:.5; cursor:not-allowed; }

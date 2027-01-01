@@ -181,7 +181,7 @@
                         v-if="!isFundedTask(detailTask) && hasTaskAction(detailTask, 'ASSIGN') && showRecommendAgain"
                         type="button" class="matter-recommend-again"
                         :disabled="requirementEditBusy || pointAndStartBusy || Boolean(pointAndStartForDetail)"
-                        @click="emit('refresh-recommendation')"
+                        @click="refreshAssignees"
                       >重新推荐</button></dd>
                     </div>
                     <div v-if="matterAgent"><dt>所属用户 / 当前状态</dt><dd>{{ assigneeProviderText(matterAgent) }} · {{ assigneeAvailabilityText(matterAgent) }}</dd></div>
@@ -856,7 +856,8 @@ const selectMatterCandidate = async agent => {
 watch([() => props.identityScope, () => props.authorizationGeneration, () => detailTask.value?.id, () => detailTask.value?.taskVersion], () => { matterCandidateId.value = ''; matterCandidateExpansion.value = null }, { flush: 'sync' })
 const canConfirmAgent = agent => Boolean(!teamExclusive.value && agent && !requirementEditBusy.value &&
   !props.pointAndStartBusy && !pointAndStartForDetail.value && hasTaskAction(detailTask.value, 'ASSIGN') && props.canAssign(detailTask.value, agent) &&
-  (isFundedTask(detailTask.value) || (agent.agentId === budgetTarget.value && isAvailableTaskQuote(selectedQuote.value))))
+  (isFundedTask(detailTask.value) || (props.recommendationState.state !== 'LOADING' &&
+    agent.agentId === budgetTarget.value && isAvailableTaskQuote(selectedQuote.value))))
 const confirmAgent = agent => {
   if (!canConfirmAgent(agent)) return
   emit('assign-task', detailTask.value, { ...agent, taskQuote: selectedQuote.value })
@@ -926,8 +927,13 @@ const currentBudget = computed(() => props.taskBudget.idsKey === budgetSetKey.va
   props.taskBudget.scope === `${props.authorizationGeneration}\u0000${props.identityScope}` &&
   props.taskBudget.taskId === detailTask.value?.id && props.taskBudget.taskVersion === detailTask.value?.taskVersion ? props.taskBudget : null)
 const showRecommendAgain = computed(() =>
-  (!matterAgent.value && ['NO_MATCH', 'NO_CANDIDATES'].includes(props.recommendationState.state)) ||
-  (currentBudget.value?.state === 'CHECK_CANDIDATES' && ['READY', 'NO_MATCH'].includes(props.recommendationState.state)))
+  ['NO_MATCH', 'NO_CANDIDATES'].includes(props.recommendationState.state) ||
+  (currentBudget.value?.state === 'CHECK_CANDIDATES' && props.recommendationState.state === 'READY'))
+const refreshAssignees = () => {
+  if (matterCandidateId.value) matterCandidateExpansion.value = true
+  scopeNotice.value = ''
+  emit('refresh-recommendation')
+}
 const selectedQuote = computed(() => currentBudget.value?.quotesByAgentId?.get(budgetTarget.value) ?? null)
 watch(matterAgent, (agent, previous) => {
   if (!agent && previous) matterCandidateExpansion.value = null
@@ -1964,6 +1970,7 @@ button:disabled {
 .matter-candidates button small { display: block; font-size: 12px; color: var(--hall-text-muted, #68716b); }
 
 .matter-advice-card dl .matter-assignee-row { align-items:baseline; }
+.matter-assignee-row dd { overflow-wrap:anywhere; }
 .matter-advice-card .matter-recommend-again {
   min-height:44px; padding:0 6px; margin-inline-start:4px; border:0; background:transparent;
   color:var(--hall-brand,#923f30); font-size:13px; text-decoration:underline; text-underline-offset:3px;
