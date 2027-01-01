@@ -1,4 +1,5 @@
 import { expect } from 'chai'
+import { reviewItemTitle } from '../src/composables/juyiting/completedReviewRecords.js'
 import { readFileSync } from 'node:fs'
 import * as Vue from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
@@ -19,7 +20,7 @@ async function until (ready) {
   expect(ready()).to.equal(true)
 }
 const agentApi = {}
-const Dialog = load('HallDeliveryReviewDialog', { HallTeamResults: load('HallTeamResults', { agentApi, presentTeamResult, readTeamResults }) })
+const Dialog = load('HallDeliveryReviewDialog', { reviewItemTitle, HallTeamResults: load('HallTeamResults', { agentApi, presentTeamResult, readTeamResults }) })
 const batch = { summary: '固定成果', items: [
   { artifactId: 'result', artifactVersion: '1', displayRole: 'RESULT', purpose: '正文', unavailableReason: null },
   { artifactId: 'manifest', artifactVersion: '1', displayRole: 'MANIFEST', purpose: 'manifest', unavailableReason: null }
@@ -50,7 +51,9 @@ describe('shared delivery review modal interaction', () => {
     try {
       await flushPromises()
       expect(wrapper.findAll('.review-preview')).to.have.length(1)
-      expect(wrapper.text()).to.include('本次验收包含 1 项成果')
+      expect(wrapper.text()).to.include('本次验收包含 1 项成果').and.not.include(result.purpose)
+      expect(wrapper.get('li strong').text()).to.equal(result.display.title)
+      expect(wrapper.get('.review-preview').attributes('aria-label')).to.include(result.display.title)
       for (const hidden of [frozenBatch.deliveryId, frozenBatch.batchSha256, result.source.requestId, ...frozenBatch.items.map(item => item.artifactId)]) {
         expect(wrapper.text()).not.to.include(hidden)
       }
@@ -61,6 +64,20 @@ describe('shared delivery review modal interaction', () => {
       expect(wrapper.emitted('confirm')).to.have.length(1)
       await wrapper.setProps({ pending: true })
       expect(wrapper.get('.review-confirm').element.disabled).to.equal(true)
+    } finally { wrapper.unmount() }
+  })
+  it('numbers only visible results and does not substitute identifiers or unavailable titles', async () => {
+    const [result, manifest] = batch.items
+    const titled = { ...result, display: { title: '说明'.repeat(100) } }
+    const hidden = { ...result, artifactId: 'hidden', display: { title: 'private-name', unavailableReason: 'METADATA_UNAVAILABLE' } }
+    const anonymous = { ...result, artifactId: 'anonymous', source: { outputId: 'output-1' }, display: { title: ' output-1 ' } }
+    const missing = { ...result, artifactId: 'missing', unavailableReason: 'VERSION_UNAVAILABLE' }
+    const frozenBatch = { ...batch, items: [manifest, titled, hidden, anonymous, missing] }
+    const wrapper = mount(Dialog, { props: { open: true, frozenBatch }, attachTo: document.body })
+    try {
+      expect(wrapper.findAll('li strong').map(node => node.text())).to.deep.equal([titled.display.title, '成果 2', '成果 3', '成果 4'])
+      expect(wrapper.findAll('.review-preview')[3].element.disabled).to.equal(true)
+      expect(wrapper.emitted('confirm')).to.equal(undefined)
     } finally { wrapper.unmount() }
   })
   it('requires the verified frozen team batch, never mounts generic preview, retries and drops late reads', async () => {

@@ -8,17 +8,17 @@
     <p v-if="reviewError" role="alert">{{ reviewError }} <button type="button" @click="$emit('refresh-review')">重新读取</button></p>
     <section v-if="reviewContext?.currentDelivery" aria-label="当前正式交付">
       <p>{{ reviewContext.currentDelivery.summary }}</p>
-      <ul><li v-for="item in reviewContext.currentDelivery.items.filter(value => value.displayRole === 'RESULT')" :key="`${item.artifactId}:${item.artifactVersion}`">
-        <span>{{ item.purpose }} · 版本 {{ item.artifactVersion }}</span>
-        <button type="button" :disabled="!!item.unavailableReason" @click="$emit('preview-output', item)">预览</button>
+      <ul><li v-for="(item, index) in reviewContext.currentDelivery.items.filter(value => value.displayRole === 'RESULT')" :key="`${item.artifactId}:${item.artifactVersion}`">
+        <span>{{ reviewItemTitle(item, index) }} · 版本 {{ item.artifactVersion }}</span>
+        <button type="button" :aria-label="`预览${reviewItemTitle(item, index)}，版本 ${item.artifactVersion}`" :disabled="!!item.unavailableReason" @click="$emit('preview-output', item)">预览</button>
         <small v-if="item.unavailableReason">原成果来源暂不可用。</small>
       </li></ul>
     </section>
     <p v-else-if="reviewContext && !reviewLoading" role="status">暂无当前正式交付；议事中的普通答复不代表已提交成果。</p>
     <details v-if="reviewContext" @toggle="$event.target.open && $emit('open-history')"><summary>历史交付（已加载 {{ reviewContext.history.length }} 批）</summary>
-      <section v-for="batch in reviewContext.history" :key="batch.deliveryId"><p>{{ batch.summary }} · {{ batch.state }}</p>
-        <ul><li v-for="item in batch.items.filter(value => value.displayRole === 'RESULT')" :key="`${item.artifactId}:${item.artifactVersion}`">
-          <span>{{ item.purpose }} · 版本 {{ item.artifactVersion }}</span><button type="button" :disabled="!!item.unavailableReason" @click="$emit('preview-output', item)">预览</button>
+      <section v-for="batch in reviewContext.history" :key="batch.deliveryId"><p>{{ batch.summary }} · {{ deliveryStates[batch.state] }}</p>
+        <ul><li v-for="(item, index) in batch.items.filter(value => value.displayRole === 'RESULT')" :key="`${item.artifactId}:${item.artifactVersion}`">
+          <span>{{ reviewItemTitle(item, index) }} · 版本 {{ item.artifactVersion }}</span><button type="button" :aria-label="`预览${reviewItemTitle(item, index)}，版本 ${item.artifactVersion}`" :disabled="!!item.unavailableReason" @click="$emit('preview-output', item)">预览</button>
         </li></ul>
       </section>
       <p v-if="historyLoading" role="status">正在读取历史交付…</p>
@@ -39,8 +39,10 @@
   </section>
 </template>
 <script setup>
+import { reviewItemTitle } from '../../composables/juyiting/completedReviewRecords.js'
 import { createApi } from '../../composables/useHttp.js'
 import { useHallBountyAcceptance } from '../../composables/juyiting/useHallBountyAcceptance.js'
+const deliveryStates = { SUBMITTED: '已提交', ACCEPTED: '已验收', CHANGES_REQUESTED: '已要求修改' }
 const props = defineProps({
   historyLoaded: { type: Boolean, default: true }, historyLoading: { type: Boolean, default: false },
   historyHasMore: { type: Boolean, default: false }, historyError: { type: String, default: '' },

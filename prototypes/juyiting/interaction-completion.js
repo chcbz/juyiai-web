@@ -28,6 +28,10 @@ function seedBaseline(){
  if(scenario==='submission-failure'&&formal){state.task.unified=true;state.task.phase='进行中';state.agent={id:'wuyong',name:'吴用'};state.selectedAgent={...state.agent};const id=output('text','已生成的候选成果仍然保留。',1,state);state.delivery=[];state.messages.push({role:'AGENT',text:'本轮候选成果已生成。',outputs:[id],submissionNotice:'成果提交未完成，原答复和文件已保留；可在原议事继续说明。'});}
  if(scenario==='runtime-recovery-required'&&formal){ctx.pending=false;ctx.pendingReason='';ctx.messages.push({role:'SYSTEM',text:'需要恢复核对：本轮已暂停，当前未在生成回复。未自动重发任务。'});}
  if(scenario==='projection-recovery'&&formal){ctx.agent={id:'wuyong',name:'吴用'};state.selectedAgent={...ctx.agent};const id=output('text','本轮修订后的活动方案（离线恢复示例）',2,ctx);ctx.delivery=[id];ctx.messages.push({role:'AGENT',text:'本轮成果已恢复，可预览并验收；继续修改请直接在原议事说明。',outputs:[id]});ctx.pending=false;}
+ if(scenario==='projection-recovery'&&formal&&new URLSearchParams(location.search).has('reviewNames')){
+  asset(ctx.delivery[0]).name='议事成果 1';
+  const extra=output('text','附：变更说明',1,ctx);asset(extra).name='';ctx.delivery.push(extra);ctx.messages.at(-1).outputs.push(extra);
+ }
  if(scenario==='sse-recovery'&&formal){ctx.agent={id:'wuyong',name:'吴用'};state.selectedAgent={...ctx.agent};ctx.messages.push({role:'USER',text:'请继续处理本轮需求。'},{role:'AGENT',text:'原请求已经完成，这是恢复读取的最终答复。（离线示例）'});ctx.pending=false;ctx.pendingReason='';ctx.replyStop=null;}
  if(scenario==='restore-latest'&&formal){ctx.agent={id:'wuyong',name:'吴用'};state.selectedAgent={...ctx.agent};ctx.messages.push({role:'AGENT',text:'上一轮保留的部分内容。',statusText:'已停止（未完成）'},{role:'USER',text:'请继续处理本轮需求。'});ctx.pending=true;ctx.pendingReason='fixture';ctx.replyStop=null;}
  // Background reconciliation keeps this detail visible; it never opens chat.

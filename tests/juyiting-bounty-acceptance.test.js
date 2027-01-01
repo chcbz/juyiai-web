@@ -1,6 +1,7 @@
 import { isTerminalMatter } from '../src/composables/juyiting/useHallOrdinaryCancellation.js'
 import { before, after } from 'mocha'
 import { expect } from 'chai'
+import { reviewItemTitle } from '../src/composables/juyiting/completedReviewRecords.js'
 import { readFileSync } from 'node:fs'
 import * as Vue from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
@@ -152,16 +153,34 @@ describe('mounted task acceptance panel', () => {
   const { descriptor } = parse(readFileSync(filename, 'utf8'), { filename: filename.pathname })
   const script = compileScript(descriptor, { id: 'acceptance-panel-test', inlineTemplate: true }).content
     .replace(/^import\s+\{([^}]+)\}\s+from\s+['"]vue['"];?\s*$/gm, (_, names) => `var { ${names.replace(/\s+as\s+/g, ': ')} } = Vue`)
-    .replace(/^import\s+\{\s*(createApi|useHallBountyAcceptance)\s*\}\s+from\s+['"][^'"]+['"];?\s*$/gm, (_, name) => `var { ${name} } = deps`)
+    .replace(/^import\s+\{\s*(createApi|useHallBountyAcceptance|reviewItemTitle)\s*\}\s+from\s+['"][^'"]+['"];?\s*$/gm, (_, name) => `var { ${name} } = deps`)
     .replace(/^import\s+BountyExecutionOutputs\s+from\s+['"][^'"]+['"];?\s*$/gm, 'var { BountyExecutionOutputs } = deps')
     .replace('export default', 'return')
+  it('shows fixed titles and readable history states without exposing the wire purpose or numbering the manifest', async () => {
+    const { submitted, completed } = JSON.parse(readFileSync(new URL('./fixtures/juyiting/hall-text-review.json', import.meta.url), 'utf8'))
+    const result = submitted.currentDelivery.items.find(item => item.displayRole === 'RESULT')
+    const manifest = submitted.currentDelivery.items.find(item => item.displayRole === 'MANIFEST')
+    const historical = { ...completed.currentDelivery, items: [manifest, { ...result, display: null }] }
+    const source = { scope: Vue.ref(null), loading: Vue.ref(false), error: Vue.ref(''), legacy: Vue.ref(false) }
+    const Component = new Function('Vue', 'deps', script)(Vue, { reviewItemTitle, createApi: () => ({}), useHallBountyAcceptance: () => source })
+    const wrapper = mount(Component, { props: { taskId: submitted.taskId, identityKey: 'owner-1', reviewContext: { ...submitted, history: [historical] } } })
+    try {
+      expect(wrapper.get('li span').text()).to.equal(`${result.display.title} · 版本 ${result.artifactVersion}`)
+      expect(wrapper.get('details li span').text()).to.equal(`成果 1 · 版本 ${result.artifactVersion}`)
+      expect(wrapper.get('details').text()).to.include('已验收')
+      for (const hidden of [result.purpose, result.artifactId, manifest.artifactId, historical.state]) expect(wrapper.text()).not.to.include(hidden)
+      await wrapper.get('li button').trigger('click')
+      expect(wrapper.emitted('preview-output')).to.deep.equal([[result]])
+      expect(wrapper.emitted('review-delivery')).to.equal(undefined)
+    } finally { wrapper.unmount() }
+  })
   it('uses the original read-only source and task version, and emits only explicit review or discussion navigation', async () => {
     const scope = Object.freeze({ taskId: 'task-1', conversationId: '101' }); const receipt = Object.freeze({ taskId: 'task-1', operationId: 'accepted' })
     const Gallery = Vue.defineComponent({ props: { acceptance: Boolean, enabled: Boolean, taskVersion: String, conversationId: String, catalog: Array }, emits: ['task-completed', 'continue-modification'],
       setup: (_props, { emit }) => () => Vue.h('button', { onClick: () => { emit('task-completed', receipt); emit('continue-modification') } }, '操作') })
     const source = { scope: Vue.ref(scope), loading: Vue.ref(false), error: Vue.ref(''), legacy: Vue.ref(false),
       catalog: { entries: Vue.ref([{ ordinal: '1', request: request() }]), error: Vue.ref('') } }
-    const Component = new Function('Vue', 'deps', script)(Vue, { createApi: () => ({}), useHallBountyAcceptance: () => source, BountyExecutionOutputs: Gallery })
+    const Component = new Function('Vue', 'deps', script)(Vue, { reviewItemTitle, createApi: () => ({}), useHallBountyAcceptance: () => source, BountyExecutionOutputs: Gallery })
     const wrapper = mount(Component, { props: { taskId: 'task-1', identityKey: 'owner-1', taskVersion: '9', reviewContext: { currentDelivery: { summary: '正式交付', items: [], allowedActions: ['ACCEPT'] }, history: [] } },
       slots: { legacy: '<div class="legacy-domain">旧成果</div>' } })
     try {

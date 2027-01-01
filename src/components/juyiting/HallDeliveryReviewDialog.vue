@@ -45,9 +45,9 @@
         <p v-else-if="open" role="alert">成果批次已变化，请返回后重新查看。</p>
       </template>
       <ul v-else>
-        <li v-for="item in results" :key="`${item.artifactId}:${item.artifactVersion}`">
-          <div><strong>{{ item.purpose }}</strong><small>版本 {{ item.artifactVersion }}</small></div>
-          <button type="button" class="review-preview" :disabled="!!item.unavailableReason || pending" @click="$emit('preview', item)">预览</button>
+        <li v-for="(item, index) in results" :key="`${item.artifactId}:${item.artifactVersion}`">
+          <div><strong>{{ reviewItemTitle(item, index) }}</strong><small>版本 {{ item.artifactVersion }}</small></div>
+          <button type="button" class="review-preview" :aria-label="`预览${reviewItemTitle(item, index)}，版本 ${item.artifactVersion}`" :disabled="!!item.unavailableReason || pending" @click="$emit('preview', item)">预览</button>
           <p v-if="item.unavailableReason" role="status">原始成果来源暂不可用，请重新核对。</p>
         </li>
       </ul>
@@ -61,6 +61,7 @@
   </dialog>
 </template>
 <script setup>
+import { reviewItemTitle } from '../../composables/juyiting/completedReviewRecords.js'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import HallTeamResults from './HallTeamResults.vue'
 const props = defineProps({ open: { type: Boolean, default: false }, context: { type: Object, default: null },

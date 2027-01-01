@@ -9,6 +9,7 @@
 .mmd-attachments {display:grid;gap:6px;margin:10px 0}
 .mmd-chip {display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:7px 9px;background:#f7edda;border-radius:7px;min-width:0}
 .mmd-chip>span {flex:1;min-width:80px}.mmd-chip button {padding:3px 8px}
+.delivery-item>span {overflow-wrap:anywhere}.delivery-item button {min-width:44px;min-height:44px}
 .mmd-results {display:grid;gap:12px;margin-top:10px}
 .mmd-result {padding:12px;border:1px solid #ddc7a5;background:#fffaf1;border-radius:9px;min-width:0}
 .mmd-result>strong {display:block}.mmd-result img {display:block;width:100%;max-width:350px;height:auto;border-radius:6px;margin:8px 0;cursor:zoom-in}

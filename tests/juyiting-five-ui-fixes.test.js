@@ -7,6 +7,7 @@ import { displayFixture } from './fixtures/juyiting/interface-display-fixture.mj
 import * as skillResults from '../src/composables/juyiting/useHallSkillResults.js'
 import * as skillResultData from '../src/composables/juyiting/hallSkillResults.js'
 import { expect } from 'chai'
+import { reviewItemTitle } from '../src/composables/juyiting/completedReviewRecords.js'
 import { readFileSync, writeFileSync } from 'node:fs'
 import * as Vue from 'vue'
 import { compileScript, parse } from '@vue/compiler-sfc'
@@ -62,6 +63,7 @@ const acceptanceHarness = () => {
   const shared = { '../../composables/useHttp.js': { createApi: () => api }, '../../composables/juyiting/bountyOutputCatalog.js': outputs,
     '../../utils/outputDownload.js': { saveOutputBlob() {} }, '../../composables/juyiting/useHallConversationArchive.js': { useHallConversationArchive },
     '../../composables/juyiting/useHallBountyFinalization.js': { useHallBountyFinalization, safeFinalizationVersion },
+    '../../composables/juyiting/completedReviewRecords.js': { reviewItemTitle },
     '../../composables/juyiting/useHallBountyAcceptance.js': { useHallBountyAcceptance } }
   const Gallery = compile('BountyExecutionOutputs', shared)
   return { reads, Gallery, eventSource, notify: (type = 'agent_message') => { event.value = { type, conversationId: raw.conversationId } }, Panel: compile('BountyAcceptancePanel', { ...shared, './BountyExecutionOutputs.vue': Gallery }),

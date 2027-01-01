@@ -19,10 +19,15 @@ export function completedReviewRecords (context, taskId) {
 
 // Labels come from the exact historical source, never from another version with the same name/hash.
 export function completedRecordTitle (row, index, outputs) {
-  const source = row.item.source
-  const title = row.item.display?.title || exactReviewOutput(outputs, row.item)?.title
-  if (title?.trim() && title.trim() !== source?.outputId) return title
-  return `成果 ${index + 1}`
+  return reviewItemTitle(row.item, index, outputs)
+}
+
+export function reviewItemTitle (item, index, outputs = []) {
+  const fallback = `成果 ${index + 1}`
+  if (item.unavailableReason || item.display?.unavailableReason) return fallback
+  const title = (item.display?.title || exactReviewOutput(outputs, item)?.title)?.trim()
+  const source = item.source
+  return title && ![item.artifactId, source?.outputId, source?.requestId, source?.fileId, source?.sourceArtifactId].includes(title) ? title : fallback
 }
 
 /** Already authorized fixed-version metadata; content access remains in outputReadAdapter. */
