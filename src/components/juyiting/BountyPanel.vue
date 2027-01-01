@@ -944,7 +944,8 @@ const manualOnly = computed(() => !isFundedTask(detailTask.value) && matterCandi
 const showRecommendAgain = computed(() =>
   manualOnly.value ||
   ['NO_MATCH', 'NO_CANDIDATES'].includes(props.recommendationState.state) ||
-  (props.recommendationState.state === 'READY' && (currentBudget.value?.state === 'CHECK_CANDIDATES' || allQuotesUnavailable.value)))
+  (props.recommendationState.state === 'READY' && (currentBudget.value?.state === 'CHECK_CANDIDATES' ||
+    allQuotesUnavailable.value || matterAgent.value?.recommendationEvidence?.length === 0)))
 const refreshAssignees = () => {
   if (matterCandidateId.value) matterCandidateExpansion.value = true
   scopeNotice.value = ''

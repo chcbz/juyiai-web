@@ -4885,6 +4885,45 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
     it(`submits a short home request, scopes and quotes it, then checks the same assignment (${layout})`, () => exerciseQuickRequest(false))
     it(`recovers the same short home request after skill installation without reposting or auto-renewing (${layout})`, () => exerciseQuickRequest(true))
 
+    it(`refreshes a manual choice without evidence in a partial match before explicit repricing (${layout})`, async () => {
+      const read = name => JSON.parse(readFileSync(new URL(`./fixtures/billing/hall-supply/pair-${name}.json`, import.meta.url), 'utf8'))
+      const first = read('first'), both = read('both')
+      expect(first.task).to.deep.equal(both.task)
+      const { task, data, wrapper, keys, counts, changeSupply } = await pendingHall(layout, first)
+      const row = () => wrapper.get('.matter-assignee-row')
+      const confirm = () => wrapper.get('.matter-primary-action')
+      const retry = () => row().find('.matter-recommend-again')
+      const chosen = first.recommend.data.recommendations.find(item => !item.evidence.length)
+      const id = chosen.agent.agentId
+      try {
+        await flushPromises(); await wrapper.vm.$.setupState.openPendingTaskDetail(task); await flushPromises()
+        expect(row().text()).to.include('默认推荐').and.include('Agent-b')
+        expect(retry().exists()).to.equal(false)
+        await wrapper.get('.matter-agent-toggle').trigger('click')
+        await wrapper.findAll('.matter-candidate-card').find(card => card.get('strong').text() === chosen.agent.name).trigger('click')
+        expect(row().text()).to.include('已选承办').and.include(chosen.agent.name)
+        expect(wrapper.get('.matter-selected-reason').text()).to.equal(chosen.reason)
+        expect(confirm().element.disabled).to.equal(true)
+        const prices = data.budget.value.quotesByAgentId
+        expect(counts()).to.deep.equal([1, 1, 1])
+        changeSupply(both)
+        await retry().trigger('click'); await flushPromises()
+        expect(retry().exists()).to.equal(false)
+        expect(row().text()).to.include('已选承办').and.include(chosen.agent.name)
+        expect(wrapper.get('.matter-selected-reason').text()).to.equal(both.recommend.data.recommendations.find(item => item.agent.agentId === id).reason)
+        expect(wrapper.findAll('.matter-candidate-card')).to.have.length(2)
+        expect(data.budget.value.quotesByAgentId).to.equal(prices)
+        expect(counts()).to.deep.equal([2, 2, 1])
+        expect(wrapper.get('.matter-quote').text()).to.include('暂不能承办此事项')
+        expect(confirm().element.disabled).to.equal(true)
+        await wrapper.get('.matter-quote button').trigger('click'); await flushPromises()
+        expect(counts()).to.deep.equal([2, 2, 2]); expect(new Set(keys).size).to.equal(2)
+        expect(data.budget.value.quotesByAgentId.get(id).quoteId).to.equal(both.quotes.data.quotes.find(q => q.agentId === id).quoteId)
+        expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 7文')
+        expect(confirm().text()).to.include(chosen.agent.name); expect(confirm().element.disabled).to.equal(false)
+      } finally { wrapper.unmount(); data.dispose() }
+    })
+
     it(`keeps manual offers during a search outage and recovers without requoting (${layout})`, async () => {
       const ready = JSON.parse(readFileSync(new URL('./fixtures/billing/hall-supply/two-installed.json', import.meta.url), 'utf8'))
       const result = ready.recommend.data

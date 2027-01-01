@@ -46,7 +46,7 @@
     action.dataset.reviewCandidate = name || '';
   };
   let sending = null;
-  let requirement, refreshTimer;
+  let requirement, refreshTimer, newEvidence = false;
   function startRecommendation(next) {
     clearTimeout(refreshTimer);
     const previous = budget;
@@ -54,6 +54,7 @@
     refreshTimer=setTimeout(()=>{
       if(page!=='detail'||stage!=='LOADING')return;
       stage=labels[next] ? next : 'READY';
+      if (stage==='READY' && params.get('recoverEvidence')==='1') newEvidence=true;
       if(previous===budget && budget?.status==='CHECK_CANDIDATES' && ['READY','NO_MATCH'].includes(stage)) budget.status='RECHECKED';
       render();
       if (budget?.status==='RECHECKED') document.querySelector('[data-budget-renew]')?.focus();
@@ -91,7 +92,7 @@
     requirement=current;
     const candidates = stage === 'NO_CANDIDATES' ? [] : [
       {name:'林冲',mine:true,status:'在线',reason:'已登记资料核对、识图与统计整理能力。',price:'13文'},
-      {name:'吴用',mine:false,status:'离线',price:'1文'}
+      {name:'吴用',mine:false,status:'离线',price:'1文',reason:newEvidence?'已登记资料核对能力。':''}
     ].filter(a => a.name !== removed);
     const setKey = JSON.stringify(candidates.map(a => a.name).sort());
     if (waitingForDetail || !candidates.length) budget = null;
@@ -111,7 +112,7 @@
     const action = budget?.status === 'ERROR' ? '<button type="button" data-budget-retry>重试报价</button>' :
       ['RECHECKED','REJECTED','UNAVAILABLE','AVAILABLE'].includes(budget?.status) ? '<button type="button" data-budget-renew>重新取价</button>' : '';
     const prompt = !candidates.length ? '暂无可选承办人' : manual ? '请重新选择承办人' : stage === 'UNAVAILABLE' ? '暂不能推荐，可手选' : stage === 'NO_MATCH' ? '暂无推荐，可手选' : stage === 'LOADING' ? '正在推荐…' : noPrice ? '暂无可用报价' : '请选择承办人';
-    const refresh = (['NO_MATCH','NO_CANDIDATES','UNAVAILABLE'].includes(stage) || ((needsCheck || noPrice) && stage === 'READY')) ? '<button type="button" class="matter-recommend-again" data-model-retry>重新推荐</button>' : '';
+    const refresh = (['NO_MATCH','NO_CANDIDATES','UNAVAILABLE'].includes(stage) || ((needsCheck || noPrice || (selectedAgent && !selectedAgent.reason)) && stage === 'READY')) ? '<button type="button" class="matter-recommend-again" data-model-retry>重新推荐</button>' : '';
     const reason = a => stage === 'READY' && a.reason ? `<small>${a.reason}</small>` : '';
     const same = title === description, editable = canEditMatterRequirement();
     const edits = `<span class="matter-short-edits">${button('改标题','complete-edit-requirement','class="matter-edit-button" data-field="title"')}${button('改描述','complete-edit-requirement','class="matter-edit-button" data-field="description"')}</span>`;
