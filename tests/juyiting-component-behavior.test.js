@@ -4687,8 +4687,8 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
     const task = { ...wire.task, title: '核对活动通知', requiredAbilities: [] }
     const counters = { panelHelpers: await import('../src/composables/juyiting/useHallPanels.js') }
     const mocks = createActualHallMocks({ mode: Vue.ref(layout), mounts: { library: 0, archive: 0 }, counters, actualBountyPanel: BountyPanel })
-    if (pointApi) Object.assign(mocks, { agentApi: pointApi, useHallPointAndStart, createPointAndStartIntentStore,
-      pointAndStartFeedback, pointAndStartIntentReadLane })
+    if (pointApi) Object.assign(mocks, { createPointAndStartIntentStore, pointAndStartFeedback, pointAndStartIntentReadLane,
+      useHallPointAndStart: options => useHallPointAndStart({ ...options, agentApi: pointApi }) })
     const originalData = mocks.useHallData, originalGlobal = mocks.useGlobalStore
     mocks.useGlobalStore = () => ({ ...originalGlobal(), user: { id: 'owner-a', tenantId: 'tenant-a' } })
     mocks.useApiStore = () => ({ oauthClientId: 'client-a', authorizationGeneration: 1, token: async () => {} })
