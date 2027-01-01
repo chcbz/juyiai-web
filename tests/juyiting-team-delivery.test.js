@@ -688,6 +688,85 @@ describe('team-2 actual page consumers', () => {
     }
     return { wrapper, api, preview }
   }
+  it('coalesces edits during a team read and never restores old files, people or price', async () => {
+    const { wrapper, api, preview } = quotedOrder()
+    const writes = [], reads = []
+    let release, people = 0
+    const delayed = new Promise(resolve => { release = resolve })
+    const current = { ...options, taskVersion: '9', requirementRevision: '5',
+      files: [{ ...options.files[0], name: '新资料', fileId: 'new', version: '4' }] }
+    try {
+      const dialog = await preview()
+      api.execute = async req => {
+        if (req.method === 'POST') { writes.push(req.data); return committed(refused) }
+        reads.push(req.url)
+        if (reads.length === 1) return delayed
+        return envelope(reads.length === 2 ? { ...options, taskVersion: '8' } : current)
+      }
+      api.get = async () => { people++; return peoplePage([third]) }
+      window.dispatchEvent(new window.Event('online'))
+      for (const taskVersion of ['8', '9']) {
+        await wrapper.setProps({ task: { id: 't', taskVersion } })
+        expect(wrapper.find('form').exists()).to.equal(false)
+        expect(wrapper.text()).not.to.match(/160 文|简报|确认分工/)
+      }
+      expect(reads).to.have.length(1)
+      release(envelope(options)); await flushPromises()
+      expect(reads).to.deep.equal(Array(2).fill('/tasks/t/team/options'))
+      expect(wrapper.get('dialog').element).to.equal(dialog)
+      expect(dialog.open).to.equal(true)
+      expect(wrapper.text()).to.include('需求已更新，请刷新分工。')
+      expect(wrapper.find('form').exists()).to.equal(false)
+      expect(people).to.equal(0); expect(writes).to.be.empty
+      await wrapper.findAll('button').find(b => b.text() === '刷新').trigger('click'); await flushPromises()
+      expect(reads).to.have.length(3); expect(people).to.equal(1); expect(writes).to.be.empty
+      expect(wrapper.get('form select').element.value).to.equal('')
+      await wrapper.get('form select').setValue(template.template)
+      expect(wrapper.text()).to.include('新资料').and.include('丙 · 对外接单').and.not.match(/简报|甲 · 对外接单/)
+      await wrapper.findAll('select')[1].setValue('0')
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(writes).to.have.length(1)
+      expect(writes[0]).to.include({ taskVersion: '9', requirementRevision: '5' })
+      expect(writes[0].sources[0]).to.include({ fileId: 'new', version: '4' })
+    } finally { wrapper.unmount() }
+  })
+  it('keeps the highest unsigned version per scope without polling or losing integer precision', async () => {
+    const p = props(), scope = Vue.effectScope(), calls = []
+    p.task.taskVersion = '9007199254740993'
+    let version = '9007199254740992'
+    const api = { execute: async req => { calls.push(req.method); return envelope({ ...options, taskVersion: version }) } }
+    const team = scope.run(() => useHallTeamDelivery(p, { api }))
+    try {
+      await flushPromises()
+      expect(team.options.value).to.equal(null); expect(team.locked.value).to.equal(true)
+      expect(team.submit('PREVIEW', {})).to.equal(undefined)
+      version = '9007199254740994'; await team.check()
+      expect(team.options.value.taskVersion).to.equal(version)
+      version = '9007199254740993'; await team.check()
+      expect(team.options.value).to.equal(null); expect(team.versionLag.value).to.equal(true)
+      version = '0'; p.task = { id: 't', taskVersion: version }; p.identityScope = 'other'; await flushPromises()
+      expect(team.options.value.taskVersion).to.equal('0'); expect(team.locked.value).to.equal(false)
+      expect(calls).to.deep.equal(Array(4).fill('GET'))
+    } finally { scope.stop() }
+  })
+  it('drops a late preview after an edit without posting again or leaving a receipt', async () => {
+    const p = props(), scope = Vue.effectScope(), calls = []
+    let release
+    const api = { execute: async req => {
+      calls.push(req.method)
+      if (req.method === 'POST') return new Promise(resolve => { release = resolve })
+      return envelope({ ...options, taskVersion: p.task.taskVersion })
+    } }
+    const team = scope.run(() => useHallTeamDelivery(p, { api }))
+    try {
+      await flushPromises()
+      const post = team.submit('PREVIEW', { taskVersion: '7' })
+      p.task.taskVersion = '8'; await Vue.nextTick()
+      release(committed(view)); expect(await post).to.equal(undefined); await flushPromises()
+      expect(team.receipt.value).to.equal(null); expect(team.pending.value).to.equal(null)
+      expect(team.options.value.taskVersion).to.equal('8'); expect(calls).to.deep.equal(['GET', 'POST', 'GET'])
+    } finally { scope.stop() }
+  })
   it('keeps the same dialog but retires the old quote before refreshed task options arrive', async () => {
     const { wrapper, api, preview } = quotedOrder()
     try {
@@ -762,6 +841,38 @@ describe('team-2 actual page consumers', () => {
   }
   const ownerSlot = 'cyf.hall.team-2:["owner","t"]'
   const unavailable = () => Object.assign(new Error('unavailable'), { status: 503 })
+  it('keeps active recruitment and a consumed signed snapshot reachable despite older options', async () => {
+    const deps = recruitment(), p = props(), scope = Vue.effectScope()
+    p.task.taskVersion = '8'
+    const team = scope.run(() => useHallTeamDelivery(p, deps))
+    try {
+      await flushPromises()
+      expect(team.mandate.value.status).to.equal('ACTIVE'); expect(team.locked.value).to.equal(false)
+      deps.state.status = 'CONSUMED'; deps.state.holdState = 'HELD'
+      await team.check()
+      expect(team.snapshot.value.planId).to.equal(view.planId); expect(team.versionLag.value).to.equal(false)
+      expect(deps.calls.map(r => r.method)).to.deep.equal(Array(5).fill('GET'))
+    } finally { scope.stop() }
+  })
+  it('requires a current read before clearing an old pending preview during version lag', async () => {
+    const p = props(), scope = Vue.effectScope(), calls = []
+    const saved = JSON.stringify({ op: 'PREVIEW', key: '0123456789abcdef' })
+    sessionStorage.setItem(ownerSlot, saved); p.task.taskVersion = '8'
+    const api = { execute: async req => {
+      calls.push(req)
+      if (req.url.endsWith('/request')) return committed(view)
+      return envelope({ ...options, taskVersion: calls.length === 2 ? '7' : '8' })
+    } }
+    const team = scope.run(() => useHallTeamDelivery(p, { api }))
+    try {
+      await flushPromises()
+      expect(sessionStorage.getItem(ownerSlot)).to.equal(saved); expect(team.locked.value).to.equal(true)
+      await team.check()
+      expect(sessionStorage.getItem(ownerSlot)).to.equal(null); expect(team.receipt.value).to.equal(null)
+      expect(calls.map(r => r.method)).to.deep.equal(Array(4).fill('GET'))
+      expect(calls[0].headers['Idempotency-Key']).to.equal(calls[2].headers['Idempotency-Key'])
+    } finally { scope.stop() }
+  })
   it('keeps the same MANDATE lookup reachable on a cold mount when options fails after COMMITTED', async () => {
     const saved = JSON.stringify({ op: 'MANDATE', key: '0123456789abcdef' })
     sessionStorage.setItem(ownerSlot, saved)

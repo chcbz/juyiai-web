@@ -296,9 +296,13 @@ document.addEventListener('DOMContentLoaded', () => {
     return `${controls}${t.notice ? note(t.notice) : ''}${roster(t)}${delegated ? mandate(t) : ledger(t)}${replacement(t)}
       <p class="hint">${delegated ? '授权不是扣款。' : '确认即预占并开始，验收扣款，取消全退。'}</p>
       ${row(btn('adjust', '调整方案') + btn(delegated ? 'grant' : 'confirm', delegated ? `授权主责 · 最多 ${n} 人 / ${esc(t.limit)} 文` : `确认 ${n} 人办理 · 共 ${price(t)} 文`, 'primary'))}
-      ${demo(btn('preview-lost', '预览超时后失效') + btn('none', '无合格组合') + btn('unpriced', '暂无报价') + btn('stale', '协办停止接单') + btn('funds', '余额不足') + (n === 3 ? btn('limit', '上限降至两人') : '') + (delegated ? '' : btn('unknown', '确认超时')))}`
+      ${demo(btn('version-lag', '需求换版，分工尚未更新') + btn('preview-lost', '预览超时后失效') + btn('none', '无合格组合') + btn('unpriced', '暂无报价') + btn('stale', '协办停止接单') + btn('funds', '余额不足') + (n === 3 ? btn('limit', '上限降至两人') : '') + (delegated ? '' : btn('unknown', '确认超时')))}`
   }
   function proposal(t) {
+    if (t.issue === 'version-lag') return `<section class="stack panel">${title('分工与交付')}
+      <p role="status">需求已更新，请刷新分工。</p>${btn('reload-options', '刷新', 'primary')}</section>`
+    if (t.issue === 'version-ready') return `<section class="stack panel">${title('分工与交付')}
+      <p>请核对新需求和资料，重新预览分工。</p>${btn('adjust', '调整方案', 'primary')}</section>`
     const choosing = t.stage === 'choose' && t.issue !== 'previewPending', unavailable = t.issue || t.invalid || t.files.length < 2
     return `<section class="stack panel">${title(goals(t).join('、'))}
       ${t.linked ? note('关联新事项 · 原预占已释放，按新报价独立确认。') : ''}
@@ -516,6 +520,11 @@ document.addEventListener('DOMContentLoaded', () => {
         if (edit.mode !== i && i === 1) edit.locks.fill(true)
         if (i !== 2) edit.extra = null
         edit.mode = i; return redrawEditor()
+      case 'version-lag': t.issue = key; break
+      case 'reload-options':
+        delete task().team22
+        detect()
+        Object.assign(plan(), { issue: 'version-ready', side: 1 }); break
       case 'adjust': return adjust(t.mode)
       case 'preview': return preview(t)
       case 'preview-none': return preview(t, true)

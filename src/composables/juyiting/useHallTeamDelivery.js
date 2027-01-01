@@ -31,7 +31,8 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
   const scope = computed(() => props.active && props.identityScope && props.task?.id
     ? JSON.stringify([props.identityScope, props.task.id]) : '')
   const pendingPreview = computed(() => isPreview(pending.value?.op))
-  const locked = computed(() => busy.value || reading.value || loadingPeople.value || Boolean(pending.value) || stale.value)
+  const versionLag = ref(false)
+  const locked = computed(() => versionLag.value || busy.value || reading.value || loadingPeople.value || Boolean(pending.value) || stale.value)
   let controller, channel, timer, backoff, actor, cursor, queued, serial = 0, readToken = 0, slot, cache, taskId, base, after
   const current = token => token === serial && !controller.signal.aborted
   const request = (url, extra = {}, client = api) => client.execute({ url, method: 'GET', headers: protocol,
@@ -104,9 +105,16 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
       else if (cache.getItem(key) === previous) cache.removeItem(key)
     } catch { notice.value = '无法更新本地授权记录，请在离开事项前核对招募进展。' }
   }
+  // Both the matter and the unsigned options can observe a newer revision first.
+  let minimumVersion
+  function retireOrder () {
+    versionLag.value = true
+    options.value = null
+    resetCandidates()
+  }
   async function refresh (mandateReceipt) {
     if (!scope.value) return
-    const token = serial, sequence = ++readToken
+    const token = serial, sequence = ++readToken, startVersion = minimumVersion
     const valid = () => current(token) && sequence === readToken
     reading.value = true
     try {
@@ -137,7 +145,18 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
       if ((next && !previous) || auth?.status === 'ACTIVE' || (options.value &&
         (options.value.taskVersion !== o.taskVersion || options.value.requirementRevision !== o.requirementRevision))) resetCandidates()
       rememberMandate(auth?.status === 'ACTIVE' ? auth.mandateId : '')
-      options.value = o; mandate.value = next ? null : auth; snapshot.value = next
+      mandate.value = next ? null : auth; snapshot.value = next
+      const version = BigInt(o.taskVersion)
+      // Coalesce edits during this read. Another lagging response waits for explicit refresh.
+      if (startVersion < minimumVersion && BigInt(next?.taskVersion ?? o.taskVersion) < minimumVersion) queued = true
+      if (version > minimumVersion) minimumVersion = version
+      // Never suppress a signed snapshot or an active mandate behind a lagging order form.
+      if (!next && auth?.status !== 'ACTIVE' && version < minimumVersion) {
+        retireOrder()
+        return Boolean(mandateReceipt)
+      }
+      versionLag.value = false
+      options.value = o
       clockOffset.value = Number((next || o).serverTimeMs) - Date.now()
       stale.value = false
       if (next) {
@@ -154,9 +173,10 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
       if (!valid()) return
       stale.value = true
       if ([401, 403, 404].includes(error.status)) {
+        versionLag.value = false
         rememberMandate('')
         snapshot.value = null; options.value = null; mandate.value = null; receipt.value = null; resetCandidates(); stopStream()
-      }
+      } else if (startVersion < minimumVersion) queued = true
     } finally { if (valid()) { reading.value = false; flush() } }
   }
   // Candidate availability can change without a new task version. A reset owns a new cursor chain.
@@ -169,7 +189,7 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
     after = null; candidates.value = []; more.value = true; loadingPeople.value = false; peopleError.value = ''
   }
   async function loadCandidates () {
-    if (!scope.value || pending.value || stale.value || !more.value || loadingPeople.value) return
+    if (!scope.value || versionLag.value || pending.value || stale.value || !more.value || loadingPeople.value) return
     const token = serial, generation = peopleGeneration.value, cursor = after
     const valid = () => current(token) && generation === peopleGeneration.value
     loadingPeople.value = true; peopleError.value = ''
@@ -217,6 +237,7 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
         }
         clearIntent()
         if (preview) {
+          if (post && versionLag.value) return
           if (post) receipt.value = { op, result, body }
           else notice.value = '已查到原预览，请重新选择并预览。'
           return result
@@ -281,6 +302,8 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
     controller = new AbortController(); backoff = 1500; queued = false
     snapshot.value = mandate.value = options.value = pending.value = receipt.value = null
     knownMandateId.value = ''
+    minimumVersion = reviewVersion(props.task?.taskVersion) ? BigInt(props.task.taskVersion) : 0n
+    versionLag.value = false
     resetCandidates(); notice.value = ''
     reading.value = busy.value = stale.value = disconnected.value = false
     if (!scope.value) return
@@ -301,8 +324,14 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
     } catch { pending.value = {}; notice.value = '无法读取原操作，请保留记录并核对。' }
     void check()
   }, { immediate: true, flush: 'sync' })
-  watch(() => props.task?.taskVersion, () => { if (scope.value && !reading.value) invalidate() })
+  watch(() => props.task?.taskVersion, version => {
+    if (!scope.value || !reviewVersion(version) || BigInt(version) <= minimumVersion) return
+    minimumVersion = BigInt(version)
+    if (snapshot.value?.taskVersion === version) return
+    if (options.value && !snapshot.value && mandate.value?.status !== 'ACTIVE') retireOrder()
+    if (!reading.value) invalidate()
+  })
   onScopeDispose(dispose)
   return { snapshot, mandate, knownMandateId, options, candidates, more, loadingPeople, peopleError, peopleGeneration, loadCandidates, resetCandidates,
-    locked, busy, pending, pendingPreview, discardPreview, notice, stale, disconnected, reading, receipt, clockOffset, refresh, submit, check }
+    locked, versionLag, busy, pending, pendingPreview, discardPreview, notice, stale, disconnected, reading, receipt, clockOffset, refresh, submit, check }
 }

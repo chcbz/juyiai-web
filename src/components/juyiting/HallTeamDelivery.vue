@@ -10,7 +10,7 @@
       {{ snapshot ? `分工进展 · ${label(snapshot.status)} · ${snapshot.totalWen} 文` : team.pending ? '核对原操作' : waiting || expired ? '查看招募授权' : '比较分工办理' }}
     </button>
     <small v-if="!snapshot && !waiting && !expired && !team.pending"> 可继续单人办理，预览不收费</small>
-    <p v-if="team.pending || team.stale || team.disconnected || expired" role="status">{{ feedback }}</p>
+    <p v-if="team.pending || team.stale || team.versionLag || team.disconnected || expired" role="status">{{ feedback }}</p>
     <dialog
       ref="dialog"
       aria-label="分工与交付"
@@ -92,11 +92,12 @@ watch(() => team.mandate, (auth, _, onCleanup) => {
   onCleanup(() => clearTimeout(timer))
 }, { immediate: true, flush: 'sync' })
 const visible = computed(() => props.active && (team.pending || snapshot.value || waiting.value || expired.value || team.options?.activePlan ||
-  (props.assignable && team.options?.templates.length)))
+  (props.assignable && (team.versionLag || team.options?.templates.length))))
 const feedback = computed(() => {
   if (team.busy || team.reading) return '正在核对分工…'
   if (team.pending && team.stale && (team.pendingPreview || !team.notice)) return '暂时无法核对当前分工，请稍后查询原操作。'
   if (team.pending) return team.notice || '结果待核对，请查询原操作。'
+  if (team.versionLag) return '需求已更新，请刷新分工。'
   if (team.stale) return '进展暂时无法核对，请刷新。'
   if (expired.value) return `招募授权已过期。${team.notice || ''}`
   if (team.notice) return team.notice
@@ -104,7 +105,7 @@ const feedback = computed(() => {
 })
 const dialog = ref(null), trigger = ref(null), opened = ref(false)
 watch(() => Boolean(team.pending || waiting.value || snapshot.value || team.options?.activePlan), value => emit('exclusive', value), { immediate: true, flush: 'sync' })
-// Only a scope change closes the dialog. The order key retires quotes as soon as the task version changes, before options refresh.
+// Keep the dialog available for refresh when a version change retires the order.
 watch([() => props.identityScope, () => props.epoch, () => props.active, () => props.task.id, () => props.thread], () => {
   opened.value = false
   if (dialog.value?.open) dialog.value.close()
