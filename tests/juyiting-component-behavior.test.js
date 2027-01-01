@@ -1,3 +1,4 @@
+import { createApi } from '../src/composables/useHttp.js'
 import { armoryDraftSource } from "../src/components/tools/armoryDraftSource.js"
 import * as pageReturn from '../src/composables/juyiting/useHallPageReturn.js'
 import * as returnState from '../src/utils/pageReturnState.js'
@@ -2085,6 +2086,51 @@ describe('JuyiHall component behavior', () => {
       expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 13文')
       expect(wrapper.emitted('assign-task')).to.equal(undefined)
     } finally { wrapper.unmount() }
+  })
+
+  it('uses the quoted peer without replacing an explicit choice when another candidate cannot take new work', async () => {
+    const fixture = JSON.parse(readFileSync(new URL('./fixtures/billing/task-quote-availability.json', import.meta.url), 'utf8'))
+    const task = { id: 'task', taskVersion: '7', status: 'open' }
+    const agents = ['a', 'b'].map((agentId, i) => ({ agentId, displayName: ['甲', '乙'][i], recommendationEvidence: [{ id: `skill${i}` }] }))
+    const wrapper = mount(BountyPanel, { global: { stubs }, props: {
+      embeddedHall: true, tasks: [task], selectedTask: task, identityScope: 'owner', authorizationGeneration: 1,
+      recommendedAgents: agents, recommendationState: { state: 'READY', result: { taskId: task.id, taskVersion: task.taskVersion } },
+      canAssign: () => true, abilityText: () => '', formatTime: v => v, portraitName: a => a.displayName,
+      portraitStyle: () => ({}), taskStateClass: () => '', taskStatusText: () => '', taskStatusCount: () => 1, taskStatusFilters: []
+    } })
+    const savedFetch = globalThis.fetch
+    const api = createApi('/agent'), authStore = { authorizationGeneration: 1, token: async () => 'synthetic-test-only' }
+    const prices = useHallTaskBudget({ getTask: () => task, eligible: () => true, identity: () => '1\u0000owner',
+      api: { create: (path, body, opts) => api.create(path, body, { ...opts, authStore, rum: false }) } })
+    const wires = []
+    globalThis.fetch = async (url, config) => {
+      const requestId = config.headers['X-Request-Id']
+      wires.push({ url, requestId, body: JSON.parse(config.body) })
+      return new Response(JSON.stringify({ ...fixture, requestId }),
+        { status: 200, headers: { 'content-type': 'application/json', 'x-request-id': requestId } })
+    }
+    try {
+      wrapper.vm.openTask(task); await Vue.nextTick()
+      const events = wrapper.emitted('request-budgets')
+      await prices.requestBudgets(...events.at(-1))
+      expect(wires).to.have.length(1)
+      expect(wires[0].url).to.match(/\/agent\/tasks\/task\/quotes$/)
+      expect(wires[0].body).to.deep.equal({ protocolVersion: 1, requestId: wires[0].requestId,
+        data: { expectedTaskVersion: '7', agentIds: ['a', 'b'] } })
+      expect(prices.budget.value.state).to.equal('READY')
+      await wrapper.setProps({ taskBudget: prices.budget.value })
+      expect(wrapper.get('.matter-primary-action').text()).to.equal('确认由乙承办')
+      expect(wrapper.get('.matter-quote').text()).to.include('7文')
+      if (!wrapper.find('.matter-candidate-card').exists()) await wrapper.get('.matter-agent-toggle').trigger('click')
+      await wrapper.findAll('.matter-candidate-card')[0].trigger('click')
+      expect(wrapper.get('.matter-primary-action').text()).to.equal('确认由甲承办')
+      expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(true)
+      expect(wrapper.get('.matter-quote').text()).to.include('暂无法报价')
+      expect(wrapper.text()).not.to.include('CANDIDATE_UNAVAILABLE')
+      await wrapper.get('.matter-quote button').trigger('click')
+      expect(events.at(-1)).to.deep.equal([task, ['a', 'b'], 'renew'])
+      expect(wrapper.emitted('assign-task')).to.equal(undefined)
+    } finally { globalThis.fetch = savedFetch; wrapper.unmount() }
   })
 
   it('defaults to a quoted recommendation, retains unavailable candidates and never replaces a manual choice', async () => {
