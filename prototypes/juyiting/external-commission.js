@@ -40,6 +40,18 @@ function renderCommissionRoster(){
  const op=own?commissionOperation(selected):null;
  const message=op?.stage==='pending'?'正在保存设置…':op?.stage==='failed'?'保存失败，设置未更改，请重试。':op?.stage==='unknown'?'暂时无法确认保存结果，请先核对。':'';
  head.insertAdjacentHTML('afterend',`<div class="commission-profile"><div class="commission-detail-setting"><span>接受平台其他用户的委派</span>${own?commissionControl(selected):`<span class="commission-readonly">${commissionOpen(selected)?'已开启':'已关闭'} · 仅拥有者可修改</span>`}</div><p id="commission-detail-hint" class="agent-profile-note">${own?'面向同平台所有用户；关闭不影响已接任务，不要求当前在线。':'外部 Agent · '+esc(selected.ownerLabel)+'；仅拥有者可修改。'}</p><div id="commission-setting-result" class="commission-setting-result ${op?.stage==='failed'?'is-error':''}" role="status">${message}${op?.stage==='unknown'?button('核对结果','commission-check',`class="semantic-action" data-agent="${selected.id}"`):''}</div></div>`);
+ if(!own)return;
+ const example=new URLSearchParams(location.search).get('teamSupply');
+ if(!['ineligible','stale','unknown'].includes(example))return;
+ const pending=example==='unknown';
+ const messageText=pending?'原操作结果尚未确认。请查询原操作，暂不能另行修改；仍查不到请联系支持。':example==='stale'?'岗位条件可能已变化，请刷新岗位后重新核对。':'暂不能确认岗位。请核对好汉的在线状态、团队执行能力和接单资格，再刷新岗位。';
+ const section=document.createElement('section');section.className='agent-profile-section';section.setAttribute('aria-label','团队接单岗位');
+ section.innerHTML=`<div class="agent-skill-heading"><h3>团队接单岗位</h3><button type="button" class="semantic-action">${pending?'查询原操作':'刷新岗位'}</button></div><p class="commission-setting-result is-error" role="alert">${messageText}</p>`;
+ $('button',section).addEventListener('click',()=>{
+  const note=$('p:last-child',section);note.className='agent-profile-note';note.setAttribute('role','status');
+  note.textContent=pending?'尚未查到原操作结果，不代表失败。':'暂无可确认或撤销的团队岗位。';
+ });
+ $('.commission-profile',panel).append(section);
 }
 function commissionAssignment(){
  const candidates=commissionEligible().sort((a,b)=>(commissionScore(b)||0)-(commissionScore(a)||0));

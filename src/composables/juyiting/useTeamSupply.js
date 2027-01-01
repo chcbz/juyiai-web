@@ -51,6 +51,14 @@ const matches = (receipt, agentId, intent) => keys(receipt, ['agentId', 'approva
   receipt.agentId === agentId && receipt.approvalId === intent.approvalId && receipt.approvalDigest === intent.body.approvalDigest &&
   receipt.accepted === intent.body.accepted && receipt.revision === String(BigInt(intent.body.expectedRevision) + 1n)
 
+function rejectionMessage (cause, accepting) {
+  if (cause.status === 409) {
+    if (accepting && cause.code === 'NOT_ELIGIBLE') return '暂不能确认岗位。请核对好汉的在线状态、团队执行能力和接单资格，再刷新岗位。'
+    if (cause.code === 'PLAN_STALE') return '岗位条件可能已变化，请刷新岗位后重新核对。'
+  }
+  return '未能修改岗位，请刷新后重新核对接单条件和资格。'
+}
+
 // A missing receipt can also mean the PUT never left the browser. Only show the
 // original action if the server still offers exactly what the owner reviewed.
 const canResume = (row, intent) => row.approvalId === intent.approvalId && row.approvalDigest === intent.body.approvalDigest &&
@@ -131,8 +139,8 @@ export function useTeamSupply ({ api, getAgent, identityScope, authorizationGene
           try { result = await api.put(url, { ...original.body }, keyed) } catch (cause) {
             // Only the initial PUT can be definitively rejected. A receipt 404 is inconclusive.
             if (!retry && current() && cause?.failureClass !== 'protocol' && [400, 401, 403, 404, 409, 422].includes(cause?.status)) {
+              problem = rejectionMessage(cause, original.body.accepted)
               clear()
-              problem = '未能修改岗位，请刷新后重新核对接单条件和资格。'
             }
             throw cause
           }

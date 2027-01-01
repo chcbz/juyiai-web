@@ -6,7 +6,7 @@
         {{ ['UNKNOWN', 'CHECKING', 'RETRYABLE'].includes(status) ? '查询原操作' : '刷新岗位' }}
       </button>
     </header>
-    <p>确认或撤销只影响新单，不改变已接任务。接外单开关独立设置，接受其他用户的团队委派还需开启上方开关。</p>
+    <p v-if="!error">确认或撤销只影响新单，不改变已接任务。接外单开关独立设置，接受其他用户的团队委派还需开启上方开关。</p>
     <p v-if="receipt" role="status">上次操作：{{ receipt.accepted ? '接单确认已完成。' : '岗位接单已撤销。' }}</p>
     <p v-if="busy" role="status">{{ status === 'SAVING' ? '正在提交…' : status === 'CHECKING' ? '正在查询原操作…' : '正在读取岗位…' }}</p>
     <p v-else-if="error" class="error" role="alert">{{ error }}</p>

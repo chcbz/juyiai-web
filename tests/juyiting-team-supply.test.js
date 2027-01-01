@@ -89,6 +89,66 @@ describe('T22 provider team supply', () => {
     expect(wrapper.find('.team-supply').exists()).to.equal(false)
   })
 
+  for (const [code, index, hint] of [
+    ['NOT_ELIGIBLE', 0, '在线状态、团队执行能力和接单资格'],
+    ['PLAN_STALE', 0, '岗位条件可能已变化'],
+    ['NOT_ELIGIBLE', 1, '未能修改岗位'],
+    ['SUPPLY_CONFLICT', 0, '未能修改岗位']
+  ]) {
+    it(`shows only the matching provider action for ${code} on ${index ? 'withdrawal' : 'consent'}`, async () => {
+      const http = createApi('/agent'), savedFetch = globalThis.fetch, writes = []
+      const authStore = { authorizationGeneration: 1, token: async () => 'fixture' }
+      globalThis.fetch = async (url, config) => {
+        writes.push(JSON.parse(config.body).data)
+        const requestId = config.headers['X-Request-Id']
+        return new Response(JSON.stringify({ protocolVersion: 1, requestId, code, msg: 'private', data: null }),
+          { status: 409, headers: { 'content-type': 'application/json', 'x-request-id': requestId } })
+      }
+      cleanup.push(() => { globalThis.fetch = savedFetch })
+      const ctx = setup({ put: (url, body, options) => http.put(url, body, { ...options, authStore }) })
+      const wrapper = mount(TeamSupplyPanel, { props: { supply: ctx.flow } })
+      cleanup.push(() => wrapper.unmount())
+      await pause()
+      const card = wrapper.findAll('article')[index]
+      await card.get('button').trigger('click')
+      await card.get('button.primary').trigger('click'); await pause()
+      expect(writes.map(w => w.accepted)).to.deep.equal([index === 0])
+      expect(ctx.storage.data.size).to.equal(0)
+      expect(wrapper.get('[role="alert"]').text()).to.include(hint).and.not.include('private').and.not.include(code)
+      expect(wrapper.text()).not.to.include('只影响新单')
+      expect(wrapper.get('header button').text()).to.equal('刷新岗位')
+      await wrapper.get('header button').trigger('click'); await pause()
+      expect(ctx.calls.map(call => call.path)).to.deep.equal(Array(2).fill(`/${agentId}/team-supply`))
+      expect(writes).to.have.length(1)
+      expect(wrapper.find('[role="alert"]').exists()).to.equal(false)
+      expect(wrapper.findAll('article')).to.have.length(2)
+    })
+  }
+
+  it('keeps an ambiguous consent pending through a 409 on explicit retry', async () => {
+    const writes = []
+    const ctx = setup({ put: async (url, body, options) => {
+      writes.push({ body, key: options.headers['Idempotency-Key'] })
+      throw Object.assign(new Error(), { status: 409, code: 'NOT_ELIGIBLE', failureClass: writes.length === 1 ? 'protocol' : 'http' })
+    } })
+    await pause()
+    await ctx.flow.submit(ctx.flow.items.value[0])
+    const [record] = ctx.storage.data.values()
+    expect(ctx.flow.status.value).to.equal('UNKNOWN')
+    ctx.api.get = async path => {
+      if (path.endsWith('/request')) throw Object.assign(new Error(), { status: 404 })
+      return list
+    }
+    await ctx.flow.refresh()
+    expect(ctx.flow.status.value).to.equal('RETRYABLE')
+    await ctx.flow.submit(ctx.flow.items.value[0])
+    expect(writes).to.have.length(2)
+    expect(writes[1]).to.deep.equal(writes[0])
+    expect([...ctx.storage.data.values()]).to.deep.equal([record])
+    expect(ctx.flow.status.value).to.equal('UNKNOWN')
+    expect(ctx.flow.error.value).to.include('查询原操作').and.not.include('团队执行能力')
+  })
+
   it('updates an already accepted row at its deadline and still offers withdrawal', async () => {
     const clock = Date.now, start = clock()
     Date.now = () => start
