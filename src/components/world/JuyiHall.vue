@@ -2852,7 +2852,10 @@ const assignTask = async (task, agent) => {
     rejectBudgetQuote(targetAgents[0].agentId, targetAgents[0].taskQuote)
     return false
   }
-  if (!started) { showToast(explainPointAndStartState()); void loadAssigneeCandidates() }
+  if (!started) {
+    showToast(explainPointAndStartState())
+    if (pointAndStartState.value.status === 'REJECTED') void loadAssigneeCandidates()
+  }
   if (pointAndStartState.value.status === 'PREPARING') observePointAndStart(task.id)
   return started
 }

@@ -42,9 +42,10 @@
     if (!action) return;
     const name = ['林冲','吴用'].find(n => state.selectedAgent?.name?.includes(n));
     action.textContent = '查看事项预算'; action.dataset.action = 'review-budget';
-    action.disabled = !name || stage === 'NO_CANDIDATES' || params.get('fundedHistory') === 'true';
+    action.disabled = !!sending || !name || stage === 'NO_CANDIDATES' || params.get('fundedHistory') === 'true';
     action.dataset.reviewCandidate = name || '';
   };
+  let sending = null;
   let requirement, refreshTimer;
   function startRecommendation(next) {
     clearTimeout(refreshTimer);
@@ -71,6 +72,17 @@
       return;
     }
     const {title,description,files,confirmedScope} = state.task;
+    if (sending) {
+      const unknown = sending.status === 'UNKNOWN';
+      document.querySelectorAll('.task-material-links .matter-edit-button').forEach(b => b.remove());
+      card.innerHTML = `<div class="matter-advice-heading"><span>事项进展</span><strong>${unknown?'发送结果待确认':'正在准备会话'}</strong></div>
+        <h3>${esc(title)}</h3><dl><div><dt>承办人</dt><dd>${esc(sending.name)}</dd></div></dl>
+        <section class="matter-send-status ${sending.status.toLowerCase()}" aria-label="需求发送状态">
+          <p role="status">${unknown?'发送结果暂未确认，请先查询，避免重复提交。':'正在准备议事…需求已保存，无需重复提交。'}</p>
+          <button type="button" data-model-check>查询发送结果</button>${unknown?'<button type="button" data-model-resume>继续原请求</button><p>继续原请求将沿用原提交信息恢复，不创建新的需求。</p>':''}
+        </section><p class="draft-hint">离线演示：仅核对原请求，不执行、不预占、不扣费。</p>`;
+      return;
+    }
     const current = JSON.stringify([title,description,files,confirmedScope]);
     if (requirement && requirement !== current) {
       manual=''; alternatives=null; budget=null;
@@ -140,6 +152,13 @@
     }
     if(b.hasAttribute('data-budget-retry') && budget?.status==='ERROR'){estimate(budget.name,true);render();}
     if(b.hasAttribute('data-budget-renew') && budget){estimate(budget.name);render();}
+    if(b.hasAttribute('data-model-confirm') && budget?.status==='AVAILABLE' && params.get('confirmState')==='UNKNOWN'){
+      sending={status:'UNKNOWN',name:manual || '林冲'};
+      render();document.querySelector('[data-model-check]')?.focus();return;
+    }
+    if(sending && (b.hasAttribute('data-model-check') || b.hasAttribute('data-model-resume'))){
+      sending.status='PREPARING';render();document.querySelector('[data-model-check]')?.focus();return;
+    }
     if(b.hasAttribute('data-model-confirm') && budget?.status==='AVAILABLE' && changeOnce){
       changeOnce=false;
       if(params.get('detailLag')==='1') {waitingForDetail=true;stage='STALE';render();}

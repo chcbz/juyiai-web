@@ -65,7 +65,8 @@ export function useHallRequirementEdit({ agentApi, task, identity, enabled, onSa
     return true
   }
   const save = values => run(async (id, options, current) => {
-    if (!pending.value) {
+    const retry = Boolean(pending.value)
+    if (!retry) {
       if (!snapshot.value || snapshot.value.taskId !== id) throw new Error('请先读取当前事项需求。')
       if (pointAndStartLong(task().taskVersion, true) && BigInt(snapshot.value.taskVersion) < BigInt(task().taskVersion)) {
         throw new Error('事项需求已变化，请关闭后重新读取。')
@@ -86,7 +87,8 @@ export function useHallRequirementEdit({ agentApi, task, identity, enabled, onSa
       if (!accept(value, id)) throw new Error('保存响应尚未核对。')
       return true
     } catch (cause) {
-      if (current() && [400, 401, 403, 404, 409].includes(Number(cause?.status))) {
+      // A retry's rejection says nothing about the first write; malformed responses are not receipts.
+      if (!retry && current() && cause?.failureClass !== 'protocol' && [400, 401, 403, 404, 409].includes(Number(cause?.status))) {
         pending.value = null
         error.value = Number(cause.status) === 409 ? '事项状态或需求已变化，本次保存未提交；请关闭后重新读取。' : '保存被拒绝，请核对权限及所选资料后重试。'
         return false

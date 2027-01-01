@@ -174,7 +174,10 @@
                     :identity-scope="identityScope" :epoch="authorizationGeneration" :assignable="hasTaskAction(detailTask, 'ASSIGN')"
                     :disabled="requirementEditBusy || pointAndStartBusy || Boolean(pointAndStartForDetail && hasTaskAction(detailTask, 'ASSIGN'))"
                     @exclusive="teamExclusive = $event" @changed="emit('team-changed', $event)" @review="emit('team-review', $event)" @discuss="emit('team-discuss', $event)" />
-                  <dl v-if="!teamExclusive">
+                  <dl v-if="recoveringAssignment">
+                    <div><dt>承办人</dt><dd>{{ pointAndStartAgentName }}</dd></div>
+                  </dl>
+                  <dl v-else-if="!teamExclusive">
                     <div class="matter-assignee-row">
                       <dt>{{ assigneeLabel }}</dt>
                       <dd>{{ assigneeSummary }}<button
@@ -187,12 +190,12 @@
                     <div v-if="matterAgent"><dt>所属用户 / 当前状态</dt><dd>{{ assigneeProviderText(matterAgent) }} · {{ assigneeAvailabilityText(matterAgent) }}</dd></div>
                     <div><dt>资料 / 成果</dt><dd>{{ matterResourceSummary?.taskId === String(detailTask.id) ? (['completed', 'archived'].includes(detailTask.status) ? `${matterResourceSummary.materials} 份资料 · 成果见验收记录` : `${matterResourceSummary.materials} 份资料 · ${matterResultCount ?? matterResourceSummary.outputs} 份${matterResultCount == null ? '成果引用' : '成果'}`) : '见下方资料与成果' }}</dd></div>
                   </dl>
-                  <p v-if="!teamExclusive && hasTaskAction(detailTask, 'ASSIGN') && matterAgent?.recommendationReason" class="matter-selected-reason">{{ matterAgent.recommendationReason }}</p>
+                  <p v-if="!teamExclusive && !recoveringAssignment && hasTaskAction(detailTask, 'ASSIGN') && matterAgent?.recommendationReason" class="matter-selected-reason">{{ matterAgent.recommendationReason }}</p>
                   <button v-if="canEditRequirement" type="button" class="matter-edit-button matter-scope-trigger" :disabled="requirementEditBusy" @click="requirementEditor?.open('scope')">确认交付范围</button>
                   <p v-if="canEditRequirement && scopeNotice" class="matter-scope-notice" role="status">{{ scopeNotice }}</p>
-                  <HallInitialAction v-if="!teamExclusive && budgetTarget" :key="JSON.stringify([identityScope, authorizationGeneration, detailTask.id, detailTask.taskVersion, budgetTarget])"
+                  <HallInitialAction v-if="!teamExclusive && !recoveringAssignment && budgetTarget" :key="JSON.stringify([identityScope, authorizationGeneration, detailTask.id, detailTask.taskVersion, budgetTarget])"
                     :task-id="detailTask.id" :task-version="detailTask.taskVersion" :agent-id="budgetTarget" />
-                  <div v-if="!teamExclusive && quoteMessage" class="matter-quote" role="status">
+                  <div v-if="!teamExclusive && !recoveringAssignment && quoteMessage" class="matter-quote" role="status">
                     <span>{{ quoteMessage }}<small v-if="isAvailableTaskQuote(selectedQuote)">确认承办时预占，验收后扣除</small></span>
                     <button v-if="budgetAction" ref="budgetActionButton" type="button" :disabled="requirementEditBusy || pointAndStartBusy || Boolean(pointAndStartForDetail)"
                       @click="emit('request-budgets', detailTask, budgetIds, budgetAction.mode)">{{ budgetAction.label }}</button>
@@ -226,7 +229,7 @@
                     <p v-if="pointAndStartForDetail.error && pointAndStartForDetail.status !== 'FAILED'">查询说明：{{ pointAndStartForDetail.error }}</p>
                   </details>
                 </section>
-                <template v-if="embeddedHall && !teamExclusive">
+                <template v-if="embeddedHall && !teamExclusive && !recoveringAssignment">
                   <template v-if="hasTaskAction(detailTask, 'ASSIGN')">
                   <section v-if="['LOADING', 'ERROR', 'STALE', 'DEGRADED'].includes(recommendationState.state)" class="matter-recommendation" :aria-busy="recommendationState.state === 'LOADING'" aria-label="智能推荐" aria-live="polite">
 
@@ -745,6 +748,7 @@ const pointAndStartForDetail = computed(() => {
   const state = props.pointAndStartState
   return state?.intent?.taskId === detailTask.value?.id && state.intent?.body ? state : null
 })
+const recoveringAssignment = computed(() => Boolean(detailTask.value && pointAndStartForDetail.value && hasTaskAction(detailTask.value, 'ASSIGN')))
 const pointAndStartRecoveryTitle = computed(() => ({
   SENDING: '正在发送需求',
   CONFIRMED: '已发送',
@@ -773,7 +777,7 @@ const pointAndStartAgentName = computed(() => {
   const body = pointAndStartForDetail.value?.intent?.body
   const id = body?.targetAgentId || body?.agentId
   const agent = [...props.operableAgents, ...props.recommendedAgents, ...props.assigneeCandidates].find(item => item.agentId === id)
-  return agent ? agentDisplayName(agent) : id || '待核对'
+  return agent ? agentDisplayName(agent) : '待核对'
 })
 const pointAndStartInputCount = computed(() => {
   const state = pointAndStartForDetail.value
@@ -970,6 +974,7 @@ const quoteMessage = computed(() => {
 const budgetAction = computed(() => ({ ERROR: { mode: 'retry', label: '重试报价' }, REFRESH_FAILED: { mode: 'refresh', label: '重新核对事项' },
   ...Object.fromEntries(['READY', 'STALE', 'REJECTED', 'RECHECKED'].map(s => [s, { mode: 'renew', label: '重新取价' }])) })[currentBudget.value?.state])
 watch([budgetSetKey, () => detailTask.value?.id, () => detailTask.value?.taskVersion, () => props.identityScope, () => props.authorizationGeneration], () => {
+  if (recoveringAssignment.value) return
   if (budgetIds.value.length) emit('request-budgets', detailTask.value, budgetIds.value)
   else emit('clear-budget')
 }, { immediate: true })

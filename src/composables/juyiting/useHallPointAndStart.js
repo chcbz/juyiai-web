@@ -118,7 +118,8 @@ export const useHallPointAndStart = ({ agentApi, actorScopeKey, storage = null,
     busy.value = true
     try { return Boolean(await action(captured, epoch, contextEpoch)) } catch (error) {
       if (current(captured, epoch, contextEpoch)) state.value = { ...state.value,
-        status: state.value.intent?.postAcknowledged || state.value.projection ? state.value.status : state.value.intent ? 'UNKNOWN' : 'REJECTED', error: error.message, errorCode: error.code || null }
+        status: state.value.intent?.postAcknowledged || state.value.projection ? state.value.status : state.value.intent ? 'UNKNOWN' : 'REJECTED',
+        error: error.failureClass === 'protocol' ? null : error.message, errorCode: error.code || null }
       return false
     } finally { if (current(captured, epoch, contextEpoch)) busy.value = false }
   }
@@ -207,7 +208,7 @@ export const useHallPointAndStart = ({ agentApi, actorScopeKey, storage = null,
       try { return await send(intent, captured, epoch, contextEpoch) } catch (error) {
         // Only the first POST's definitive rejection can release a new intent.
         // A timed-out original or recovery retry remains pinned to its old key.
-        if (error?.status === 409 && current(captured, epoch, contextEpoch) &&
+        if (error?.status === 409 && error.failureClass !== 'protocol' && current(captured, epoch, contextEpoch) &&
           !state.value.intent?.postAcknowledged && !state.value.projection &&
           store(captured, taskId).forgetRejected(intent)) {
           if (error.code === 'TASK_QUOTE_UNAVAILABLE') {

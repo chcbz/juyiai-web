@@ -1,3 +1,4 @@
+import { decodeHttpResponse } from '../src/utils/apiEnvelope.js'
 import { createApi } from '../src/composables/useHttp.js'
 import { armoryDraftSource } from "../src/components/tools/armoryDraftSource.js"
 import * as pageReturn from '../src/composables/juyiting/useHallPageReturn.js'
@@ -4525,13 +4526,7 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
     } finally { wrapper.unmount() }
   })
 
-  it('rejects stale quick requests before props flush without persisting an intent or posting as the next owner', async () => {
-    const counters = { panelHelpers: await import('../src/composables/juyiting/useHallPanels.js') }
-    const mocks = createActualHallMocks({ mode: Vue.ref('portrait-command'), mounts: { library: 0, archive: 0 }, counters })
-    const globalStore = Vue.reactive({ ...mocks.useGlobalStore(), user: { tenantId: 'quick-test', id: 'owner-a' } })
-    const apiStore = Vue.reactive({ oauthClientId: 'client-a', authorizationGeneration: 1, token: async () => 'test-token' })
-    mocks.useGlobalStore = () => globalStore
-    mocks.useApiStore = () => apiStore
+  const installQuickForm = async mocks => {
     mocks.useHallHomeMode = () => ({ homeMode: Vue.ref('overview'), isOverviewHome: Vue.ref(true), setHomeMode: () => {} })
     mocks.HallPortraitHome = Vue.defineComponent({ setup: (_, { slots }) => () => Vue.h('main', slots.overview?.()) })
     const overview = await import('../src/composables/juyiting/useHallOverview.js')
@@ -4541,9 +4536,21 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
       '@/composables/juyiting/useHallOverview': { ...overview, useHallOverview: options => overview.useHallOverview({ ...options, api: { execute: async () => null } }) },
       './HallMaterialPicker.vue': { template: '<div><slot /></div>' }
     })
-    const records = new Map(), posts = [], response = deferred()
+    const records = new Map()
     const storage = { getItem: key => records.get(key) ?? null, setItem: (key, value) => records.set(key, value), removeItem: key => records.delete(key) }
     mocks.useHallRequirementCreate = options => useHallRequirementCreate({ ...options, storage, createIdempotencyKey: randomUUID })
+    return storage
+  }
+
+  it('rejects stale quick requests before props flush without persisting an intent or posting as the next owner', async () => {
+    const counters = { panelHelpers: await import('../src/composables/juyiting/useHallPanels.js') }
+    const mocks = createActualHallMocks({ mode: Vue.ref('portrait-command'), mounts: { library: 0, archive: 0 }, counters })
+    const globalStore = Vue.reactive({ ...mocks.useGlobalStore(), user: { tenantId: 'quick-test', id: 'owner-a' } })
+    const apiStore = Vue.reactive({ oauthClientId: 'client-a', authorizationGeneration: 1, token: async () => 'test-token' })
+    mocks.useGlobalStore = () => globalStore
+    mocks.useApiStore = () => apiStore
+    const posts = [], response = deferred()
+    const storage = await installQuickForm(mocks)
     mocks.agentApi.create = (path, body) => { posts.push({ path, body }); return response.promise }
     mocks.BountyPanel = { template: '<section />', methods: { openTask: () => true } }
     const wrapper = mount(loadActualJuyiHall(mocks), { attachTo: document.body, global: { stubs } })
@@ -4685,10 +4692,14 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
     } finally { wrapper.unmount() }
   })
 
-  const pendingHall = async (layout, wire, offline = false, pointApi = null, editApi = null) => {
+  const pendingHall = async (layout, wire, offline = false, pointApi = null, editApi = null, quickCreate = null) => {
     const task = { ...wire.task, title: '核对活动通知', requiredAbilities: [] }
     const counters = { panelHelpers: await import('../src/composables/juyiting/useHallPanels.js') }
     const mocks = createActualHallMocks({ mode: Vue.ref(layout), mounts: { library: 0, archive: 0 }, counters, actualBountyPanel: BountyPanel })
+    if (quickCreate) {
+      await installQuickForm(mocks)
+      mocks.agentApi.create = quickCreate
+    }
     if (editApi) {
       const scope = { '@/composables/juyiting/requirementScope.js': requirementScope }
       const fields = compile('src/components/juyiting/HallRequirementScopeFields.vue', 'scope', scope)
@@ -4722,7 +4733,7 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
         }
       } })
       for (const field of ['loadTaskDetail', 'loadTaskRecommendations', 'recommendedAgents', 'recommendationState',
-        'assigneeCandidates', 'canAssign', 'budget', 'requestBudgets', 'clearBudget', 'rejectBudgetQuote']) base[field] = data[field]
+        'assigneeCandidates', 'loadAssigneeCandidates', 'canAssign', 'budget', 'requestBudgets', 'clearBudget', 'rejectBudgetQuote']) base[field] = data[field]
       return base
     }
     const wrapper = mount(loadActualJuyiHall(mocks), { attachTo: document.body, global: { stubs } })
@@ -4730,6 +4741,92 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
   }
 
   for (const layout of ['portrait-command', 'landscape-map']) {
+    it(`submits a short home request, scopes and quotes it, then checks the same assignment (${layout})`, async () => {
+      const read = name => JSON.parse(readFileSync(new URL(`./fixtures/billing/hall-supply/quick-${name}-scope.json`, import.meta.url), 'utf8'))
+      const before = read('before'), after = read('after'), text = '读书会通知：本周六下午两点在二楼集合。'
+      const taskId = before.task.id, path = `/tasks/${taskId}`, created = [], saves = [], sent = [], checks = []
+      for (const batch of [before, after]) Object.assign(batch.task, { title: text, description: text })
+      const create = async (url, body) => {
+        created.push({ url, body })
+        return { schemaVersion: 2, operationId: 'op-home', taskId, requirementRevision: '1', state: 'COMMITTED', attachments: [], task: before.task }
+      }
+      const view = { taskId, taskVersion: '0', requirementRevision: '1', title: text, description: text, attachments: [], confirmedScope: null,
+        scopeOptions: [{ capabilityId: 'notice.check', capabilityVersion: '1', fields: {} }] }
+      const editApi = {
+        get: async () => view,
+        put: async (url, body) => {
+          saves.push({ url, body }); changeSupply(after)
+          return { ...view, taskVersion: '1', requirementRevision: '2', confirmedScope: body.scopeConfirmation }
+        }
+      }
+      const quote = after.quotes.data.quotes.find(item => item.state === 'AVAILABLE')
+      const projection = { schemaVersion: 2, taskId, targetAgentId: quote.agentId, requirementRevision: '2', assignmentRevision: '2',
+        taskVersion: '2', grantId: 'grant-home', grantVersion: '1', grantState: 'ACTIVE', permittedOperations: ['DELIBERATE'], inputs: [],
+        bootstrapId: 'boot-home', bootstrapState: 'PENDING', stateVersion: '1', initialOperation: 'DELIBERATE', conversationId: null,
+        initialRequestId: null, currentAssignment: true }
+      const lost = layout === 'portrait-command'
+      const pointApi = {
+        get: async (url, query, options) => {
+          if (url === `${path}/requirements/current`) return { taskId, taskVersion: '1', requirementRevision: '2', title: text,
+            description: text, contentSha256: 'a'.repeat(64), source: 'SCOPED' }
+          if (url === path) return after.task
+          checks.push({ url, key: options.headers['Idempotency-Key'] }); return projection
+        },
+        create: async (url, body, options) => {
+          sent.push({ url, body, key: options.headers['Idempotency-Key'] })
+          if (!lost) return projection
+          const reply = { protocolVersion: 1, requestId: 'other', code: 'TASK_QUOTE_UNAVAILABLE', msg: 'unrelated', data: null }
+          return decodeHttpResponse(JSON.stringify(reply), { status: 409, requestId: 'home' })
+        }
+      }
+      const { wrapper, data, keys, changeSupply } = await pendingHall(layout, before, false, pointApi, editApi, create)
+      const settle = async () => { await new Promise(resolve => setImmediate(resolve)); await Vue.nextTick() }
+      const dialog = window.HTMLDialogElement.prototype, { showModal, close } = dialog
+      dialog.showModal = function () { this.open = true }; dialog.close = function () { this.open = false }
+      const scope = createHydratedIdentityScope({ id: 'owner-a', tenantId: 'tenant-a' }, 'client-a')
+      const storage = window.localStorage, store = createPointAndStartIntentStore({ storage, scope, taskId })
+      try {
+        await settle(); expect(store.read().state).to.equal('ABSENT')
+        const form = wrapper.get('.overview-quick-request')
+        await form.get('textarea').setValue(text); form.element.requestSubmit(); await settle()
+        expect(created).to.deep.equal([{ url: '/tasks/creation-operations/v2', body: { title: text, description: text, requiredAbilities: null, reward: null, attachments: [] } }])
+        expect(wrapper.get('.matter-assignee-row').text()).to.include('默认推荐')
+        expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 1文')
+        await wrapper.get('.matter-scope-trigger').trigger('click'); await settle()
+        const editor = document.querySelector('dialog.requirement-edit-dialog'), select = editor.querySelector('select')
+        select.selectedIndex = 1; select.dispatchEvent(new window.Event('change')); await Vue.nextTick()
+        expect(editor.querySelector('textarea').value).to.equal(text)
+        editor.querySelector('.requirement-scope > .scope-check input').click(); await Vue.nextTick()
+        editor.querySelector('.requirement-edit-save').click(); await settle()
+        expect(saves).to.have.length(1); expect(saves[0].url).to.equal(`${path}/requirements/edit`)
+        expect(saves[0].body.scopeConfirmation.workItems[0].inputRefs).to.deep.equal([])
+        expect(saves[0].body.scopeConfirmation.acceptanceText).to.equal(text)
+        expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 4文')
+        expect(sent).to.have.length(0); await wrapper.get('.matter-primary-action').trigger('click'); await settle()
+        expect(sent).to.have.length(1); expect(sent[0].url).to.equal(`${path}/point-and-deliberate`)
+        expect(sent[0].body).to.deep.equal({ targetAgentId: quote.agentId, expectedTaskVersion: '1', requirementRevision: '2',
+          quoteId: quote.quoteId, recommendationId: quote.recommendationId })
+        if (lost) {
+          expect(checks).to.have.length(0); expect(store.read().record.key).to.equal(sent[0].key)
+          expect(wrapper.get('.matter-send-status').text()).to.include('请先查询').and.not.include('PROTOCOL_')
+          expect(wrapper.find('.matter-agent-toggle, .matter-quote, .matter-scope-trigger, .matter-primary-action').exists()).to.equal(false)
+          await wrapper.get('.matter-send-actions button').trigger('click'); await settle()
+        }
+        // Successful POST also starts read-only observation; a user lookup does not resend.
+        if (lost) expect(checks).to.have.length(1)
+        expect(checks).not.to.be.empty
+        for (const check of checks) expect(check).to.deep.equal({ url: `${path}/point-and-deliberate/request`, key: sent[0].key })
+        expect(wrapper.get('.matter-send-status').text()).to.include('正在准备议事').and.not.include('继续原请求')
+        expect(store.read().record.body).to.deep.equal(sent[0].body)
+        expect(sent).to.have.length(1); expect(keys).to.have.length(2); expect(new Set(keys).size).to.equal(2)
+      } finally {
+        wrapper.unmount(); data.dispose()
+        if (sent.length && store.read().record?.key === sent[0].key) storage.removeItem(`cyf.juyiting.point-and-start.v1.${encodeURIComponent(scope)}.${taskId}`)
+        if (showModal) dialog.showModal = showModal; else delete dialog.showModal
+        if (close) dialog.close = close; else delete dialog.close
+      }
+    })
+
     it(`recovers an interrupted first detail read from the pending order without replaying its quote (${layout})`, async () => {
       const wire = JSON.parse(readFileSync(new URL('./fixtures/billing/hall-supply/before-confirm.json', import.meta.url), 'utf8'))
       const { task, data, wrapper, counts } = await pendingHall(layout, wire, true)

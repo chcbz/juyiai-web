@@ -1,3 +1,4 @@
+import { decodeHttpResponse } from '../src/utils/apiEnvelope.js'
 import { readFileSync } from 'node:fs'
 import { expect } from 'chai'
 import { ref } from 'vue'
@@ -99,6 +100,18 @@ describe('persisted exact point-and-start source contract', () => {
     expect(retry.flow.state.value.status).to.equal('UNKNOWN')
     expect(retry.flow.state.value.intent.key).to.equal('original-key')
     expect(retry.memory.values.size).to.equal(1)
+  })
+
+  it('keeps the quoted original when a 409 response cannot be decoded', async () => {
+    let writes = 0
+    const h = harness({ api: { create: async () => { writes++; return decodeHttpResponse('{', { status: 409 }) } } })
+    expect(await h.flow.start(args())).to.equal(false)
+    expect(h.flow.state.value).to.include({ status: 'UNKNOWN', error: null })
+    const store = createPointAndStartIntentStore({ storage: h.memory, scope: h.scope.value, taskId: 'task-1' })
+    expect(store.read().record).to.deep.equal(record())
+    expect(await h.flow.start(args())).to.equal(false)
+    expect(writes).to.equal(1)
+    expect(store.read().record).to.deep.equal(record())
   })
 
   it('first 409 releases a definitively rejected candidate but timeout/replay 409 preserves the original', async () => {

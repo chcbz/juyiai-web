@@ -1,3 +1,4 @@
+import { decodeHttpResponse } from '../src/utils/apiEnvelope.js'
 import { expect } from 'chai'
 import { readFileSync } from 'node:fs'
 import { effectScope, ref } from 'vue'
@@ -44,6 +45,30 @@ describe('待承办事项真实需求编辑', () => {
   it('leaves cancellation as read-only and rejects blank title without a write', async () => {
     const f = fixture()
     try { await f.editor.load(); expect(await f.editor.save({ ...values(), title: '  ' })).to.equal(false); expect(f.writes).to.have.length(0); expect(f.saved).to.have.length(0) } finally { f.scope.stop() }
+  })
+  it('keeps the save key after a mismatched reply and a rejected retry until the original is read', async () => {
+    const calls = [], checks = []
+    const f = fixture({ put: async (_, body, options) => {
+      calls.push({ body, key: options.headers['Idempotency-Key'] })
+      const wire = { protocolVersion: 1, code: 'CONFLICT', requestId: calls.length === 1 ? 'other' : 'edit', msg: 'conflict', data: null }
+      return decodeHttpResponse(JSON.stringify(wire), { status: 409, requestId: 'edit' })
+    }, get: async (_, query, options) => {
+      if (!options.headers) return initial()
+      checks.push(options.headers['Idempotency-Key']); return after()
+    } })
+    try {
+      await f.editor.load()
+      for (const attempt of [values(), { ...values(), title: '不替换原请求' }]) {
+        expect(await f.editor.save(attempt)).to.equal(false)
+        expect(f.editor.error.value).to.include('保存结果待核对')
+        expect(f.editor.pending.value.key).to.equal(calls[0].key)
+        expect(f.editor.blocked.value).to.equal(true); expect(f.saved).to.have.length(0)
+      }
+      expect(calls[1]).to.deep.equal(calls[0])
+      expect(await f.editor.check()).to.equal(true)
+      expect(checks).to.deep.equal([calls[0].key]); expect(calls).to.have.length(2)
+      expect(f.editor.blocked.value).to.equal(false); expect(f.saved).to.deep.equal([after()])
+    } finally { f.scope.stop() }
   })
   it('retains one exact retry body/key after lost reply and does not emit saved prematurely', async () => {
     const calls = []; let first = true
