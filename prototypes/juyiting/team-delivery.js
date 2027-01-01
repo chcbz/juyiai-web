@@ -324,7 +324,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const ready = `已完成 ${t.done.length}/${t.ids.length} 份${notice(t) ? '事实卡' : '初稿'}`
     const labels = {
       running: `${ready}，待合稿`, question: '待你决定 · 读书会地点', merge: `${ready}，正在合稿`,
-      failed: `${roles(t)[1]}未完成 · 请决定如何继续`, offline: '协办暂时离线 · 正在等待',
+      capacity: '已达重办上限，无法重办或换人', failed: `${roles(t)[1]}未完成 · 请决定如何继续`, offline: '协办暂时离线 · 正在等待',
       reconciling: '结果核对中 · 请勿重复办理', dispute: '已有采纳贡献 · 请等待权益核对',
       review: `待验收 · 第 ${t.batches.length} 批，共 ${goals(t).length} 件`, done: '已完成 · 整批验收通过', cancelled: '已取消 · 预占已释放'
     }
@@ -335,7 +335,7 @@ document.addEventListener('DOMContentLoaded', () => {
     return `<details><summary>分工与进度 · 已正式提交 ${delivered ? goals(t).length : 0}/${goals(t).length} 件</summary>
       <div class="stack">${t.ids.map((id, i) => {
         const reused = t.keep?.includes(i), complete = t.done.includes(i)
-        const label = complete ? `已采纳 v${t.versions[i]}${reused ? ' · 沿用原稿' : ''}` : t.stage === 'cancelled' ? '已取消' : i === 1 && t.stage === 'failed' ? '已确认失败' : t.paused ? '已暂停' : i === 1 && t.stage === 'offline' ? '等待上线' : i === 1 && t.stage === 'reconciling' ? '核对中' : '办理中'
+        const label = complete ? `已采纳 v${t.versions[i]}${reused ? ' · 沿用原稿' : ''}` : t.stage === 'cancelled' ? '已取消' : t.stage === 'capacity' || (i === 1 && t.stage === 'failed') ? '已确认失败' : t.paused ? '已暂停' : i === 1 && t.stage === 'offline' ? '等待上线' : i === 1 && t.stage === 'reconciling' ? '核对中' : '办理中'
         return `<div class="row spread"><span>${roles(t)[i]} · ${person(id)}</span><span class="badge">${label}</span></div>`
       }).join('')}<div class="row spread">合稿 · ${person(t.ids[0])}<span class="badge">${delivered ? '已提交 v' + t.version : t.stage === 'question' ? '待决定' : terminal(t) ? '已关闭' : t.stage === 'merge' ? '合稿中' : '等待前稿'}</span></div>
       ${roster(t)}${terminal(t) ? '' : replacement(t)}${ledger(t)}</div></details>`
@@ -365,6 +365,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (t.stage === 'offline') return note('离线不是失败，不自动换人。其他分工可继续。', true) + btn('reconnect', '刷新进展')
     if (t.stage === 'reconciling') return note('尚不能判断是否完成，不重发、不换人。', true) + btn('reconnect', '查询原执行')
     if (t.stage === 'dispute') return note('原人已有采纳贡献，不能自动改付替补。可等待人工核对或取消。', true)
+    if (t.stage === 'capacity') return note('办理记录已保留，可核对进展或取消事项。', true)
     if (t.stage !== 'failed') return ''
     return note('重试已尽，其他分工已完成。可等原人、同价换人，或取消后另行签约。', true) +
       row(btn('recover', '由原人恢复') + (!t.swapped && unused(t).length ? btn('swap-preview', '查看同价替补') : '') + (!t.linked && unused(t).length ? btn('reprice', '查看变价方案') : ''))
@@ -373,6 +374,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (terminal(t)) return ''
     const actions = [btn('disconnect', '进度断流')]
     if (t.stage === 'running' && !t.paused) {
+      if (t.ids.length === 2 && !t.batches.length) actions.push(btn('capacity', '两项失败且达到重办上限'))
       actions.push(btn('advance', notice(t) ? '模拟事实卡齐备' : '模拟初稿齐备'))
       if (!t.done.includes(1) && !t.batches.length) actions.push(btn('offline', '协办离线'), btn('reconciling', '执行未知'), btn('failed', '协办确认失败'), btn('dispute', '已有贡献争议'))
     }
@@ -565,6 +567,7 @@ document.addEventListener('DOMContentLoaded', () => {
       case 'answer':
         t.venue = $('[name=venue]:checked').value; t.stage = 'merge'; task().phase = '办理中'
         t.notice = `已确认 ${t.venue} 厅，通知和依据将同步更新。`; log(t, t.notice); break
+      case 'capacity': t.stage = key; t.done = []; t.notice = ''; task().phase = '受阻'; log(t, summary(t)); break
       case 'offline': case 'reconciling': case 'failed': case 'dispute':
         t.stage = key; t.notice = ''
         if (key === 'failed') {

@@ -9,6 +9,7 @@ const text = {
   submitted: '已提交', completed: '已完成', cancelled: '已取消', failed: '办理失败', blocked: '暂时受阻',
   reviewing: '待整批验收', archived: '已归档', HELD: '已预占，尚未扣除', CAPTURED: '已验收，站内分账完成', RELEASED: '已全额释放，未分账',
   MANUAL: '手动选人', RECOMMENDED: '推荐搭配', DELEGATED: '授权主责招募', QUESTION: '等待你的决定',
+  TEAM_LIMIT: '已达重办上限，无法重办或换人', FAILED: '有步骤办理失败', DEPENDENCY: '前序步骤尚未完成',
   GRANT_REVOKED: '办理权限已撤回', OFFLINE: '暂时离线，等待原人恢复', RECONCILING: '正在核对原结果',
   PAUSE_NEW: '暂停新步骤', RESUME: '恢复办理', DISABLE_REPLACEMENT: '关闭自动替补', RECOVER_FAILED: '原人重办失败项'
 }

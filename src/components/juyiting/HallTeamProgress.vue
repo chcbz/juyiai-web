@@ -1,7 +1,7 @@
 <template>
   <h3>{{ label(s.plan.template) }} · 第 {{ s.generation }} 轮</h3>
   <p>{{ label(s.mode) }} · {{ label(s.status) }}{{ s.holdState === 'HELD' && s.paused ? ' · 已暂停新步骤，在途仍可完成' : '' }}</p>
-  <p v-if="s.blockedReason" role="status">{{ label(s.blockedReason) }}，请核对进展或返回事项处理。</p>
+  <p v-if="s.blockedReason" role="status">{{ label(s.blockedReason) }}。<template v-if="s.blockedReason === 'TEAM_LIMIT'">办理记录已保留，可核对进展{{ can('CANCEL') ? '或取消事项' : '' }}。</template></p>
   <button v-if="needsAnswer && !discussion && !thread" type="button" @click="emit('discuss')">回原议事决定</button>
   <template v-if="needsAnswer && thread">
     <h3>合稿前请你决定</h3>
@@ -29,7 +29,7 @@
       <span v-if="node.reusedFromGeneration"> · 沿用第 {{ node.reusedFromGeneration }} 轮</span>
     </li>
   </ol>
-  <p>过程稿不等于正式提交。{{ s.deliveryRef ? `正式成果第 ${s.deliveryRef.deliveryVersion} 版` : '等待主责统一交付。' }}</p>
+  <p v-if="s.deliveryRef || (!s.blockedReason && s.holdState === 'HELD')">过程稿不等于正式提交。{{ s.deliveryRef ? `正式成果第 ${s.deliveryRef.deliveryVersion} 版` : '等待主责统一交付。' }}</p>
   <template v-if="canRead">
     <button type="button" :aria-expanded="!!readingTarget" @click="toggleResults">
       {{ readingTarget ? '收起正式成果' : '查看正式成果' }}
@@ -130,7 +130,7 @@
     <fieldset v-else>
       <legend>确定取消这项分工？</legend>
       <p>将全额释放 {{ s.totalWen }} 文，不分账。已开始的步骤可能仍会完成，不另扣费。</p>
-      <button type="button" @click="cancel = false">继续办理</button>
+      <button type="button" @click="cancel = false">保留事项</button>
       <button type="button" class="danger" @click="team.submit('CANCEL', { expectedTaskVersion: s.taskVersion })">确认取消并释放</button>
     </fieldset>
   </template>

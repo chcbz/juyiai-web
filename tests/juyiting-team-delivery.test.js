@@ -1106,6 +1106,27 @@ describe('team-2 actual page consumers', () => {
     const wrapper = mount(load('HallTeamProgress', { HallTeamTerms: load('HallTeamTerms') }), { props: { team, thread } })
     return { wrapper, calls, select: (id, checked = true) => wrapper.get(`input[value="${id}"]`).setValue(checked) }
   }
+  it('keeps cancellation explicit at the recovery limit without offering a replacement or claiming delivery is pending', async () => {
+    const blocked = { status: 'blocked', blockedReason: 'TEAM_LIMIT', deliveryRef: null,
+      nodes: ['shots', 'social', 'merge'].map(nodeId => ({ nodeId, workItemId: nodeId, status: nodeId === 'merge' ? 'pending' : 'failed' })) }
+    const { wrapper, calls } = progress({ ...blocked, allowedActions: ['CANCEL', 'PAUSE_NEW'] })
+    const action = text => wrapper.findAll('button').find(button => button.text() === text)
+    try {
+      expect(wrapper.get('[role=status]').text()).to.include('已达重办上限，无法重办或换人。办理记录已保留，可核对进展或取消事项。')
+      expect(wrapper.findAll('li').filter(item => item.text().includes('办理失败'))).to.have.length(2)
+      expect(wrapper.text()).not.to.match(/原人重办失败项|查看替补|等待主责统一交付|TEAM_LIMIT/)
+      await action('取消事项').trigger('click')
+      expect(wrapper.text()).to.include('全额释放 160 文，不分账')
+      await action('保留事项').trigger('click')
+      expect(action('确认取消并释放')).to.equal(undefined)
+      await action('取消事项').trigger('click')
+      expect(calls).to.deep.equal([])
+      await action('确认取消并释放').trigger('click')
+      expect(calls).to.deep.equal([{ op: 'CANCEL', body: { expectedTaskVersion: view.taskVersion } }])
+    } finally { wrapper.unmount() }
+    const readOnly = progress({ ...blocked, allowedActions: [] })
+    try { expect(readOnly.wrapper.text()).not.to.include('取消事项') } finally { readOnly.wrapper.unmount() }
+  })
   const question = { questionId: 'q', basisDigest: 'a'.repeat(64), fields: [
     { fieldId: 'place', label: '地点', options: [{ optionId: 'a', label: '甲厅' }, { optionId: 'b', label: '乙厅' }] }
   ] }
