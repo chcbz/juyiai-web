@@ -156,7 +156,8 @@ describe('explicit whole-batch review contract and immutable recovery', () => {
       }
       await verify(); s.client.dispose(); s = setup({ api, storage })
       expect(s.client.operation.value.busy).to.equal(true)
-      expect(s.client.canReview.value).to.equal(false)
+      expect(s.client.canResumeOriginal.value).to.equal(false)
+      expect(await s.client.openConfirmation()).to.equal(false)
       expect(await s.client.resumeOriginal()).to.equal(null)
       await ready(s.client); await verify(); await s.client.checkOriginal(); await verify()
       expect(calls.map(c => c.method)).to.deep.equal(['POST', 'GET', 'GET'])
