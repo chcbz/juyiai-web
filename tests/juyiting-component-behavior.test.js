@@ -4972,6 +4972,71 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
       }
     })
 
+    it(`keeps a withdrawn manual choice until the buyer switches to the other equal-price provider (${layout})`, async () => {
+      const read = name => JSON.parse(readFileSync(new URL(`./fixtures/billing/hall-supply/${name}.json`, import.meta.url), 'utf8'))
+      const both = read('two-installed'), remaining = read('one-remaining')
+      const [a, oldB] = both.quotes.data.quotes, b = remaining.quotes.data.quotes.find(q => q.state === 'AVAILABLE')
+      expect(b.agentId).to.equal(oldB.agentId); expect(b.quoteId).not.to.equal(oldB.quoteId)
+      const taskId = both.task.id, path = `/tasks/${taskId}`, sent = [], checks = []
+      const scope = createHydratedIdentityScope({ id: 'owner-a', tenantId: 'tenant-a' }, 'client-a')
+      const storage = window.localStorage, store = createPointAndStartIntentStore({ storage, scope, taskId })
+      const projection = { schemaVersion: 2, taskId, targetAgentId: b.agentId, requirementRevision: '2', assignmentRevision: '2',
+        taskVersion: '2', grantId: 'grant-choice', grantVersion: '1', grantState: 'ACTIVE', permittedOperations: ['DELIBERATE'], inputs: [],
+        bootstrapId: 'boot-choice', bootstrapState: 'PENDING', stateVersion: '1', initialOperation: 'DELIBERATE', conversationId: null,
+        initialRequestId: null, currentAssignment: true }
+      const pointApi = {
+        get: async (url, query, options) => {
+          if (url === `${path}/requirements/current`) return { taskId, taskVersion: '1', requirementRevision: '2', title: '核对活动通知',
+            description: null, contentSha256: 'a'.repeat(64), source: 'SCOPED' }
+          if (url === path) return remaining.task
+          checks.push({ url, key: options.headers['Idempotency-Key'] }); return projection
+        },
+        create: async (url, body, options) => {
+          sent.push({ url, body, key: options.headers['Idempotency-Key'] })
+          if (body.targetAgentId === a.agentId) throw Object.assign(new Error('withdrawn'), { status: 409, code: 'TASK_QUOTE_UNAVAILABLE' })
+          return projection
+        }
+      }
+      const { task, data, wrapper, keys, counts, changeSupply } = await pendingHall(layout, both, false, pointApi)
+      const click = async control => { await control.trigger('click'); await new Promise(resolve => setImmediate(resolve)); await Vue.nextTick() }
+      const confirm = () => wrapper.get('.matter-primary-action')
+      const choose = async name => {
+        await click(wrapper.get('.matter-agent-toggle'))
+        const cards = wrapper.findAll('.matter-candidate-card')
+        expect(cards).to.have.length(2)
+        await click(cards.find(card => card.get('strong').text() === name))
+        expect(wrapper.get('.matter-assignee-row').text()).to.include('已选承办').and.include(name)
+      }
+      const body = quote => ({ targetAgentId: quote.agentId, expectedTaskVersion: '1', requirementRevision: '2',
+        quoteId: quote.quoteId, recommendationId: quote.recommendationId })
+      try {
+        await flushPromises(); await wrapper.vm.$.setupState.openPendingTaskDetail(task); await flushPromises()
+        await choose('Agent-a')
+        expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 4文')
+        expect(sent).to.be.empty; changeSupply(remaining); await click(confirm())
+        expect(sent.map(v => v.body)).to.deep.equal([body(a)])
+        expect(wrapper.get('.matter-quote').text()).to.include('原报价已失效')
+        expect(confirm().element.disabled).to.equal(true); expect(counts()).to.deep.equal([1, 1, 1])
+        await click(wrapper.get('.matter-quote button'))
+        expect(wrapper.get('.matter-assignee-row').text()).to.include('已选承办').and.include('Agent-a')
+        expect(wrapper.get('.matter-quote').text()).not.to.include('4文')
+        expect(confirm().element.disabled).to.equal(true)
+        await choose('Agent-b')
+        expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 4文')
+        expect(confirm().element.disabled).to.equal(false); expect(sent).to.have.length(1); expect(checks).to.be.empty
+        expect(counts()).to.deep.equal([1, 1, 2]); expect(new Set(keys).size).to.equal(2)
+        await click(confirm())
+        expect(sent.map(v => v.body)).to.deep.equal([body(a), body(b)])
+        expect(sent.map(v => v.url)).to.deep.equal(Array(2).fill(`${path}/point-and-deliberate`))
+        expect(sent[1].key).not.to.equal(sent[0].key); expect(store.read().record.body).to.deep.equal(body(b))
+        expect(checks).not.to.be.empty
+        for (const check of checks) expect(check).to.deep.equal({ url: `${path}/point-and-deliberate/request`, key: sent[1].key })
+      } finally {
+        wrapper.unmount(); data.dispose()
+        if (sent.some(v => v.key === store.read().record?.key)) storage.removeItem(`cyf.juyiting.point-and-start.v1.${encodeURIComponent(scope)}.${taskId}`)
+      }
+    })
+
     it(`requires a second explicit confirmation after a remote scope edit reprices the same order (${layout})`, async () => {
       const read = name => JSON.parse(readFileSync(new URL(`./fixtures/billing/hall-supply/${name}.json`, import.meta.url), 'utf8'))
       const before = read('before-confirm'), after = read('after-baseline'), posts = [], preflight = []
