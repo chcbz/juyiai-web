@@ -265,7 +265,7 @@
                           <small>{{ assigneeProviderText(agent) }} · {{ assigneeAvailabilityText(agent) }}</small>
                           <small v-for="hit in agent.recommendationEvidence" :key="hit.id">{{ hit.label }}</small>
                           <small v-if="!sharedNoMatch && agent.recommendationReason">{{ agent.recommendationReason }}</small>
-                          <small v-if="currentBudget?.state === 'READY' && !isFundedTask(detailTask)">{{ taskQuoteText(currentBudget.quotesByAgentId.get(agent.agentId)) }}</small>
+                          <small v-if="currentBudget?.state === 'READY' && !isFundedTask(detailTask) && !sharedCapabilityMismatch">{{ taskQuoteText(currentBudget.quotesByAgentId.get(agent.agentId)) }}</small>
                         </span>
                         <span class="matter-candidate-check" aria-hidden="true">{{ matterAgent?.agentId === agent.agentId ? '✓' : '' }}</span>
                       </button>
@@ -529,7 +529,7 @@
 
 <script setup>
 import HallTeamDelivery from './HallTeamDelivery.vue'
-import { canRenewUnavailableQuote, isAvailableTaskQuote, taskQuoteText } from '../../composables/juyiting/hallAssigneeRecommendation.js'
+import { canRenewUnavailableQuote, isCapabilityMismatch, isAvailableTaskQuote, taskQuoteText } from '../../composables/juyiting/hallAssigneeRecommendation.js'
 const recommendationStateText = state => ({
   IDLE: '可以选择一位好汉来承办。', LOADING: '正在为你挑选合适的好汉…',
   READY: '推荐已备好，看看哪位更合适。',
@@ -936,10 +936,13 @@ watch(() => currentBudget.value?.state, state => {
 }, { flush: 'post' })
 const budgetStatusText = computed(() => ({ REJECTED: '原报价已失效', LOADING: '正在获取报价…', ERROR: '未能获取报价',
   REFRESHING: '事项已变化，正在核对', REFRESH_FAILED: '事项核对失败', STALE: '事项已变化，请重新取价', INACCESSIBLE: '当前不可取价，请核对访问权限' })[currentBudget.value?.state])
+const sharedCapabilityMismatch = computed(() => !budgetTarget.value && currentBudget.value?.state === 'READY' &&
+  budgetIds.value.length > 0 && budgetIds.value.every(id => isCapabilityMismatch(currentBudget.value.quotesByAgentId.get(id))))
 const quoteMessage = computed(() => {
   if (!budgetIds.value.length) return ''
   if (budgetStatusText.value) return budgetStatusText.value
   if (budgetTarget.value) return taskQuoteText(selectedQuote.value)
+  if (sharedCapabilityMismatch.value) return '当前候选人均暂不能承办'
   if (currentBudget.value?.state === 'READY') {
     for (const quote of currentBudget.value.quotesByAgentId.values()) {
       if (canRenewUnavailableQuote(quote)) return '有候选人暂无法报价'

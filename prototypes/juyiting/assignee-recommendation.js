@@ -57,14 +57,15 @@
     if (!candidates.length) budget = null;
     else if (setKey !== budget?.name) estimate(setKey);
     const ready = budget?.status === 'AVAILABLE';
-    const incapable = a => params.get('budgetReason') === 'CAPABILITY_MISMATCH' && (params.get('allUnavailable') === 'true' || a.mine);
+    const incapable = a => !(params.get('recoverOnRenew') === '1' && sequence > 1) && params.get('budgetReason') === 'CAPABILITY_MISMATCH' && (params.get('allUnavailable') === 'true' || a.mine);
     const eligible = a => ready && !incapable(a);
     const selectedAgent = manual ? candidates.find(a => a.name === manual) : stage === 'READY' && candidates.find(a => a.reason && eligible(a));
     const selected = selectedAgent?.name;
     const expanded = alternatives ?? (!selected && stage !== 'LOADING');
     const quote = a => incapable(a) ? '暂不能承办此事项' : `本次固定报价 ${a.price}`;
     const batch = {LOADING:'正在获取报价…', ERROR:'未能获取报价', REJECTED:'原报价已失效', UNAVAILABLE:'暂无法报价'}[budget?.status];
-    const price = batch || (selected ? quote(selectedAgent) : '');
+    const noneEligible = ready && !selected && candidates.every(incapable);
+    const price = batch || (noneEligible ? '当前候选人均暂不能承办' : selected ? quote(selectedAgent) : '');
     const action = budget?.status === 'ERROR' ? '<button type="button" data-budget-retry>重试报价</button>' :
       budget?.status !== 'LOADING' ? '<button type="button" data-budget-renew>重新取价</button>' : '';
     const prompt = !candidates.length ? '暂无可选承办人' : manual ? '请重新选择承办人' : stage === 'NO_MATCH' ? '暂无推荐，可手选' : stage === 'LOADING' ? '正在推荐…' : '请选择承办人';
@@ -84,7 +85,7 @@
       ${price?`<div class="matter-quote" role="status" data-budget-state="${budget.status}"><span>${price}${selected && eligible(selectedAgent)?'<small>确认承办时预占，验收后扣除</small>':''}</span>${action}</div>`:''}
       ${['LOADING','ERROR','STALE'].includes(stage)?`<section class="model-recommendation-demo" aria-live="polite"><div class="model-recommendation-status" role="status">${stage==='LOADING'?'<span class="model-recommendation-spinner" aria-hidden="true"></span>':''}<strong>${stage==='LOADING'?'正在为你挑选合适的好汉…':labels[stage]}</strong></div>${stage==='LOADING'?'<p class="model-recommendation-hint">推荐期间仍可手动选择承办人。</p>':'<button type="button" data-model-retry>重新推荐</button>'}</section>`:''}
       ${candidates.length?`<button type="button" data-model-alternatives aria-expanded="${expanded}">${expanded?'收起候选列表':selected?'更换承办人':'选择承办人'}</button>
-      ${expanded?`${shared?'<small class="matter-common-reason">暂无匹配的能力信息。</small>':''}<div class="model-manual-options">${candidates.map(a=>`<button type="button" data-model-candidate="${a.name}" aria-pressed="${selected===a.name}"><span class="model-candidate-avatar" aria-hidden="true">${a.name.slice(0,1)}</span><span><strong>${a.name}</strong><small>${a.mine?'我的':'外部'} · ${a.status}</small>${reason(a)}${ready?`<small>${quote(a)}</small>`:''}</span><span aria-hidden="true">${selected===a.name?'✓':''}</span></button>`).join('')}</div>`:''}
+      ${expanded?`${shared?'<small class="matter-common-reason">暂无匹配的能力信息。</small>':''}<div class="model-manual-options">${candidates.map(a=>`<button type="button" data-model-candidate="${a.name}" aria-pressed="${selected===a.name}"><span class="model-candidate-avatar" aria-hidden="true">${a.name.slice(0,1)}</span><span><strong>${a.name}</strong><small>${a.mine?'我的':'外部'} · ${a.status}</small>${reason(a)}${ready && !noneEligible?`<small>${quote(a)}</small>`:''}</span><span aria-hidden="true">${selected===a.name?'✓':''}</span></button>`).join('')}</div>`:''}
       <div class="matter-primary-actions"><button type="button" class="matter-primary-action" data-model-confirm ${!selected || !eligible(selectedAgent)?'disabled':''}>${selected?`确认由${selected}承办`:'请选择承办人'}</button></div>`:''}
       <p class="draft-hint">离线演示：人物、能力和报价均为合成示例，不执行、不预占、不扣费。</p><details><summary>切换演示状态</summary><div class="model-state-options">${removed?'<button type="button" data-model-return>恢复原名单</button>':manual?'<button type="button" data-model-remove>手选人退出</button>':''}${Object.entries(labels).map(([key,label])=>`<button type="button" data-recommendation-stage="${key}" aria-pressed="${key===stage}">${label}</button>`).join('')}</div></details>`;
   };

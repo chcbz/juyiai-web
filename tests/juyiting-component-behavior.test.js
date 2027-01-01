@@ -8,6 +8,7 @@ import { useHallRequirementCreate } from '../src/composables/juyiting/useHallReq
 import { createRequirementCreateIntentStore } from '../src/composables/juyiting/hallRequirementCreateIntent.js'
 import { useHallTerminalTextHistory } from '../src/composables/juyiting/useHallTerminalTextHistory.js'
 import * as historyWindowHelpers from '../src/composables/juyiting/hallHistoryWindow.js'
+import { useHallTaskBudget } from '../src/composables/juyiting/useHallTaskBudget.js'
 import * as recommendationHelpers from '../src/composables/juyiting/hallAssigneeRecommendation.js'
 import { useHallAgentAbilitiesEditor } from '../src/composables/juyiting/useHallAgentAbilitiesEditor.js'
 import * as discussionTurnHelpers from '../src/composables/juyiting/hallDiscussionTurns.js'
@@ -1977,6 +1978,54 @@ describe('JuyiHall component behavior', () => {
       await wrapper.get('.matter-candidate-card').trigger('click')
       await roster([a, b])
       expect(wrapper.get('.matter-primary-action').text()).to.equal('确认由甲承办')
+      expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 13文')
+      expect(wrapper.emitted('assign-task')).to.equal(undefined)
+    } finally { wrapper.unmount() }
+  })
+
+  it('renews an entirely mismatched roster only on demand, then uses the new quote without assigning', async () => {
+    const task = { id: 'same-roster', status: 'open', taskVersion: '1' }
+    const agents = ['甲', '乙'].map((displayName, i) => ({ agentId: `a${i}`, displayName, recommendationEvidence: [] }))
+    const requests = []
+    const prices = useHallTaskBudget({ getTask: () => task, eligible: () => true, identity: () => '1\u0000owner',
+      api: { create: async (url, body, { headers }) => {
+        requests.push({ url, body, headers })
+        const recommendationId = `batch-${requests.length}`
+        const quotes = body.agentIds.map(agentId => requests.length === 2 && agentId === 'a1'
+          ? { ...syntheticTaskQuote(), agentId, recommendationId }
+          : { agentId, recommendationId, state: 'UNAVAILABLE', unavailableReason: 'CAPABILITY_MISMATCH' })
+        return { taskId: task.id, taskVersion: task.taskVersion, observedAt: requests.length, quotes }
+      } } })
+    const wrapper = mount(BountyPanel, { global: { stubs }, props: {
+      embeddedHall: true, tasks: [task], selectedTask: task, identityScope: 'owner', authorizationGeneration: 1,
+      recommendedAgents: agents, recommendationState: { state: 'NO_MATCH' }, canAssign: () => true,
+      abilityText: () => '', formatTime: v => v, portraitName: a => a.displayName, portraitStyle: () => ({}),
+      taskStateClass: () => '', taskStatusText: () => '', taskStatusCount: () => 1, taskStatusFilters: []
+    } })
+    try {
+      wrapper.vm.openTask(task); await Vue.nextTick()
+      const events = () => wrapper.emitted('request-budgets')
+      await prices.requestBudgets(...events().at(-1))
+      await wrapper.setProps({ taskBudget: prices.budget.value })
+      expect(wrapper.get('.matter-quote').text()).to.include('当前候选人均暂不能承办')
+      expect(wrapper.get('.matter-candidates').text()).not.to.include('暂不能承办此事项')
+      await wrapper.get('.matter-recommend-again').trigger('click')
+      await wrapper.setProps({ recommendedAgents: agents.map(a => ({ ...a, recommendationEvidence: [{ id: 'skill' }] })),
+        recommendationState: { state: 'READY', result: { taskId: task.id, taskVersion: task.taskVersion } } })
+      expect(events()).to.have.length(1)
+      expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(true)
+      expect(wrapper.get('.matter-quote button').text()).to.equal('重新取价')
+      await wrapper.get('.matter-quote button').trigger('click')
+      expect(events()).to.have.length(2)
+      expect(events()[1]).to.deep.equal([task, ['a0', 'a1'], 'renew'])
+      await Promise.all([prices.requestBudgets(...events()[1]), prices.requestBudgets(...events()[1])])
+      expect(requests).to.have.length(2)
+      expect(requests[1].url).to.equal('/tasks/same-roster/quotes')
+      expect(requests[1].body).to.deep.equal(requests[0].body)
+      for (const key of ['Idempotency-Key', 'X-Request-Id']) expect(requests[1].headers[key]).not.to.equal(requests[0].headers[key])
+      await wrapper.setProps({ taskBudget: prices.budget.value })
+      expect(wrapper.get('.matter-primary-action').text()).to.equal('确认由乙承办')
+      expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(false)
       expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 13文')
       expect(wrapper.emitted('assign-task')).to.equal(undefined)
     } finally { wrapper.unmount() }
