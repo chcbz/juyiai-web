@@ -450,7 +450,7 @@ describe('team-2 actual page consumers', () => {
   const committed = data => envelope({ state: 'COMMITTED', operationId: 'op', ...data })
   function expectRefusal (wrapper) {
     const text = wrapper.get('form [role="alert"]').text()
-    expect(text).to.include('未找到合格组合').and.include('没有报价').and.include('未签约').and.include('未占款').and.include('未授权招募')
+    expect(text).to.include('未找到合格组合').and.include('没有分工报价').and.include('未签约').and.include('未占款').and.include('未授权招募')
     expect(text).to.include('返回事项').and.include('刷新人选').and.include('调整分工').and.include('重新预览')
     expect(wrapper.text()).not.to.match(/NOT_ELIGIBLE|请选择其他|请手动选择|确认分工|确认授权|160 文|查询原操作/)
     expect(wrapper.find('.terms').exists()).to.equal(false)
@@ -480,6 +480,12 @@ describe('team-2 actual page consumers', () => {
         enabled: false, lockedSlots: [], alternates: [], maxChanges: 0, expiresAtMs: '0'
       } })
       expectRefusal(wrapper)
+      expect(wrapper.find('.single-quote').exists()).to.equal(false)
+      await wrapper.setProps({ singleQuoteAvailable: true })
+      expect(wrapper.get('.single-quote').text()).to.equal('查看单人报价')
+      await wrapper.setProps({ singleQuoteAvailable: false })
+      expect(wrapper.find('.single-quote').exists()).to.equal(false)
+      expect(writes).to.have.length(1)
     } finally { wrapper.unmount() }
   })
   it('keeps custom choices, locked roles and replacement terms visible; never folds required recruiting inputs', async () => {

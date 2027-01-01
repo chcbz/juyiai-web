@@ -253,9 +253,9 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   function noCombination(t) {
     const selection = t.invalid ? `点名主责：${person(t.named)}（暂不能接单）` : `主责：${person(t.ids[0])} · 协办：${t.ids.slice(1).map(person).join('、')}`
-    return `${note('团队预览未找到合格组合。本次没有报价，未签约、未占款，也未授权招募。', true)}
+    return `${note('未找到合格组合，没有分工报价。未签约、未占款，也未授权招募。', true)}
       <p>${modes[t.mode]} · ${selection}</p>
-      <p class="hint">能否分工以团队预览为准。刷新会保留当前选择，不一定有新的人选。调整分工后需重新预览，也可先返回事项。</p>
+      <p class="hint">可返回事项，或刷新人选、调整分工后重新预览。</p>
       ${t.notice ? note(t.notice) : ''}
       ${row(btn('refresh-people', '刷新人选') + btn('adjust', '调整分工') + btn('retry', '重新预览', 'primary') + button('返回事项', 'complete-page-back', 'data-page="tasks"'))}`
   }
@@ -306,7 +306,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const choosing = t.stage === 'choose' && t.issue !== 'previewPending', unavailable = t.issue || t.invalid || t.files.length < 2
     return `<section class="stack panel">${title(goals(t).join('、'))}
       ${t.linked ? note('关联新事项 · 原预占已释放，按新报价独立确认。') : ''}
-      ${choosing ? pick('side', [t.only ? '单人 · 暂不可用' : t.side && t.issue === 'none' ? '单人办理' : `单人办理 · ${single(t)} 文`, unavailable ? '分工办理' : `分工办理 · ${price(t)} 文`], t.only && !t.side ? -1 : t.side) : ''}
+      ${choosing ? pick('side', [t.only ? '单人 · 暂不可用' : t.side && t.issue === 'none' && commissionEligible().some(a => a.id === task().assignmentCandidate) ? '查看单人报价' : `单人办理 · ${single(t)} 文`, unavailable ? '分工办理' : `分工办理 · ${price(t)} 文`], t.only && !t.side ? -1 : t.side) : ''}
       ${offer(t)}</section>
       <section class="stack panel"><div class="row spread"><strong>原需求</strong>${choosing ? btn('edit', '修改需求', 'link') : ''}</div><p>${esc(task().description)}</p>
       <div class="row">${task().files.map((id, i) => btn('source:' + i, esc(asset(id)?.name || '失效资料'))).join('')}${choosing ? btn('files', '选择资料', 'link') : ''}</div>
@@ -621,7 +621,7 @@ document.addEventListener('DOMContentLoaded', () => {
       default: return
     }
     if (t.stage === 'running') task().phase = '办理中'
-    closeSheet(); repaint(page, key === 'talk' ? '[data-talk]' : key === 'side' ? `[data-t22="side:${i}"]` : null)
+    closeSheet(); repaint(page, key === 'talk' ? '[data-talk]' : key === 'side' ? (!i && t.issue === 'none' && !t.only ? '[data-single]' : `[data-t22="side:${i}"]`) : null)
   }
   document.addEventListener('click', e => {
     const el = e.target.closest('[data-t22]')

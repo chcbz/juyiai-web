@@ -92,10 +92,13 @@
         /></label>
         <label v-if="auto || delegated">本次授权截止<input v-model="deadline" type="datetime-local" required /></label>
       </div>
-      <div v-if="rejectedPreview && !team.pending && !team.stale" role="alert">
-        <p>{{ rejectedPreview }}：本次未找到合格组合，没有报价，未签约、未占款，也未授权招募。</p>
-        <p>可先返回事项，或调整分工后重新预览。刷新人选会保留有效选择，不一定有新人，也不会自动预览。</p>
-      </div>
+      <template v-if="rejectedPreview && !team.pending && !team.stale">
+        <div role="alert">
+          <p>{{ rejectedPreview }}：未找到合格组合，没有分工报价。未签约、未占款，也未授权招募。</p>
+          <p>可返回事项，或刷新人选、调整分工后重新预览。</p>
+        </div>
+        <slot name="single" />
+      </template>
       <button class="primary" :disabled="team.locked || !options.files.length">{{ previewLabel }}</button>
     </template>
   </form>

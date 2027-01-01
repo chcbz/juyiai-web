@@ -55,7 +55,11 @@
             v-else-if="assignable && team.options && !team.options.activePlan"
             :key="JSON.stringify([task.taskVersion, team.options.taskVersion, team.options.requirementRevision, team.options.files])"
             :team="team"
-          />
+          >
+            <template #single>
+              <button v-if="singleQuoteAvailable" type="button" class="single-quote" @click="dialog.close('single')">查看单人报价</button>
+            </template>
+          </HallTeamOrder>
         </fieldset>
       </div>
     </dialog>
@@ -68,8 +72,8 @@ import { label, needsTeamAnswer, timeText } from '../../composables/juyiting/hal
 import HallTeamOrder from './HallTeamOrder.vue'
 import HallTeamProgress from './HallTeamProgress.vue'
 const props = defineProps({ task: { type: Object, required: true }, active: Boolean, identityScope: String, epoch: Number,
-  discussion: Boolean, thread: String, disabled: Boolean, assignable: Boolean })
-const emit = defineEmits(['changed', 'review', 'discuss', 'exclusive'])
+  discussion: Boolean, thread: String, disabled: Boolean, assignable: Boolean, singleQuoteAvailable: Boolean })
+const emit = defineEmits(['changed', 'review', 'discuss', 'exclusive', 'view-single-quote'])
 const team = reactive(useHallTeamDelivery(props, { changed: s => emit('changed', s) }))
 const snapshot = computed(() => team.snapshot)
 const waiting = computed(() => !snapshot.value && (team.mandate?.status === 'ACTIVE' ||
@@ -113,7 +117,10 @@ watch([() => props.identityScope, () => props.epoch, () => props.active, () => p
 async function open () {
   opened.value = true
   await nextTick()
-  if (opened.value) dialog.value?.showModal()
+  if (opened.value && dialog.value) {
+    dialog.value.returnValue = ''
+    dialog.value.showModal()
+  }
 }
 const choosing = computed(() => opened.value && props.assignable && team.options && !team.options.activePlan &&
   !snapshot.value && !waiting.value && !team.pending)
@@ -127,9 +134,11 @@ function check () {
   void team.check()
 }
 function close () {
+  const viewSingle = choosing.value && dialog.value?.returnValue === 'single' && props.singleQuoteAvailable && !team.locked
   opened.value = false
   team.resetCandidates()
-  trigger.value?.focus()
+  if (viewSingle) emit('view-single-quote')
+  else trigger.value?.focus()
 }
 function forward (event, payload) { dialog.value.close(); emit(event, payload) }
 </script>
@@ -152,7 +161,7 @@ header { display: flex; position: sticky; top: 0; background: inherit; align-ite
 .team :deep(button.preference-toggle) { display: block; width: 100%; margin: 0 0 12px; padding-inline: 0; border: 0; border-block: 1px solid var(--hall-border,#e3e5dc); border-radius: 0; text-align: left; color: var(--hall-brand,#923f30); }
 .team :deep(.preference-toggle)::before { content: ''; display: inline-block; border: 5px solid transparent; border-left-color: currentColor; margin-inline-end: 4px; }
 .team :deep(.preference-toggle[aria-expanded=true])::before { transform: rotate(90deg); transform-origin: 25% center; }
-.team :deep(form .primary) { width: 100%; margin-inline: 0; }
+.team .single-quote, .team :deep(form .primary) { width: 100%; margin-inline: 0; }
 .team :deep(button.primary) { background: var(--hall-brand,#923f30); color: white; }
 .team :deep(button.danger),.team :deep([role=alert]) { color: var(--hall-danger,#a13f35); }
 .team :deep(button:disabled) { opacity: .55; cursor: not-allowed; }

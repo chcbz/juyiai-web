@@ -6,6 +6,9 @@ import * as returnState from '../src/utils/pageReturnState.js'
 import { BROWSER_SESSION_KEY, browserLogoutPending } from '../src/utils/browserSessionBoundary.js'
 import { randomUUID } from 'node:crypto'
 import { compile } from './helpers/compile-vue-component.js'
+import { useHallTeamDelivery } from '../src/composables/juyiting/useHallTeamDelivery.js'
+import * as teamDelivery from '../src/composables/juyiting/hallTeamDelivery.js'
+import * as reviewIntent from '../src/composables/juyiting/hallDeliveryReviewIntent.js'
 import * as requirementEdit from '../src/composables/juyiting/useHallRequirementEdit.js'
 import * as requirementScope from '../src/composables/juyiting/requirementScope.js'
 import { useHallRequirementCreate } from '../src/composables/juyiting/useHallRequirementCreate.js'
@@ -136,7 +139,7 @@ const vueImportToVar = (_line, imports) => {
   return vueBindings ? `var { ${vueBindings} } = Vue` : ''
 }
 
-const loadSfc = (relativePath, runtimeAgentApi = { post: async () => { throw new Error('runtime API not configured') }, get: async () => { throw new Error('runtime API not configured') } }, editor = null) => {
+const loadSfc = (relativePath, runtimeAgentApi = { post: async () => { throw new Error('runtime API not configured') }, get: async () => { throw new Error('runtime API not configured') } }, editor = null, delivery = null) => {
   const filename = new URL(relativePath, import.meta.url).pathname
   const source = readFileSync(new URL(relativePath, import.meta.url), 'utf8')
   const { descriptor } = parse(source, { filename })
@@ -176,7 +179,7 @@ const loadSfc = (relativePath, runtimeAgentApi = { post: async () => { throw new
     .replace(/^import\s+FormalDeliveryList\s+from\s+['"]\.\.\/deliveries\/FormalDeliveryList\.vue['"];?\s*$/gm, 'var FormalDeliveryList = { name: \'FormalDeliveryList\', template: \'<section class="formal-delivery-list-stub" />\', props: [\'taskId\', \'identityFingerprint\'] }')
     .replace(/^import\s+WorkItemPlanPanel\s+from\s+['"]\.\/WorkItemPlanPanel\.vue['"];?\s*$/gm, 'var WorkItemPlanPanel = { template: \'<section class="work-item-plan-stub" />\', props: [\'task\', \'enabled\', \'authorizationGeneration\'] }')
     // The child has dedicated HTTP/interaction coverage. Keep the parent's listeners and props observable.
-    .replace("import HallTeamDelivery from './HallTeamDelivery.vue'", `var HallTeamDelivery = { name: 'HallTeamDelivery', template: '<section class="hall-team-delivery-stub" />', props: ['task', 'active', 'identityScope', 'epoch', 'assignable', 'disabled'], emits: ['exclusive', 'changed', 'review', 'discuss'] }`)
+    .replace("import HallTeamDelivery from './HallTeamDelivery.vue'", `var HallTeamDelivery = arguments[16] || { name: 'HallTeamDelivery', template: '<section class="hall-team-delivery-stub" />', props: ['task', 'active', 'identityScope', 'epoch', 'assignable', 'disabled'], emits: ['exclusive', 'changed', 'review', 'discuss'] }`)
     .replace(/^import\s+TeamRecommendationPanel\s+from\s+['"]\.\/TeamRecommendationPanel\.vue['"];?\s*$/gm, 'var TeamRecommendationPanel = { template: \'<section class="team-recommendation-stub" />\', props: [\'task\', \'authorizationGeneration\'] }')
     .replace(/^import\s+HallDraftEditor\s+from\s+['"]\.\/HallDraftEditor\.vue['"];?\s*$/gm, 'var HallDraftEditor = { template: \'<section class="hall-draft-editor-stub" />\', props: [\'agents\', \'selectedAgent\', \'identityEpoch\'], emits: [\'close\'] }')
     .replace(/^import\s+HallMaterialPicker\s+from\s+['"]\.\/HallMaterialPicker\.vue['"];?\s*$/gm, `var HallMaterialPicker = { data: () => ({ opened: false }), methods: { open() { this.opened = true } }, template: '<section class="hall-material-picker-stub" :data-open="opened" />', props: ['modelValue', 'identityScope', 'identityEpoch', 'disabled'], emits: ['update:modelValue'] }`)
@@ -211,7 +214,7 @@ const loadSfc = (relativePath, runtimeAgentApi = { post: async () => { throw new
   const unresolvedImports = scriptBody.match(/^import\s.+$/gm)
   if (unresolvedImports?.length) throw new SyntaxError(`Unsupported SFC imports in ${relativePath}: ${unresolvedImports.join(', ')}`)
 
-  return new Function('Vue', 'HallChatComposer', 'juyitingGame', 'classifyViewportResize', 'wenAmount', 'chatPanelDependencies', 'ordinaryCancellation', 'runtimeAgentApi', scriptBody)(Vue, HallChatComposer, hallGameMock, classifyViewportResizeMock, wenAmount, chatPanelDependencies, ordinaryCancellation, runtimeAgentApi, taskPresentation, assigneeCandidates, discussionTurnHelpers, recommendationHelpers, HallMessageWindow, historyWindowHelpers, { ...pageReturn, ...returnState }, editor)
+  return new Function('Vue', 'HallChatComposer', 'juyitingGame', 'classifyViewportResize', 'wenAmount', 'chatPanelDependencies', 'ordinaryCancellation', 'runtimeAgentApi', scriptBody)(Vue, HallChatComposer, hallGameMock, classifyViewportResizeMock, wenAmount, chatPanelDependencies, ordinaryCancellation, runtimeAgentApi, taskPresentation, assigneeCandidates, discussionTurnHelpers, recommendationHelpers, HallMessageWindow, historyWindowHelpers, { ...pageReturn, ...returnState }, editor, delivery)
 }
 
 const stubs = {
@@ -4728,13 +4731,25 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
     } finally { wrapper.unmount() }
   })
 
-  const pendingHall = async (layout, wire, offline = false, pointApi = null, editApi = null, quickCreate = null) => {
+  const pendingHall = async (layout, wire, offline = false, pointApi = null, editApi = null, quickCreate = null, teamApi = null) => {
     const task = { ...wire.task, title: '核对活动通知', requiredAbilities: [] }
     const counters = { panelHelpers: await import('../src/composables/juyiting/useHallPanels.js') }
     const mocks = createActualHallMocks({ mode: Vue.ref(layout), mounts: { library: 0, archive: 0 }, counters, actualBountyPanel: BountyPanel })
     if (quickCreate) {
       await installQuickForm(mocks)
       mocks.agentApi.create = quickCreate
+    }
+    if (teamApi) {
+      const imports = { '../../composables/juyiting/hallTeamDelivery.js': teamDelivery,
+        '../../composables/juyiting/hallDeliveryReviewIntent.js': reviewIntent }
+      const order = compile('src/components/juyiting/HallTeamOrder.vue', 'order', imports)
+      const delivery = compile('src/components/juyiting/HallTeamDelivery.vue', 'delivery', {
+        ...imports, './HallTeamOrder.vue': order,
+        '../../composables/juyiting/useHallTeamDelivery.js': {
+          useHallTeamDelivery: (props, hooks) => useHallTeamDelivery(props, { ...hooks, api: teamApi, storage: window.sessionStorage })
+        }
+      })
+      mocks.BountyPanel = loadSfc('../src/components/juyiting/BountyPanel.vue', undefined, null, delivery)
     }
     if (editApi) {
       const scope = { '@/composables/juyiting/requirementScope.js': requirementScope }
@@ -4886,6 +4901,51 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
     }
     it(`submits a short home request, scopes and quotes it, then checks the same assignment (${layout})`, () => exerciseQuickRequest(false))
     it(`recovers the same short home request after skill installation without reposting or auto-renewing (${layout})`, () => exerciseQuickRequest(true))
+
+    it(`returns from an ineligible pair to the same manual single quote without signing or repricing (${layout})`, async () => {
+      const wire = JSON.parse(readFileSync(new URL('./fixtures/billing/hall-supply/pair-both.json', import.meta.url), 'utf8'))
+      const calls = [], base = `/tasks/${wire.task.id}/team`
+      const template = { template: 'notice:1', slots: ['base', 'change'], sourceSlots: ['base', 'change'], goals: ['basis', 'notice'] }
+      const files = template.sourceSlots.map((name, i) => ({ name, fileId: `file${i}`, version: '1', sha256: 'a'.repeat(64) }))
+      const teamApi = {
+        get: async () => wire.candidates.data,
+        execute: async req => {
+          calls.push(req)
+          const envelope = { schema: 'team-2', taskId: wire.task.id, serverTimeMs: String(Date.now()) }
+          if (req.method === 'GET') return { ...envelope, taskVersion: '1', requirementRevision: '2', activePlan: false, maxMembers: 2, templates: [template], files }
+          return { ...envelope, state: 'COMMITTED', operationId: 'preview', available: false, reasons: ['NOT_ELIGIBLE'], candidates: [] }
+        }
+      }
+      const { task, data, wrapper, counts } = await pendingHall(layout, wire, false, null, null, null, teamApi)
+      try {
+        await flushPromises(); await wrapper.vm.$.setupState.openPendingTaskDetail(task); await flushPromises()
+        await wrapper.get('.matter-agent-toggle').trigger('click')
+        const chosen = wrapper.findAll('.matter-candidate-card').find(c => c.attributes('aria-pressed') === 'false')
+        const name = chosen.get('strong').text()
+        await chosen.trigger('click'); await flushPromises()
+        const prices = data.budget.value.quotesByAgentId
+        const dialog = wrapper.get('section.team dialog').element
+        dialog.showModal = () => { dialog.open = true }
+        dialog.close = value => { dialog.open = false; dialog.returnValue = value; dialog.dispatchEvent(new window.Event('close')) }
+        await wrapper.get('section.team > button').trigger('click'); await flushPromises()
+        const selects = () => wrapper.findAll('section.team select')
+        await selects()[0].setValue(template.template)
+        await selects()[1].setValue('0'); await selects()[2].setValue('1')
+        await wrapper.get('section.team form').trigger('submit'); await flushPromises()
+        expect(wrapper.get('section.team [role=alert]').text()).to.include('没有分工报价')
+        await wrapper.get('section.team .single-quote').trigger('click'); await flushPromises()
+        expect(dialog.open).to.equal(false)
+        expect(document.activeElement).to.equal(wrapper.get('.matter-quote').element)
+        expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 7文')
+        expect(wrapper.get('.matter-assignee-row').text()).to.include('已选承办').and.include(name)
+        expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(false)
+        expect(data.budget.value.quotesByAgentId).to.equal(prices)
+        expect(counts()).to.deep.equal([1, 1, 1])
+        expect(calls.map(r => [r.method, r.url])).to.deep.equal([['GET', base + '/options'], ['POST', base + '/previews']])
+        expect(calls[1].data).to.deep.include({ mode: 'RECOMMENDED', preferences: [] })
+        expect(calls[1].data.sources.map(s => s.fileId)).to.deep.equal(files.map(f => f.fileId))
+      } finally { wrapper.unmount(); data.dispose() }
+    })
 
     it(`refreshes a manual choice without evidence in a partial match before explicit repricing (${layout})`, async () => {
       const read = name => JSON.parse(readFileSync(new URL(`./fixtures/billing/hall-supply/pair-${name}.json`, import.meta.url), 'utf8'))

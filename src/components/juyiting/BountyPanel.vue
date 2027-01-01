@@ -173,6 +173,8 @@
                   <HallTeamDelivery v-if="!isFundedTask(detailTask) && !scheduleSource" :task="detailTask" :active="resourcesActive"
                     :identity-scope="identityScope" :epoch="authorizationGeneration" :assignable="hasTaskAction(detailTask, 'ASSIGN')"
                     :disabled="requirementEditBusy || pointAndStartBusy || Boolean(pointAndStartForDetail && hasTaskAction(detailTask, 'ASSIGN'))"
+                    :single-quote-available="currentBudget?.state === 'READY' && canConfirmAgent(matterAgent)"
+                    @view-single-quote="singleQuotePanel?.focus()"
                     @exclusive="teamExclusive = $event" @changed="emit('team-changed', $event)" @review="emit('team-review', $event)" @discuss="emit('team-discuss', $event)" />
                   <dl v-if="recoveringAssignment">
                     <div><dt>承办人</dt><dd>{{ pointAndStartAgentName }}</dd></div>
@@ -195,7 +197,7 @@
                   <p v-if="canEditRequirement && scopeNotice" class="matter-scope-notice" role="status">{{ scopeNotice }}</p>
                   <HallInitialAction v-if="!teamExclusive && !recoveringAssignment && budgetTarget" :key="JSON.stringify([identityScope, authorizationGeneration, detailTask.id, detailTask.taskVersion, budgetTarget])"
                     :task-id="detailTask.id" :task-version="detailTask.taskVersion" :agent-id="budgetTarget" />
-                  <div v-if="!teamExclusive && !recoveringAssignment && quoteMessage" class="matter-quote" role="status">
+                  <div v-if="!teamExclusive && !recoveringAssignment && quoteMessage" ref="singleQuotePanel" class="matter-quote" role="status" tabindex="-1">
                     <span>{{ quoteMessage }}<small v-if="isAvailableTaskQuote(selectedQuote)">确认承办时预占，验收后扣除</small></span>
                     <button v-if="budgetAction" ref="budgetActionButton" type="button" :disabled="requirementEditBusy || pointAndStartBusy || Boolean(pointAndStartForDetail)"
                       @click="emit('request-budgets', detailTask, budgetIds, budgetAction.mode)">{{ budgetAction.label }}</button>
@@ -956,6 +958,7 @@ watch(matterAgent, (agent, previous) => {
   if (!agent && previous) matterCandidateExpansion.value = null
 })
 
+const singleQuotePanel = ref(null)
 const budgetActionButton = ref(null)
 watch(() => currentBudget.value?.state, state => {
   if (state === 'REJECTED' || state === 'RECHECKED') budgetActionButton.value?.focus()
@@ -1994,6 +1997,7 @@ button:disabled {
   color:var(--hall-brand,#923f30); font-size:13px; text-decoration:underline; text-underline-offset:3px;
 }
 .matter-quote { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 12px; padding:8px 12px; border-radius:10px; background:var(--hall-surface-subtle,#f8f6ef); color:var(--hall-text,#242e2b); font-size:15px; line-height:1.6; }
+.matter-quote:focus { outline: 2px solid var(--hall-brand,#923f30); outline-offset: 2px; }
 .matter-quote span { min-width:0; overflow-wrap:anywhere; font-weight:600; }
 .matter-quote small { display:block; font-size:13px; color:var(--hall-muted,#58635c); font-weight:400; }
 .matter-advice-card .matter-quote button { flex:none; min-height:44px; padding:6px 12px; background:var(--hall-surface,#fffefa); color:var(--hall-brand,#923f30); border:1px solid var(--hall-border,#e3e5dc); border-radius:8px; font-size:14px; }
