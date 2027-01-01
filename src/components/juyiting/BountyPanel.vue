@@ -178,7 +178,7 @@
                     <div class="matter-assignee-row">
                       <dt>{{ assigneeLabel }}</dt>
                       <dd>{{ assigneeSummary }}<button
-                        v-if="!matterAgent && !isFundedTask(detailTask) && hasTaskAction(detailTask, 'ASSIGN') && ['NO_MATCH', 'NO_CANDIDATES'].includes(recommendationState.state)"
+                        v-if="!isFundedTask(detailTask) && hasTaskAction(detailTask, 'ASSIGN') && showRecommendAgain"
                         type="button" class="matter-recommend-again"
                         :disabled="requirementEditBusy || pointAndStartBusy || Boolean(pointAndStartForDetail)"
                         @click="emit('refresh-recommendation')"
@@ -925,6 +925,9 @@ const budgetSetKey = computed(() => JSON.stringify(budgetIds.value))
 const currentBudget = computed(() => props.taskBudget.idsKey === budgetSetKey.value &&
   props.taskBudget.scope === `${props.authorizationGeneration}\u0000${props.identityScope}` &&
   props.taskBudget.taskId === detailTask.value?.id && props.taskBudget.taskVersion === detailTask.value?.taskVersion ? props.taskBudget : null)
+const showRecommendAgain = computed(() =>
+  (!matterAgent.value && ['NO_MATCH', 'NO_CANDIDATES'].includes(props.recommendationState.state)) ||
+  (currentBudget.value?.state === 'CHECK_CANDIDATES' && ['READY', 'NO_MATCH'].includes(props.recommendationState.state)))
 const selectedQuote = computed(() => currentBudget.value?.quotesByAgentId?.get(budgetTarget.value) ?? null)
 watch(matterAgent, (agent, previous) => {
   if (!agent && previous) matterCandidateExpansion.value = null
@@ -932,9 +935,10 @@ watch(matterAgent, (agent, previous) => {
 
 const budgetActionButton = ref(null)
 watch(() => currentBudget.value?.state, state => {
-  if (state === 'REJECTED') budgetActionButton.value?.focus()
+  if (state === 'REJECTED' || state === 'RECHECKED') budgetActionButton.value?.focus()
 }, { flush: 'post' })
 const budgetStatusText = computed(() => ({ REJECTED: '原报价已失效', LOADING: '正在获取报价…', ERROR: '未能获取报价',
+  CHECK_CANDIDATES: '暂时无法报价，请重新推荐', RECHECKED: '已核对承办人，请重新取价',
   REFRESHING: '事项已变化，正在核对', REFRESH_FAILED: '事项核对失败', STALE: '事项已变化，请重新取价', INACCESSIBLE: '当前不可取价，请核对访问权限' })[currentBudget.value?.state])
 const sharedCapabilityMismatch = computed(() => !budgetTarget.value && currentBudget.value?.state === 'READY' &&
   budgetIds.value.length > 0 && budgetIds.value.every(id => isCapabilityMismatch(currentBudget.value.quotesByAgentId.get(id))))
@@ -951,7 +955,7 @@ const quoteMessage = computed(() => {
   return ''
 })
 const budgetAction = computed(() => ({ ERROR: { mode: 'retry', label: '重试报价' }, REFRESH_FAILED: { mode: 'refresh', label: '重新核对事项' },
-  ...Object.fromEntries(['READY', 'STALE', 'REJECTED'].map(s => [s, { mode: 'renew', label: '重新取价' }])) })[currentBudget.value?.state])
+  ...Object.fromEntries(['READY', 'STALE', 'REJECTED', 'RECHECKED'].map(s => [s, { mode: 'renew', label: '重新取价' }])) })[currentBudget.value?.state])
 watch([budgetSetKey, () => detailTask.value?.id, () => detailTask.value?.taskVersion, () => props.identityScope, () => props.authorizationGeneration], () => {
   if (budgetIds.value.length) emit('request-budgets', detailTask.value, budgetIds.value)
   else emit('clear-budget')

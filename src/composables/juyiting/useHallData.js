@@ -136,7 +136,7 @@ export const useHallData = ({
   let recommendationEpoch = 0
   let recommendationRequest = null
   const identityFingerprint = () => `${toValue(authorizationGeneration)}\u0000${toValue(identityScope)}`
-  const { budget, requestBudgets, clearBudget, rejectBudgetQuote } = useHallTaskBudget({ api: agentApi, getTask: () => selectedTask.value,
+  const { budget, requestBudgets, clearBudget, rejectBudgetQuote, candidatesRechecked } = useHallTaskBudget({ api: agentApi, getTask: () => selectedTask.value,
     identity: identityFingerprint, eligible: canAssign, refreshDetail: task => loadTaskDetail(task) })
   const queryFingerprint = () => `${identityFingerprint()}\u0000${taskAgentFilter.value}\u0000${taskKeyword.value}`
   const stopRecommendationTask = watch(() => recommendationTaskKey(selectedTask.value), () => {
@@ -347,6 +347,7 @@ export const useHallData = ({
     if (!refresh) return generateTaskRecommendations(task)
     if (!task?.id || selectedTask.value?.id !== task.id) return Promise.resolve([])
     if (recommendationRequest?.key === `${identity}\u0000${recommendationTaskKey(task)}`) return recommendationRequest.promise
+    const previousBudget = budget.value
     const operation = { taskId: task.id, identity }
     recommendationPreparation.value = operation
     const promise = (async () => {
@@ -358,7 +359,9 @@ export const useHallData = ({
         } }
         return []
       }
-      return await generateTaskRecommendations(selectedTask.value, { refresh: true })
+      const rows = await generateTaskRecommendations(selectedTask.value, { refresh: true })
+      if (rows.length) candidatesRechecked(previousBudget, rows)
+      return rows
     })().finally(() => {
       if (recommendationRefresh === operation) { recommendationRefresh = null; recommendationPreparation.value = null }
     })

@@ -8,6 +8,7 @@ import { useHallRequirementCreate } from '../src/composables/juyiting/useHallReq
 import { createRequirementCreateIntentStore } from '../src/composables/juyiting/hallRequirementCreateIntent.js'
 import { useHallTerminalTextHistory } from '../src/composables/juyiting/useHallTerminalTextHistory.js'
 import * as historyWindowHelpers from '../src/composables/juyiting/hallHistoryWindow.js'
+import { useHallData } from '../src/composables/juyiting/useHallData.js'
 import { useHallTaskBudget } from '../src/composables/juyiting/useHallTaskBudget.js'
 import * as recommendationHelpers from '../src/composables/juyiting/hallAssigneeRecommendation.js'
 import { useHallAgentAbilitiesEditor } from '../src/composables/juyiting/useHallAgentAbilitiesEditor.js'
@@ -1981,6 +1982,61 @@ describe('JuyiHall component behavior', () => {
       expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 13文')
       expect(wrapper.emitted('assign-task')).to.equal(undefined)
     } finally { wrapper.unmount() }
+  })
+
+  it('rechecks the same roster after a quote 404 and preserves the manual choice until explicit renewal', async () => {
+    const task = { id: 'opt-out', status: 'open', taskVersion: '1' }
+    const calls = [], keys = []
+    const recommendations = ['甲', '乙'].map((name, i) => ({
+      agent: { agentId: `a${i}`, name, status: 'online', canOperate: false, boundToMe: false, abilities: [] },
+      reason: '有核对能力', gaps: [], evidence: [{ id: `s${i}`, kind: 'INSTALLED_SKILL', label: '核对', description: '核对材料', available: true }]
+    }))
+    const data = useHallData({ selectedTask: Vue.ref(task), selectedAgent: Vue.ref(null), identityScope: 'owner',
+      authorizationGeneration: 1, normalizeStatus: v => v, log: { warn () {} }, agentApi: {
+        get: async url => {
+          if (url.endsWith('/assignee-candidates')) return { items: [], nextAfterAgentId: null }
+          calls.push('detail'); return task
+        },
+        create: async (url, body, opts) => {
+          calls.push(url.split('/').at(-1))
+          if (url.endsWith('/recommend')) return opts.onSuccess({ taskId: task.id, taskVersion: '1', state: 'READY',
+            candidateSetComplete: true, retrievalMode: 'HYBRID', rankingVersion: 'v1', observedAt: 1, degradedReasons: [], recommendations })
+          keys.push(opts.headers['Idempotency-Key'])
+          if (keys.length === 1) throw Object.assign(new Error(), { status: 404 })
+          return { taskId: task.id, taskVersion: '1', observedAt: 2, quotes: body.agentIds.map(agentId => ({ ...syntheticTaskQuote(), agentId, quoteId: `q-${agentId}` })) }
+        }
+      } })
+    await data.loadTaskRecommendations()
+    const props = () => ({ taskBudget: data.budget.value, assigneeCandidates: data.assigneeCandidates.value,
+      recommendedAgents: data.recommendedAgents.value, recommendationState: data.recommendationState.value })
+    const wrapper = mount(BountyPanel, { global: { stubs }, props: {
+      embeddedHall: true, tasks: [task], selectedTask: task, identityScope: 'owner', authorizationGeneration: 1,
+      ...props(), canAssign: data.canAssign, abilityText: () => '', formatTime: v => v, portraitName: a => a.displayName,
+      portraitStyle: () => ({}), taskStateClass: () => '', taskStatusText: () => '', taskStatusCount: () => 1, taskStatusFilters: []
+    } })
+    try {
+      wrapper.vm.openTask(task); await Vue.nextTick()
+      const events = () => wrapper.emitted('request-budgets')
+      await data.requestBudgets(...events().at(-1)); await wrapper.setProps(props())
+      expect(wrapper.get('.matter-quote').text()).to.include('暂时无法报价')
+      expect(wrapper.find('.matter-quote button').exists()).to.equal(false)
+      await wrapper.findAll('.matter-candidate-card')[1].trigger('click')
+      await wrapper.get('.matter-recommend-again').trigger('click')
+      expect(wrapper.emitted('refresh-recommendation')).to.have.length(1)
+      const refresh = data.loadTaskRecommendations(task, { refresh: true })
+      await wrapper.setProps(props()); await refresh; await wrapper.setProps(props())
+      expect(events()).to.have.length(1)
+      expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(true)
+      expect(wrapper.get('.matter-quote button').text()).to.equal('重新取价')
+      await wrapper.get('.matter-quote button').trigger('click')
+      expect(events()[1]).to.deep.equal([task, ['a0', 'a1'], 'renew'])
+      await Promise.all([data.requestBudgets(...events()[1]), data.requestBudgets(...events()[1])]); await wrapper.setProps(props())
+      expect(calls).to.deep.equal(['recommend', 'quotes', 'detail', 'recommend', 'quotes'])
+      expect(keys[1]).not.to.equal(keys[0])
+      expect(wrapper.get('.matter-primary-action').text()).to.equal('确认由乙承办')
+      expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(false)
+      expect(wrapper.emitted('assign-task')).to.equal(undefined)
+    } finally { wrapper.unmount(); data.dispose() }
   })
 
   it('renews an entirely mismatched roster only on demand, then uses the new quote without assigning', async () => {

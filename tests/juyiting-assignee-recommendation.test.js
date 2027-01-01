@@ -276,6 +276,47 @@ describe('independent selected-assignee budget', () => {
     expect(calls[0].body).to.deep.equal({ expectedTaskVersion: '7', agentIds: ['a'] }); expect(calls[1].headers).to.deep.equal(calls[0].headers)
     for (const header of ['Idempotency-Key', 'X-Request-Id']) expect(calls[2].headers[header]).to.not.equal(calls[0].headers[header]); data.dispose()
   })
+  for (const status of [401, 403, 404]) it(`does not replay a ${status} or infer access from cached or incomplete recommendations`, async () => {
+    const calls = []
+    let response = result()
+    const { data } = create(async (url, body, opts) => {
+      if (url.endsWith('/recommend')) return opts.onSuccess(response)
+      calls.push(opts.headers)
+      throw Object.assign(new Error(), { status })
+    })
+    try {
+      await data.loadTaskRecommendations()
+      await data.requestBudgets(task(), ['a'])
+      const blocked = status === 404 ? 'CHECK_CANDIDATES' : 'INACCESSIBLE'
+      expect(data.budget.value.state).to.equal(blocked)
+      await data.loadTaskRecommendations()
+      response = { ...result(), candidateSetComplete: false }
+      await data.loadTaskRecommendations(task(), { refresh: true })
+      expect(data.recommendationState.value.state).to.equal('ERROR')
+      expect(data.budget.value.state).to.equal(blocked)
+      for (const mode of ['select', 'retry', 'renew']) await data.requestBudgets(task(), ['a'], mode)
+      response = result()
+      await data.loadTaskRecommendations(task(), { refresh: true })
+      expect(data.budget.value.state).to.equal(status === 404 ? 'RECHECKED' : blocked)
+      if (status !== 404) await data.requestBudgets(task(), ['a'], 'renew')
+      expect(calls).to.have.length(1)
+    } finally { data.dispose() }
+  })
+  it('does not unlock a 404 received after the recommendation check began', async () => {
+    let fail, finish
+    const { data } = create((url, body, opts) => new Promise((resolve, reject) => {
+      if (url.endsWith('/recommend')) finish = () => { opts.onSuccess(result()); resolve() }
+      else fail = () => reject(Object.assign(new Error(), { status: 404 }))
+    }))
+    try {
+      await data.loadAssigneeCandidates()
+      const pending = data.requestBudgets(task(), ['a'])
+      const checking = data.loadTaskRecommendations(task(), { refresh: true })
+      fail(); await pending; finish(); await checking
+      expect(data.recommendationState.value.state).to.equal('READY')
+      expect(data.budget.value.state).to.equal('CHECK_CANDIDATES')
+    } finally { data.dispose() }
+  })
   it('retires the rejected batch without automatic renewal, and never clears a newer quote for the same agent', async () => {
     const calls = []
     const { data } = create(async (_, body, options) => {

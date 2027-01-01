@@ -18,6 +18,12 @@ export function useHallTaskBudget ({ api, getTask, identity, eligible, refreshDe
     if (!quote || batch.state !== 'READY' || batch.quotesByAgentId.get(agentId) !== quote) return
     budget.value = { ...batch, state: 'REJECTED', quotesByAgentId: new Map() }
   }
+  // A 404 names neither an inaccessible task nor a withdrawn candidate. Recheck the
+  // whole list before offering a new intent; this never repeats the failed request.
+  function candidatesRechecked (previous, rows) {
+    if (previous !== budget.value || previous.state !== 'CHECK_CANDIDATES') return
+    if (previous.idsKey === JSON.stringify(rows.map(row => row.agent.agentId).sort())) budget.value = { ...previous, state: 'RECHECKED' }
+  }
   async function requestBudgets (task, eligibleIds, mode = 'select') {
     const ids = Array.isArray(eligibleIds) ? [...new Set(eligibleIds)].sort() : []
     if (!task || !ids.length || recommendationTaskKey(task) !== recommendationTaskKey(getTask()) || !ids.every(agentId => eligible(task, { agentId }))) {
@@ -36,7 +42,7 @@ export function useHallTaskBudget ({ api, getTask, identity, eligible, refreshDe
     }
     if (!['select','retry','renew'].includes(mode)) return
     if (mode === 'retry' && budget.value.state !== 'ERROR') return
-    if (mode === 'renew' && !['READY', 'STALE', 'REJECTED'].includes(budget.value.state)) return
+    if (mode === 'renew' && !['READY', 'STALE', 'REJECTED', 'RECHECKED'].includes(budget.value.state)) return
     if (mode !== 'retry') {
       clearBudget()
       intent = { key, requestId: resolveRequestId(), idempotencyKey: resolveRequestId() }
@@ -70,8 +76,9 @@ export function useHallTaskBudget ({ api, getTask, identity, eligible, refreshDe
         show('REFRESHING')
         const loaded = await refreshDetail(task)
         if (current()) show(loaded ? 'STALE' : 'REFRESH_FAILED')
-      } else show([401,403,404].includes(e?.status) ? 'INACCESSIBLE' : 'ERROR')
+      } else if (e?.status === 404) show('CHECK_CANDIDATES')
+      else show([401,403].includes(e?.status) ? 'INACCESSIBLE' : 'ERROR')
     } finally { if (controller === own) controller = null }
   }
-  return { budget, requestBudgets, clearBudget, rejectBudgetQuote }
+  return { budget, requestBudgets, clearBudget, rejectBudgetQuote, candidatesRechecked }
 }

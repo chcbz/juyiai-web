@@ -16,7 +16,9 @@
     intent.status = 'LOADING';
     setTimeout(() => {
       if (budget !== intent || page !== 'detail') return;
-      intent.status = !retry && params.get('budgetState') === 'ERROR' ? 'ERROR' :
+      intent.status = params.get('budgetState') === 'INACCESSIBLE' ? 'INACCESSIBLE' :
+        sequence === 1 && params.get('budgetState') === 'CHECK_CANDIDATES' ? 'CHECK_CANDIDATES' :
+        !retry && params.get('budgetState') === 'ERROR' ? 'ERROR' :
         params.get('budgetState') === 'UNAVAILABLE' ? 'UNAVAILABLE' : 'AVAILABLE';
       render();
     }, 350);
@@ -63,13 +65,14 @@
     const selected = selectedAgent?.name;
     const expanded = alternatives ?? (!selected && stage !== 'LOADING');
     const quote = a => incapable(a) ? '暂不能承办此事项' : `本次固定报价 ${a.price}`;
-    const batch = {LOADING:'正在获取报价…', ERROR:'未能获取报价', REJECTED:'原报价已失效', UNAVAILABLE:'暂无法报价'}[budget?.status];
+    const needsCheck = budget?.status === 'CHECK_CANDIDATES';
+    const batch = {CHECK_CANDIDATES:'暂时无法报价，请重新推荐', RECHECKED:'已核对承办人，请重新取价', INACCESSIBLE:'当前不可取价，请核对访问权限', LOADING:'正在获取报价…', ERROR:'未能获取报价', REJECTED:'原报价已失效', UNAVAILABLE:'暂无法报价'}[budget?.status];
     const noneEligible = ready && !selected && candidates.every(incapable);
     const price = batch || (noneEligible ? '当前候选人均暂不能承办' : selected ? quote(selectedAgent) : '');
     const action = budget?.status === 'ERROR' ? '<button type="button" data-budget-retry>重试报价</button>' :
-      budget?.status !== 'LOADING' ? '<button type="button" data-budget-renew>重新取价</button>' : '';
+      ['RECHECKED','REJECTED','UNAVAILABLE','AVAILABLE'].includes(budget?.status) ? '<button type="button" data-budget-renew>重新取价</button>' : '';
     const prompt = !candidates.length ? '暂无可选承办人' : manual ? '请重新选择承办人' : stage === 'NO_MATCH' ? '暂无推荐，可手选' : stage === 'LOADING' ? '正在推荐…' : '请选择承办人';
-    const refresh = !selected && ['NO_MATCH','NO_CANDIDATES'].includes(stage) ? '<button type="button" class="matter-recommend-again" data-model-retry>重新推荐</button>' : '';
+    const refresh = ((!selected && ['NO_MATCH','NO_CANDIDATES'].includes(stage)) || (needsCheck && ['READY','NO_MATCH'].includes(stage))) ? '<button type="button" class="matter-recommend-again" data-model-retry>重新推荐</button>' : '';
     const reason = a => stage === 'READY' && a.reason ? `<small>${a.reason}</small>` : '';
     const {title, description} = state.task;
     const same = title === description, editable = canEditMatterRequirement();
@@ -105,11 +108,14 @@
     if(b.hasAttribute('data-model-alternatives')){alternatives=b.getAttribute('aria-expanded')!=='true';render();document.querySelector('[data-model-alternatives]')?.focus();}
     if(b.dataset.modelCandidate){manual=b.dataset.modelCandidate;alternatives=false;render();document.querySelector('[data-model-alternatives]')?.focus();}
     if(b.hasAttribute('data-model-retry')){
+      const previous=budget;
       stage='LOADING';render();
       setTimeout(()=>{
         if(page!=='detail'||stage!=='LOADING')return;
         stage=labels[params.get('retryState')] ? params.get('retryState') : 'READY';
+        if(previous===budget && budget?.status==='CHECK_CANDIDATES' && ['READY','NO_MATCH'].includes(stage)) budget.status='RECHECKED';
         render();
+        if (budget?.status==='RECHECKED') document.querySelector('[data-budget-renew]')?.focus();
       },900);
     }
     if(b.hasAttribute('data-budget-retry') && budget?.status==='ERROR'){estimate(budget.name,true);render();}
