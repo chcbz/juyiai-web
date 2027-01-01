@@ -5,6 +5,8 @@ import * as returnState from '../src/utils/pageReturnState.js'
 import { BROWSER_SESSION_KEY, browserLogoutPending } from '../src/utils/browserSessionBoundary.js'
 import { randomUUID } from 'node:crypto'
 import { compile } from './helpers/compile-vue-component.js'
+import * as requirementEdit from '../src/composables/juyiting/useHallRequirementEdit.js'
+import * as requirementScope from '../src/composables/juyiting/requirementScope.js'
 import { useHallRequirementCreate } from '../src/composables/juyiting/useHallRequirementCreate.js'
 import { createRequirementCreateIntentStore } from '../src/composables/juyiting/hallRequirementCreateIntent.js'
 import { useHallTerminalTextHistory } from '../src/composables/juyiting/useHallTerminalTextHistory.js'
@@ -133,7 +135,7 @@ const vueImportToVar = (_line, imports) => {
   return vueBindings ? `var { ${vueBindings} } = Vue` : ''
 }
 
-const loadSfc = (relativePath, runtimeAgentApi = { post: async () => { throw new Error('runtime API not configured') }, get: async () => { throw new Error('runtime API not configured') } }) => {
+const loadSfc = (relativePath, runtimeAgentApi = { post: async () => { throw new Error('runtime API not configured') }, get: async () => { throw new Error('runtime API not configured') } }, editor = null) => {
   const filename = new URL(relativePath, import.meta.url).pathname
   const source = readFileSync(new URL(relativePath, import.meta.url), 'utf8')
   const { descriptor } = parse(source, { filename })
@@ -166,7 +168,7 @@ const loadSfc = (relativePath, runtimeAgentApi = { post: async () => { throw new
     .replace(/^import\s+BountyActionIcon\s+from\s+['"].\/BountyActionIcon\.vue['"];?\s*$/gm, 'var BountyActionIcon = { template: \'<span />\', props: [\'status\'] }')
     .replace(/^import\s+OutputList\s+from\s+['"]\.\.\/outputs\/OutputList\.vue['"];?\s*$/gm, 'var OutputList = { template: \'<section class="output-list-stub" />\', props: [\'source\', \'identityFingerprint\'] }')
     .replace(/^import\s+HallInitialAction\s+from\s+['"].\/HallInitialAction\.vue['"];?\s*$/gm, 'var HallInitialAction = { template: "<section />" }')
-    .replace(/^import\s+HallRequirementEditor\s+from\s+['"].\/HallRequirementEditor\.vue['"];?\s*$/gm, 'var HallRequirementEditor = { template: \'<span />\', props: [\'task\', \'enabled\'] }')
+    .replace(/^import\s+HallRequirementEditor\s+from\s+['"].\/HallRequirementEditor\.vue['"];?\s*$/gm, 'var HallRequirementEditor = arguments[15] || { template: \'<span />\', props: [\'task\', \'enabled\'] }')
     .replace(/^import\s+HallTaskResources\s+from\s+['"].\/HallTaskResources\.vue['"];?\s*$/gm, 'var HallTaskResources = { template: \'<section class="hall-task-resources-stub" />\' }')
     .replace(/^import\s+TaskMaterialLinks\s+from\s+['"](?:\.\.\/personal-workspace|@\/components\/personal-workspace)\/TaskMaterialLinks\.vue['"];?\s*$/gm, 'var TaskMaterialLinks = { template: \'<section class="task-material-links-stub" />\', props: [\'taskId\', \'identityFingerprint\'] }')
     .replace(/^import\s+\{\s*formatWen(?:,\s*isCanonicalWenAmount)?\s*\}\s+from\s+['"]@\/utils\/wenAmount['"];?\s*$/gm, 'var { formatWen, isCanonicalWenAmount } = arguments[4]')
@@ -208,7 +210,7 @@ const loadSfc = (relativePath, runtimeAgentApi = { post: async () => { throw new
   const unresolvedImports = scriptBody.match(/^import\s.+$/gm)
   if (unresolvedImports?.length) throw new SyntaxError(`Unsupported SFC imports in ${relativePath}: ${unresolvedImports.join(', ')}`)
 
-  return new Function('Vue', 'HallChatComposer', 'juyitingGame', 'classifyViewportResize', 'wenAmount', 'chatPanelDependencies', 'ordinaryCancellation', 'runtimeAgentApi', scriptBody)(Vue, HallChatComposer, hallGameMock, classifyViewportResizeMock, wenAmount, chatPanelDependencies, ordinaryCancellation, runtimeAgentApi, taskPresentation, assigneeCandidates, discussionTurnHelpers, recommendationHelpers, HallMessageWindow, historyWindowHelpers, { ...pageReturn, ...returnState })
+  return new Function('Vue', 'HallChatComposer', 'juyitingGame', 'classifyViewportResize', 'wenAmount', 'chatPanelDependencies', 'ordinaryCancellation', 'runtimeAgentApi', scriptBody)(Vue, HallChatComposer, hallGameMock, classifyViewportResizeMock, wenAmount, chatPanelDependencies, ordinaryCancellation, runtimeAgentApi, taskPresentation, assigneeCandidates, discussionTurnHelpers, recommendationHelpers, HallMessageWindow, historyWindowHelpers, { ...pageReturn, ...returnState }, editor)
 }
 
 const stubs = {
@@ -4683,10 +4685,19 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
     } finally { wrapper.unmount() }
   })
 
-  const pendingHall = async (layout, wire, offline = false, pointApi = null) => {
+  const pendingHall = async (layout, wire, offline = false, pointApi = null, editApi = null) => {
     const task = { ...wire.task, title: '核对活动通知', requiredAbilities: [] }
     const counters = { panelHelpers: await import('../src/composables/juyiting/useHallPanels.js') }
     const mocks = createActualHallMocks({ mode: Vue.ref(layout), mounts: { library: 0, archive: 0 }, counters, actualBountyPanel: BountyPanel })
+    if (editApi) {
+      const scope = { '@/composables/juyiting/requirementScope.js': requirementScope }
+      const fields = compile('src/components/juyiting/HallRequirementScopeFields.vue', 'scope', scope)
+      const editor = compile('src/components/juyiting/HallRequirementEditor.vue', 'editor', {
+        ...scope, '@/composables/useHttp': { agentApi: editApi }, '@/composables/juyiting/useHallRequirementEdit.js': requirementEdit,
+        './HallMaterialPicker.vue': { render: () => null }, './HallRequirementScopeFields.vue': fields
+      })
+      mocks.BountyPanel = loadSfc('../src/components/juyiting/BountyPanel.vue', undefined, editor)
+    }
     if (pointApi) Object.assign(mocks, { createPointAndStartIntentStore, pointAndStartFeedback, pointAndStartIntentReadLane,
       useHallPointAndStart: options => useHallPointAndStart({ ...options, agentApi: pointApi }) })
     const originalData = mocks.useHallData, originalGlobal = mocks.useGlobalStore
@@ -4736,6 +4747,77 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
         expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 1文')
         expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(false)
       } finally { wrapper.unmount(); data.dispose() }
+    })
+
+    it(`keeps a scope save locked through a detail refresh and reprices only after its receipt (${layout})`, async () => {
+      const read = name => JSON.parse(readFileSync(new URL(`./fixtures/billing/hall-supply/${name}.json`, import.meta.url), 'utf8'))
+      const before = read('before-confirm'), after = read('after-baseline')
+      const text = '读书会通知核对', writes = [], reads = [], reply = deferred()
+      for (const batch of [before, after]) Object.assign(batch.task, { title: text, description: text })
+      const view = { taskId: before.task.id, taskVersion: '0', requirementRevision: '1', title: text, description: text,
+        attachments: ['base', 'change'].map(fileId => ({ fileId, version: 1 })), confirmedScope: null,
+        scopeOptions: [{ capabilityId: 'notice.check', capabilityVersion: '1', fields: {} }] }
+      const api = {
+        get: async (url, params, options) => {
+          reads.push({ url, params, key: options.headers?.['Idempotency-Key'] })
+          if (params?.includeScopeOptions) return view
+          return { ...view, taskVersion: '1', requirementRevision: '2', confirmedScope: writes[0].body.scopeConfirmation }
+        },
+        put: async (url, body, options) => {
+          writes.push({ url, body, key: options.headers['Idempotency-Key'] })
+          return reply.promise
+        }
+      }
+      const path = '/tasks/1/requirements/edit'
+      const { task, data, wrapper, keys, counts, changeSupply } = await pendingHall(layout, before, false, null, api)
+      const settle = async () => { await new Promise(resolve => setImmediate(resolve)); await Vue.nextTick() }
+      const dialog = window.HTMLDialogElement.prototype, { showModal, close } = dialog
+      dialog.showModal = function () { this.open = true }; dialog.close = function () { this.open = false }
+      try {
+        await flushPromises(); await wrapper.vm.$.setupState.openPendingTaskDetail(task); await settle()
+        expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 1文')
+        await wrapper.get('.matter-scope-trigger').trigger('click'); await settle()
+        const form = document.querySelector('dialog.requirement-edit-dialog'), select = form.querySelector('select')
+        expect(reads).to.deep.equal([{ url: path, params: { includeScopeOptions: true }, key: undefined }])
+        select.selectedIndex = 1; select.dispatchEvent(new window.Event('change')); await Vue.nextTick()
+        const consent = form.querySelector('.requirement-scope > .scope-check input'), save = form.querySelector('.requirement-edit-save')
+        expect(form.querySelector('textarea').value).to.equal(text)
+        expect(save.disabled).to.equal(true); expect(consent.checked).to.equal(false)
+        const files = form.querySelectorAll('fieldset input[type=checkbox]')
+        expect(files).to.have.length(2)
+        for (const file of files) { expect(file.checked).to.equal(false); file.click(); await Vue.nextTick() }
+        consent.click(); await Vue.nextTick(); save.click(); await settle()
+        expect(writes).to.have.length(1); expect(writes[0].url).to.equal(path)
+        expect(writes[0].body).to.include({ expectedTaskVersion: '0', expectedRequirementRevision: '1' })
+        expect(writes[0].body.scopeConfirmation.workItems[0].inputRefs).to.deep.equal(['base@1', 'change@1'])
+        const confirm = () => wrapper.get('.matter-primary-action').element
+        const lost = layout === 'portrait-command'
+        await data.loadTaskDetail(); await settle()
+        expect(confirm().disabled).to.equal(true)
+        expect(counts()).to.deep.equal([2, 1, 1])
+        if (lost) {
+          reply.reject(new Error('reply lost')); await settle()
+          await data.loadTaskDetail(); await settle()
+          expect(confirm().disabled).to.equal(true); expect(select.disabled || select.closest('fieldset').disabled).to.equal(true)
+          expect(counts()).to.deep.equal([3, 1, 1]); expect(reads).to.have.length(1)
+          changeSupply(after)
+          Array.from(form.querySelectorAll('button')).find(b => b.textContent === '查询保存结果').click()
+        } else {
+          changeSupply(after)
+          reply.resolve({ ...view, taskVersion: '1', requirementRevision: '2', confirmedScope: writes[0].body.scopeConfirmation })
+        }
+        await settle()
+        expect(reads).to.have.length(lost ? 2 : 1)
+        if (lost) expect(reads[1]).to.deep.equal({ url: path, params: undefined, key: writes[0].key })
+        expect(writes).to.have.length(1); expect(form.isConnected).to.equal(false)
+        expect(counts()).to.deep.equal([lost ? 4 : 3, 2, 2]); expect(new Set(keys).size).to.equal(2)
+        expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 7文')
+        expect(confirm().disabled).to.equal(false)
+      } finally {
+        wrapper.unmount(); data.dispose()
+        if (showModal) dialog.showModal = showModal; else delete dialog.showModal
+        if (close) dialog.close = close; else delete dialog.close
+      }
     })
 
     it(`requires a second explicit confirmation after a remote scope edit reprices the same order (${layout})`, async () => {

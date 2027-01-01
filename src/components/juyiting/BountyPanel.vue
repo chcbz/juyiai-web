@@ -909,7 +909,7 @@ const requirementSaved = view => {
   if (view.changed !== false) { matterCandidateId.value = ''; matterCandidateExpansion.value = null }
   emit('requirement-saved', view)
 }
-watch(() => [props.identityScope, props.authorizationGeneration, detailTask.value?.id], () => { requirementEditBusy.value = false }, { flush: 'sync' })
+watch([() => props.identityScope, () => props.authorizationGeneration, () => detailTask.value?.id], () => { requirementEditBusy.value = false }, { flush: 'sync' })
 
 
 const fundedRecoveryAbilities = computed(() => {

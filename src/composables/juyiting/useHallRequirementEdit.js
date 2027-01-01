@@ -21,7 +21,7 @@ export function useHallRequirementEdit({ agentApi, task, identity, enabled, onSa
   const snapshot = ref(null), busy = ref(false), error = ref(''), pending = ref(null)
   let generation = 0, controller = null
   const reset = () => { generation++; controller?.abort(); controller = null; snapshot.value = null; busy.value = false; error.value = ''; pending.value = null }
-  const stop = watch(() => [identity(), task()?.id], reset, { flush: 'sync' })
+  const stop = watch([identity, () => task()?.id], reset, { flush: 'sync' })
   onScopeDispose(() => { stop(); reset() })
   const run = async action => {
     if (busy.value || !enabled() || !task()?.id) return false
@@ -67,6 +67,9 @@ export function useHallRequirementEdit({ agentApi, task, identity, enabled, onSa
   const save = values => run(async (id, options, current) => {
     if (!pending.value) {
       if (!snapshot.value || snapshot.value.taskId !== id) throw new Error('请先读取当前事项需求。')
+      if (pointAndStartLong(task().taskVersion, true) && BigInt(snapshot.value.taskVersion) < BigInt(task().taskVersion)) {
+        throw new Error('事项需求已变化，请关闭后重新读取。')
+      }
       const body = { expectedTaskVersion: snapshot.value.taskVersion, expectedRequirementRevision: snapshot.value.requirementRevision,
         title: values.title.trim(), description: values.description.trim(), attachments: editAttachments(values.attachments) }
       if (!body.title) throw new Error('请填写事项标题。')

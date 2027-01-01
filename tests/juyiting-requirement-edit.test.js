@@ -55,6 +55,43 @@ describe('待承办事项真实需求编辑', () => {
       expect(calls[1]).to.deep.equal(calls[0]); expect(f.saved).to.have.length(1)
     } finally { f.scope.stop() }
   })
+  it('does not erase an edit or a pending key on a same-matter detail refresh', async () => {
+    const response = {}, keys = []
+    const f = fixture({ put: (_, body, options) => {
+      keys.push(options.headers['Idempotency-Key'])
+      return new Promise((resolve, reject) => { response.reject = reject })
+    }, get: async (_, query, options) => {
+      if (!options.headers) return initial()
+      keys.push(options.headers['Idempotency-Key']); return after()
+    } })
+    try {
+      await f.editor.load(); f.task.value = { ...f.task.value }
+      expect(f.editor.snapshot.value).to.deep.equal(initial())
+      const saving = f.editor.save(values())
+      f.task.value = { ...f.task.value }
+      expect(f.editor.busy.value).to.equal(true)
+      response.reject(new Error('reply lost')); expect(await saving).to.equal(false)
+      f.task.value = { ...f.task.value, taskVersion: '1' }
+      expect(f.editor.blocked.value).to.equal(true); expect(f.saved).to.be.empty
+      expect(await f.editor.check()).to.equal(true)
+      expect(keys).to.have.length(2); expect(keys[0]).to.equal(keys[1])
+      expect(f.saved).to.deep.equal([after()]); expect(f.editor.blocked.value).to.equal(false)
+    } finally { f.scope.stop() }
+  })
+  it('never starts a new save from an overtaken edit or takes an old key into another matter', async () => {
+    const f = fixture({ put: async () => { throw new Error('lost reply') } })
+    try {
+      await f.editor.load(); f.task.value = { ...f.task.value, taskVersion: '1' }
+      expect(await f.editor.save(values())).to.equal(false)
+      expect(f.editor.error.value).to.include('已变化'); expect(f.editor.pending.value).to.equal(null)
+      f.task.value = { id: '2', taskVersion: '0' }
+      expect(f.editor.snapshot.value).to.equal(null); expect(f.editor.error.value).to.equal('')
+      f.task.value = { id: '1', taskVersion: '0' }
+      await f.editor.load(); await f.editor.save(values()); expect(f.editor.pending.value).to.not.equal(null)
+      f.task.value = { id: '2', taskVersion: '0' }
+      expect(f.editor.pending.value).to.equal(null); expect(f.editor.blocked.value).to.equal(false)
+    } finally { f.scope.stop() }
+  })
   it('can query an unknown save without resubmitting', async () => {
     let reads = 0
     const f = fixture({ get: async () => ++reads === 1 ? initial() : after(), put: async () => { throw new Error('lost reply') } })

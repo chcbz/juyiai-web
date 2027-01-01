@@ -863,8 +863,20 @@ function saveMatterRequirementEditor(t){
  }else if(value!==edit.original)edit.task.confirmedScope=null;
  edit.task[edit.field]=value;
  if(!persist()){edit.task[edit.field]=edit.original;edit.task.confirmedScope=beforeScope;return fail('浏览器会话保存失败，请重试；本次修改未保存。');}
- state.task.assignmentCandidate=null;taskRecommendation();
- d.close();render();feedback('已保存并重新推荐承办（离线示例）。');
+ const finish=()=>{
+  if(edit.task!==state.task||!canEditMatterRequirement())return fail('事项或状态已变化，请关闭后重新查看。');
+  state.task.assignmentCandidate=null;taskRecommendation();
+  d.close();render();feedback('已保存并重新推荐承办（离线示例）。');
+ };
+ if(edit.direct&&new URLSearchParams(location.search).get('scopeState')==='pending'){
+  // Offline reply loss: a same-matter detail refresh is not a save receipt.
+  $$('select,input,textarea',d).forEach(el=>el.disabled=true);
+  $('footer',d).innerHTML=button('关闭','close-dialog')+button('查询保存结果','check-scope-save','class="mmd-primary"');
+  $('[data-action=check-scope-save]',d).addEventListener('click',finish);
+  fail('保存结果待核对，请查询结果。');
+  return;
+ }
+ finish();
 }
 function renderMatterOverview(card,unified){
  const v=matterDetailPresentation(),t=state.task||{};card.classList.add('matter-state-card','mmd');card.dataset.matterState=v.label;
