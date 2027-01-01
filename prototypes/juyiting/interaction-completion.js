@@ -798,8 +798,11 @@ function matterScopeEditor(task,direct){
  const acceptance=prior?.acceptance??(direct&&description.length<=20000?description:'');
  const files=(task.files||[]).map(id=>`<label class="scope-tick"><input type="checkbox" data-scope-file value="${esc(id)}" ${prior?.files?.includes(id)?'checked':''}><span>${esc(asset(id)?.name||'资料')} · 版本 ${esc(asset(id)?.version||1)}</span></label>`).join('');
  const unavailable=matterScopeNotice();
+ const single=new URLSearchParams(location.search).get('scopeChoices')==='1'&&(!prior||prior.capability==='compare');
+ const choice=single?`<div class="scope-only">要交付什么？<button type="button" data-scope-capability aria-pressed="false">资料对照 · 版本 1</button></div>`:
+  `<label>要交付什么？<select data-scope-capability><option value="">请选择交付内容</option><option value="summary" data-quantity>文字摘要 · 版本 1</option><option value="compare">资料对照 · 版本 1</option></select></label>`;
  const content=unavailable?`<p role="status" tabindex="-1">${unavailable}${direct?'':'仍可保存需求。'}</p>`:`
-  <label>要交付什么？<select data-scope-capability><option value="">请选择交付内容</option><option value="summary" data-quantity>文字摘要 · 版本 1</option><option value="compare">资料对照 · 版本 1</option></select></label>
+  ${choice}
   <div data-scope-extra hidden>
    <label data-scope-volume hidden>交付字数<input data-scope-quantity inputmode="numeric" value="${esc(prior?.quantity||'')}" placeholder="填写字数"></label>
    ${files?`<fieldset><legend>使用哪些资料？</legend>${files}</fieldset>`:''}
@@ -830,13 +833,15 @@ function openMatterRequirementEditor(field){
   if(select){
    if(event?.target!==consent)consent.checked=false;
    $('[data-scope-extra]',d).hidden=!select.value;
-   $('[data-scope-volume]',d).hidden=!select.selectedOptions[0]?.hasAttribute('data-quantity');
+   $('[data-scope-volume]',d).hidden=!select.selectedOptions?.[0]?.hasAttribute('data-quantity');
+   if(select.matches('button'))select.setAttribute('aria-pressed',String(!!select.value));
   }
   if(direct)save.disabled=!consent?.checked;
   $('[data-edit-error]',d).hidden=true;
   $('[aria-invalid=true]',d)?.removeAttribute('aria-invalid');
  };
  if(select)select.value=task.confirmedScope?.capability||'';
+ if(select?.matches('button'))select.addEventListener('click',event=>{event.stopPropagation();select.value=select.value?'':'compare';sync();});
  sync();d.addEventListener('input',sync);d.addEventListener('change',sync);
  (direct?select||$('[role=status]',d):$('[data-requirement-value]',d)).focus();
 }
@@ -870,7 +875,7 @@ function saveMatterRequirementEditor(t){
  };
  if(edit.direct&&new URLSearchParams(location.search).get('scopeState')==='pending'){
   // Offline reply loss: a same-matter detail refresh is not a save receipt.
-  $$('select,input,textarea',d).forEach(el=>el.disabled=true);
+  $$('select,input,textarea,[data-scope-capability]',d).forEach(el=>el.disabled=true);
   $('footer',d).innerHTML=button('关闭','close-dialog')+button('查询保存结果','check-scope-save','class="mmd-primary"');
   $('[data-action=check-scope-save]',d).addEventListener('click',finish);
   fail('保存结果待核对，请查询结果。');

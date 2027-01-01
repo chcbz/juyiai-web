@@ -5,8 +5,17 @@
     <template v-else>
       <fieldset v-for="(item, index) in items" :key="item.itemId" :disabled="disabled">
         <legend v-if="items.length > 1">交付项 {{ index + 1 }}</legend>
-        <label>要交付什么？
-          <select :value="item.optionKey" @change="changeItem(index, { optionKey: $event.target.value, values: {} })">
+        <div v-if="options.length === 1 && (!item.optionKey || selected(item))" class="scope-only">
+          要交付什么？
+          <button
+            type="button"
+            :aria-pressed="!!item.optionKey"
+            :disabled="disabled"
+            @click="choose(index, item.optionKey ? '' : scopeOptionKey(options[0]))"
+          >{{ options[0].capabilityId }} · 版本 {{ options[0].capabilityVersion }}</button>
+        </div>
+        <label v-else>要交付什么？
+          <select :value="item.optionKey" @change="choose(index, $event.target.value)">
             <option value="">请选择交付内容</option>
             <option v-if="item.optionKey && !selected(item)" :value="item.optionKey" disabled>原内容已不可用，请重新选择</option>
             <option v-for="option in options" :key="scopeOptionKey(option)" :value="scopeOptionKey(option)">{{ option.capabilityId }} · 版本 {{ option.capabilityVersion }}</option>
@@ -85,6 +94,7 @@ const fieldError = (item, path) => props.issue?.itemId === item.itemId && props.
 const fields = item => Object.entries(selected(item)?.fields || {}).sort(([a], [b]) => a.localeCompare(b))
 const patch = value => emit('update:modelValue', { ...props.modelValue, ...value, confirmed: false })
 const changeItem = (index, value) => patch({ items: items.value.map((item, i) => i === index ? { ...item, ...value } : item) })
+const choose = (index, optionKey) => changeItem(index, { optionKey, values: {} })
 const changeValue = (index, path, value) => changeItem(index, { values: { ...props.modelValue.items[index].values, [path]: value } })
 const toggle = (index, field, value, checked) => changeItem(index, { [field]: checked ? [...props.modelValue.items[index][field], value] : props.modelValue.items[index][field].filter(v => v !== value) })
 const add = () => patch({ items: [...props.modelValue.items, blank()] })
@@ -94,7 +104,7 @@ const remove = index => { const id = props.modelValue.items[index].itemId; patch
 .requirement-scope { min-width: 0; overflow-wrap: anywhere; }
 fieldset { min-inline-size: 0; min-width: 0; margin: 12px 0; border: 1px solid var(--hall-border, #e3e5dc); border-radius: 8px; padding: 12px; }
 fieldset:only-of-type { padding: 0; border: none; }
-label { min-width: 0; display: grid; gap: 6px; margin: 12px 0; }
+label, .scope-only { min-width: 0; display: grid; gap: 6px; margin: 12px 0; }
 input, select, textarea { box-sizing: border-box; width: 100%; min-height: 44px; min-width: 0; max-width: 100%; font: inherit; color: inherit; padding: 9px; border: 1px solid var(--hall-border, #e3e5dc); border-radius: 7px; background: #fff; }
 textarea { resize: vertical; }
 .scope-check { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0; cursor: pointer; }
@@ -104,6 +114,10 @@ textarea { resize: vertical; }
 [aria-invalid=true] { border-color: var(--hall-danger, #a3342b); }
 small { color: var(--hall-text-muted, #68716b); font-size: 12px; }
 button { min-height: 44px; padding: 7px 10px; font: inherit; color: var(--hall-brand, #923f30); background: transparent; border: 1px solid var(--hall-border, #e3e5dc); border-radius: 7px; cursor: pointer; }
+.scope-only button { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 9px 12px; text-align: left; white-space: normal; overflow-wrap: anywhere; background: #fff; color: inherit; border-radius: 8px; }
+.scope-only button::before { content: ''; display: grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: 5px; border: 1px solid #9fa99e; box-sizing: border-box; }
+.scope-only button[aria-pressed=true] { background: #fcf4ef; border-color: var(--hall-brand, #923f30); }
+.scope-only button[aria-pressed=true]::before { content: '✓'; font: 600 14px/1 sans-serif; background: var(--hall-brand, #923f30); color: white; border-color: transparent; }
 button:disabled { opacity: .55; cursor: default; }
 :is(button, input, textarea, select):focus-visible { outline: 2px solid var(--hall-brand, #923f30); outline-offset: 2px; }
 </style>

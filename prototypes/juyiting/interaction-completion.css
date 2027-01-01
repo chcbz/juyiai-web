@@ -838,6 +838,12 @@ body[data-current-page=workspace] .treasure-intro p { margin:6px 0 0; color:#596
 .matter-requirement-dialog details.matter-scope-fields{border-top:1px solid var(--hall-border,#e3e5dc);margin-top:14px}
 .matter-scope-fields summary{padding:12px 0;min-height:44px;box-sizing:border-box;color:var(--hall-brand,#923f30);cursor:pointer}
 .matter-scope-fields label:not([hidden]){display:grid;gap:6px;margin:12px 0;font-weight:500;min-width:0}
+.matter-scope-fields .scope-only{display:grid;gap:6px;margin:12px 0;min-width:0}
+.matter-scope-fields .scope-only button{display:flex;align-items:center;gap:10px;width:100%;min-width:0;min-height:44px;padding:9px 12px;text-align:left;font:inherit;white-space:normal;overflow-wrap:anywhere;background:#fff;border:1px solid #d8dbd1;border-radius:8px;color:inherit;cursor:pointer}
+.matter-scope-fields .scope-only button::before{content:'';display:grid;place-items:center;flex:none;width:18px;height:18px;border-radius:5px;border:1px solid #9fa99e;box-sizing:border-box}
+.matter-scope-fields .scope-only button[aria-pressed=true]{background:#fcf4ef;border-color:var(--hall-brand,#923f30)}
+.matter-scope-fields .scope-only button[aria-pressed=true]::before{content:'✓';font:600 14px/1 sans-serif;background:var(--hall-brand,#923f30);color:white;border-color:transparent}
+.matter-scope-fields .scope-only button:focus-visible{outline:2px solid var(--hall-brand,#923f30);outline-offset:2px}
 .matter-scope-fields [hidden]{display:none!important}
 .matter-scope-fields :is(input:not([type=checkbox]),select,textarea){width:100%;max-width:100%;min-width:0;min-height:44px;box-sizing:border-box;font:inherit;font-weight:400;padding:10px;border:1px solid #d8dbd1;border-radius:8px;background:#fff;color:inherit;scroll-margin-block:76px}
 .matter-scope-fields fieldset{min-width:0;margin:0;padding:0;border:0}

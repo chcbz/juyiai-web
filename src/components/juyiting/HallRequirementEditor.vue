@@ -74,7 +74,7 @@ const showDialog = async () => {
   await nextTick()
   dialog.value?.showModal()
   if (error.value) focusFeedback()
-  else if (direct.value) dialog.value?.querySelector('.requirement-scope select, .requirement-scope [role="status"]')?.focus()
+  else if (direct.value) dialog.value?.querySelector('.scope-only button, .requirement-scope select, .requirement-scope [role="status"]')?.focus()
   else field.value?.focus()
 }
 const open = async (name, resolveTrigger) => {
