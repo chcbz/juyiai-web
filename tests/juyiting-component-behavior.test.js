@@ -4774,19 +4774,21 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
   }
 
   for (const layout of ['portrait-command', 'landscape-map']) {
-    it(`submits a short home request, scopes and quotes it, then checks the same assignment (${layout})`, async () => {
-      const read = name => JSON.parse(readFileSync(new URL(`./fixtures/billing/hall-supply/quick-${name}-scope.json`, import.meta.url), 'utf8'))
-      const before = read('before'), after = read('after'), text = '读书会通知：本周六下午两点在二楼集合。'
+    const exerciseQuickRequest = async coldStart => {
+      const read = name => JSON.parse(readFileSync(new URL(`./fixtures/billing/hall-supply/quick-${name}.json`, import.meta.url), 'utf8'))
+      const before = read('before-scope'), after = read('after-scope'), text = '读书会通知：本周六下午两点在二楼集合。'
+      const initial = coldStart ? read('cold') : before
       const taskId = before.task.id, path = `/tasks/${taskId}`, created = [], saves = [], sent = [], checks = []
-      for (const batch of [before, after]) Object.assign(batch.task, { title: text, description: text })
+      for (const batch of [initial, before, after]) Object.assign(batch.task, { title: text, description: text })
       const create = async (url, body) => {
         created.push({ url, body })
-        return { schemaVersion: 2, operationId: 'op-home', taskId, requirementRevision: '1', state: 'COMMITTED', attachments: [], task: before.task }
+        return { schemaVersion: 2, operationId: 'op-home', taskId, requirementRevision: '1', state: 'COMMITTED', attachments: [], task: initial.task }
       }
       const view = { taskId, taskVersion: '0', requirementRevision: '1', title: text, description: text, attachments: [], confirmedScope: null,
         scopeOptions: [{ capabilityId: 'notice.check', capabilityVersion: '1', fields: {} }] }
+      let options = coldStart ? [] : view.scopeOptions
       const editApi = {
-        get: async () => view,
+        get: async () => ({ ...view, scopeOptions: options }),
         put: async (url, body) => {
           saves.push({ url, body }); changeSupply(after)
           return { ...view, taskVersion: '1', requirementRevision: '2', confirmedScope: body.scopeConfirmation }
@@ -4812,7 +4814,7 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
           return decodeHttpResponse(JSON.stringify(reply), { status: 409, requestId: 'home' })
         }
       }
-      const { wrapper, data, keys, changeSupply } = await pendingHall(layout, before, false, pointApi, editApi, create)
+      const { wrapper, data, keys, counts, changeSupply } = await pendingHall(layout, initial, false, pointApi, editApi, create)
       const settle = async () => { await new Promise(resolve => setImmediate(resolve)); await Vue.nextTick() }
       const dialog = window.HTMLDialogElement.prototype, { showModal, close } = dialog
       dialog.showModal = function () { this.open = true }; dialog.close = function () { this.open = false }
@@ -4824,6 +4826,21 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
         await form.get('textarea').setValue(text); form.element.requestSubmit(); await settle()
         expect(wrapper.find('.toast').exists()).to.equal(false)
         expect(created).to.deep.equal([{ url: '/tasks/creation-operations/v2', body: { title: text, description: text, requiredAbilities: null, reward: null, attachments: [] } }])
+        if (coldStart) {
+          expect(wrapper.get('.matter-assignee-row').text()).to.include('暂无推荐，可手选')
+          expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(true)
+          expect(wrapper.findAll('.matter-candidate-card')).to.have.length(2)
+          await wrapper.get('.matter-scope-trigger').trigger('click'); await settle()
+          expect(wrapper.get('.matter-scope-notice').text()).to.equal('暂无可选的交付内容。')
+          expect(document.querySelector('dialog.requirement-edit-dialog[open]')).to.equal(null)
+          const original = data.budget.value.quotesByAgentId
+          options = view.scopeOptions; changeSupply(before)
+          await wrapper.get('.matter-recommend-again').trigger('click'); await settle()
+          expect(wrapper.find('.matter-scope-notice').exists()).to.equal(false)
+          expect(data.budget.value.quotesByAgentId).to.equal(original)
+          expect(counts().slice(1)).to.deep.equal([2, 1])
+          expect([created.length, saves.length, sent.length]).to.deep.equal([1, 0, 0])
+        }
         expect(wrapper.get('.matter-assignee-row').text()).to.include('默认推荐')
         expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 1文')
         await wrapper.get('.matter-scope-trigger').trigger('click'); await settle()
@@ -4836,6 +4853,8 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
         expect(saves[0].body.scopeConfirmation.workItems[0].inputRefs).to.deep.equal([])
         expect(saves[0].body.scopeConfirmation.acceptanceText).to.equal(text)
         expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 4文')
+        expect(created).to.have.length(1)
+        expect(counts().slice(1)).to.deep.equal([coldStart ? 3 : 2, 2])
         expect(sent).to.have.length(0); await wrapper.get('.matter-primary-action').trigger('click'); await settle()
         expect(sent).to.have.length(1); expect(sent[0].url).to.equal(`${path}/point-and-deliberate`)
         expect(sent[0].body).to.deep.equal({ targetAgentId: quote.agentId, expectedTaskVersion: '1', requirementRevision: '2',
@@ -4859,7 +4878,9 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
         if (showModal) dialog.showModal = showModal; else delete dialog.showModal
         if (close) dialog.close = close; else delete dialog.close
       }
-    })
+    }
+    it(`submits a short home request, scopes and quotes it, then checks the same assignment (${layout})`, () => exerciseQuickRequest(false))
+    it(`recovers the same short home request after skill installation without reposting or auto-renewing (${layout})`, () => exerciseQuickRequest(true))
 
     it(`recovers an interrupted first detail read from the pending order without replaying its quote (${layout})`, async () => {
       const wire = JSON.parse(readFileSync(new URL('./fixtures/billing/hall-supply/before-confirm.json', import.meta.url), 'utf8'))
