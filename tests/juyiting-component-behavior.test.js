@@ -2129,10 +2129,16 @@ describe('JuyiHall component behavior', () => {
         await renew()
         expect(confirm().element.disabled).to.equal(true)
         expect(wrapper.text()).not.to.include('本次固定报价')
+        expect(data.recommendationState.value.state).to.equal('READY')
+        expect(wrapper.get('.matter-assignee-row').text()).to.include('暂无可用报价')
+        expect(confirm().text()).to.equal('暂不能确认承办')
+        await wrapper.get('.matter-recommend-again').trigger('click')
+        expect(wrapper.emitted('refresh-recommendation')).to.have.length(1)
         await data.loadTaskRecommendations(task, { refresh: true }); await wrapper.setProps(props())
         expect(data.recommendationState.value.state).to.equal('NO_MATCH')
         expect(wrapper.get('.matter-quote').text()).to.include('当前候选人均暂不能承办')
         await wrapper.get('.matter-recommend-again').trigger('click')
+        expect(wrapper.emitted('refresh-recommendation')).to.have.length(2)
         wire = restored
         await data.loadTaskRecommendations(task, { refresh: true }); await wrapper.setProps(props())
         expect(data.recommendationState.value.state).to.equal('READY')
@@ -2496,7 +2502,8 @@ describe('JuyiHall component behavior', () => {
       expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(true)
       await wrapper.setProps({ recommendationState: { state: 'READY', result: { taskId: next.id, taskVersion: next.taskVersion } },
         taskBudget: selectedBudget(wrapper, next, agents, { a0: unavailable, a1: unavailable }) })
-      expect(wrapper.get('.matter-primary-action').text()).to.equal('请选择承办人')
+      expect(wrapper.get('.matter-primary-action').text()).to.equal('暂不能确认承办')
+      expect(wrapper.get('.matter-recommend-again').text()).to.equal('重新推荐')
       expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(true)
       expect(wrapper.emitted('assign-task')).to.equal(undefined)
     } finally { wrapper.unmount() }
@@ -4674,50 +4681,93 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
     } finally { wrapper.unmount() }
   })
 
+  const pendingHall = async (layout, wire, offline = false) => {
+    const task = { ...wire.task, title: '核对活动通知', requiredAbilities: [] }
+    const counters = { panelHelpers: await import('../src/composables/juyiting/useHallPanels.js') }
+    const mocks = createActualHallMocks({ mode: Vue.ref(layout), mounts: { library: 0, archive: 0 }, counters, actualBountyPanel: BountyPanel })
+    const originalData = mocks.useHallData, originalGlobal = mocks.useGlobalStore
+    mocks.useGlobalStore = () => ({ ...originalGlobal(), user: { id: 'owner-a', tenantId: 'tenant-a' } })
+    mocks.useApiStore = () => ({ oauthClientId: 'client-a', authorizationGeneration: 1, token: async () => {} })
+    let data, reads = 0, recommendations = 0
+    const keys = []
+    mocks.useHallData = bindings => {
+      const base = originalData(bindings)
+      data = useHallData({ ...bindings, agentApi: {
+        get: async url => {
+          if (url.endsWith('/assignee-candidates')) return wire.candidates.data
+          expect(url).to.equal(`/tasks/${task.id}`)
+          if (++reads === 1 && offline) throw new Error('offline')
+          return task
+        },
+        create: async (url, body, options) => {
+          expect(body.expectedTaskVersion).to.equal(task.taskVersion)
+          if (url.endsWith('/quotes')) { keys.push(options.headers['Idempotency-Key']); return wire.quotes.data }
+          expect(url).to.equal(`/tasks/${task.id}/recommend`)
+          recommendations++; options.onSuccess(wire.recommend.data)
+        }
+      } })
+      for (const field of ['loadTaskDetail', 'loadTaskRecommendations', 'recommendedAgents', 'recommendationState',
+        'assigneeCandidates', 'canAssign', 'budget', 'requestBudgets', 'clearBudget']) base[field] = data[field]
+      return base
+    }
+    const wrapper = mount(loadActualJuyiHall(mocks), { attachTo: document.body, global: { stubs } })
+    return { task, data, wrapper, keys, counts: () => [reads, recommendations, keys.length], changeSupply: next => { wire = next } }
+  }
+
   for (const layout of ['portrait-command', 'landscape-map']) {
     it(`recovers an interrupted first detail read from the pending order without replaying its quote (${layout})`, async () => {
       const wire = JSON.parse(readFileSync(new URL('./fixtures/billing/hall-supply/before-confirm.json', import.meta.url), 'utf8'))
-      const task = { ...wire.task, title: '核对活动通知', requiredAbilities: [] }
-      const counters = { panelHelpers: await import('../src/composables/juyiting/useHallPanels.js') }
-      const mocks = createActualHallMocks({ mode: Vue.ref(layout), mounts: { library: 0, archive: 0 }, counters, actualBountyPanel: BountyPanel })
-      const originalData = mocks.useHallData, originalGlobal = mocks.useGlobalStore
-      mocks.useGlobalStore = () => ({ ...originalGlobal(), user: { id: 'owner-a', tenantId: 'tenant-a' } })
-      mocks.useApiStore = () => ({ oauthClientId: 'client-a', authorizationGeneration: 1, token: async () => {} })
-      let data, reads = 0, recommendations = 0, quotes = 0
-      mocks.useHallData = bindings => {
-        const base = originalData(bindings)
-        data = useHallData({ ...bindings, agentApi: {
-          get: async url => {
-            if (url.endsWith('/assignee-candidates')) return wire.candidates.data
-            expect(url).to.equal(`/tasks/${task.id}`)
-            if (++reads === 1) throw new Error('offline')
-            return task
-          },
-          create: async (url, body, options) => {
-            expect(body.expectedTaskVersion).to.equal(task.taskVersion)
-            if (url.endsWith('/quotes')) { quotes++; return wire.quotes.data }
-            expect(url).to.equal(`/tasks/${task.id}/recommend`)
-            recommendations++; options.onSuccess(wire.recommend.data)
-          }
-        } })
-        for (const field of ['loadTaskDetail', 'loadTaskRecommendations', 'recommendedAgents', 'recommendationState',
-          'assigneeCandidates', 'canAssign', 'budget', 'requestBudgets', 'clearBudget']) base[field] = data[field]
-        return base
-      }
-      const wrapper = mount(loadActualJuyiHall(mocks), { attachTo: document.body, global: { stubs } })
+      const { task, data, wrapper, counts } = await pendingHall(layout, wire, true)
       try {
         await flushPromises()
         await wrapper.vm.$.setupState.openPendingTaskDetail(task); await flushPromises()
-        expect([reads, recommendations, quotes]).to.deep.equal([1, 0, 1])
+        expect(counts()).to.deep.equal([1, 0, 1])
         expect(wrapper.get('.matter-recommendation').text()).to.include('重新推荐')
         expect(wrapper.findAll('.matter-candidate-card')).to.have.length(2)
         expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(true)
         await wrapper.get('.matter-recommendation button').trigger('click'); await flushPromises()
-        expect([reads, recommendations, quotes]).to.deep.equal([2, 1, 1])
+        expect(counts()).to.deep.equal([2, 1, 1])
         expect(wrapper.find('.matter-recommendation').exists()).to.equal(false)
         expect(wrapper.get('.matter-assignee-row').text()).to.include('默认推荐')
         expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 1文')
         expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(false)
+      } finally { wrapper.unmount(); data.dispose() }
+    })
+
+    it(`rechecks a previously matched but entirely unpriced roster through the hall controls (${layout})`, async () => {
+      const read = prefix => JSON.parse(readFileSync(new URL(`./fixtures/billing/${prefix}hall-inline.json`, import.meta.url), 'utf8'))
+      const { task, data, wrapper, keys, counts, changeSupply } = await pendingHall(layout, read(''))
+      const click = async selector => { await wrapper.get(selector).trigger('click'); await flushPromises() }
+      const retry = '.matter-recommend-again', renew = '.matter-quote button'
+      const confirm = () => wrapper.get('.matter-primary-action')
+      try {
+        await flushPromises()
+        await wrapper.vm.$.setupState.openPendingTaskDetail(task); await flushPromises()
+        expect(counts()).to.deep.equal([1, 1, 1])
+        expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 4文')
+        expect(wrapper.find(retry).exists()).to.equal(false)
+        changeSupply(read('off-')); await click(renew)
+        expect(counts()).to.deep.equal([1, 1, 2])
+        expect(confirm().element.disabled).to.equal(true)
+        expect(wrapper.get('.matter-assignee-row').text()).to.include('暂无可用报价')
+        const manual = layout === 'portrait-command'
+        if (manual) await click('.matter-candidate-card')
+        const selected = wrapper.get('.matter-assignee-row').text()
+        await click(retry)
+        expect(counts()).to.deep.equal([2, 2, 2])
+        expect(data.recommendationState.value.state).to.equal('NO_MATCH')
+        changeSupply(read('on-')); await click(retry)
+        expect(counts()).to.deep.equal([3, 3, 2])
+        expect(data.recommendationState.value.state).to.equal('READY')
+        expect(wrapper.get('.matter-assignee-row').text()).to.equal(selected)
+        expect(confirm().element.disabled).to.equal(true)
+        await click(renew)
+        expect(counts()).to.deep.equal([3, 3, 3]); expect(new Set(keys).size).to.equal(3)
+        expect(wrapper.find(retry).exists()).to.equal(false)
+        expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 4文')
+        expect(wrapper.get('.matter-assignee-row').text()).to.include(manual ? '已选承办' : '默认推荐')
+        expect(confirm().element.disabled).to.equal(false)
+        expect(wrapper.getComponent(BountyPanel).emitted('assign-task')).to.equal(undefined)
       } finally { wrapper.unmount(); data.dispose() }
     })
   }

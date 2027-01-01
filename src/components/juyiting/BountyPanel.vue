@@ -285,7 +285,7 @@
                       class="matter-primary-action"
                       :disabled="!canConfirmAgent(matterAgent)"
                       @click="confirmAgent(matterAgent)"
-                    >{{ matterAgent ? `确认由${agentDisplayName(matterAgent)}承办` : '请选择承办人' }}</button>
+                    >{{ confirmAgentLabel }}</button>
                   </template>
                   <template v-else>
                     <p v-if="detailTask.status === 'completed'" class="matter-fee-note">事项已完成，可查看已验收成果和历史议事；不能继续修改或重复验收。</p>
@@ -839,7 +839,7 @@ const assigneeSummary = computed(() => {
   if (props.recommendationState.state === 'LOADING') return '正在推荐…'
   if (matterCandidateId.value && matterCandidates.value.length) return '请重新选择承办人'
   if (props.recommendationState.state === 'NO_MATCH' && matterCandidates.value.length) return '暂无推荐，可手选'
-  return '请选择承办人'
+  return allQuotesUnavailable.value ? '暂无可用报价' : '请选择承办人'
 })
 const showMatterCandidates = computed({
   get: () => matterCandidateExpansion.value ?? (!matterAgent.value && props.recommendationState.state !== 'LOADING'),
@@ -926,9 +926,16 @@ const budgetSetKey = computed(() => JSON.stringify(budgetIds.value))
 const currentBudget = computed(() => props.taskBudget.idsKey === budgetSetKey.value &&
   props.taskBudget.scope === `${props.authorizationGeneration}\u0000${props.identityScope}` &&
   props.taskBudget.taskId === detailTask.value?.id && props.taskBudget.taskVersion === detailTask.value?.taskVersion ? props.taskBudget : null)
+// A recommendation can outlive its supply. Only the current, complete quote batch can establish this.
+const allQuotesUnavailable = computed(() => currentBudget.value?.state === 'READY' && budgetIds.value.length > 0 &&
+  budgetIds.value.every(id => currentBudget.value.quotesByAgentId.get(id)?.state === 'UNAVAILABLE'))
+const confirmAgentLabel = computed(() => {
+  if (allQuotesUnavailable.value) return '暂不能确认承办'
+  return matterAgent.value ? `确认由${agentDisplayName(matterAgent.value)}承办` : '请选择承办人'
+})
 const showRecommendAgain = computed(() =>
   ['NO_MATCH', 'NO_CANDIDATES'].includes(props.recommendationState.state) ||
-  (currentBudget.value?.state === 'CHECK_CANDIDATES' && props.recommendationState.state === 'READY'))
+  (props.recommendationState.state === 'READY' && (currentBudget.value?.state === 'CHECK_CANDIDATES' || allQuotesUnavailable.value)))
 const refreshAssignees = () => {
   if (matterCandidateId.value) matterCandidateExpansion.value = true
   scopeNotice.value = ''
@@ -946,8 +953,8 @@ watch(() => currentBudget.value?.state, state => {
 const budgetStatusText = computed(() => ({ REJECTED: '原报价已失效', LOADING: '正在获取报价…', ERROR: '未能获取报价',
   CHECK_CANDIDATES: '暂时无法报价，请重新推荐', RECHECKED: '已核对承办人，请重新取价',
   REFRESHING: '事项已变化，正在核对', REFRESH_FAILED: '事项核对失败', STALE: '事项已变化，请重新取价', INACCESSIBLE: '当前不可取价，请核对访问权限' })[currentBudget.value?.state])
-const sharedCapabilityMismatch = computed(() => !budgetTarget.value && currentBudget.value?.state === 'READY' &&
-  budgetIds.value.length > 0 && budgetIds.value.every(id => isCapabilityMismatch(currentBudget.value.quotesByAgentId.get(id))))
+const sharedCapabilityMismatch = computed(() => !budgetTarget.value && allQuotesUnavailable.value &&
+  budgetIds.value.every(id => isCapabilityMismatch(currentBudget.value.quotesByAgentId.get(id))))
 const quoteMessage = computed(() => {
   if (!budgetIds.value.length) return ''
   if (budgetStatusText.value) return budgetStatusText.value
