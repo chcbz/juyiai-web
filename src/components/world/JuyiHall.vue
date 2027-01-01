@@ -1542,7 +1542,7 @@ const {
   loadRosterAgents,
   loadTasks,
   loadMoreTasks,
-  budget, requestBudgets, clearBudget,
+  budget, requestBudgets, clearBudget, rejectBudgetQuote,
   loadTaskDetail,
   loadTaskRecommendations,
   mapAgents,
@@ -2843,6 +2843,10 @@ const assignTask = async (task, agent) => {
     return false
   }
   const started = await startPointAndStart({ task, agent: targetAgents[0] })
+  if (!started && pointAndStartState.value.status === 'QUOTE_REJECTED') {
+    rejectBudgetQuote(targetAgents[0].agentId, targetAgents[0].taskQuote)
+    return false
+  }
   if (!started) { showToast(explainPointAndStartState()); void loadAssigneeCandidates() }
   if (pointAndStartState.value.status === 'PREPARING') observePointAndStart(task.id)
   return started

@@ -276,6 +276,31 @@ describe('independent selected-assignee budget', () => {
     expect(calls[0].body).to.deep.equal({ expectedTaskVersion: '7', agentIds: ['a'] }); expect(calls[1].headers).to.deep.equal(calls[0].headers)
     for (const header of ['Idempotency-Key', 'X-Request-Id']) expect(calls[2].headers[header]).to.not.equal(calls[0].headers[header]); data.dispose()
   })
+  it('retires the rejected batch without automatic renewal, and never clears a newer quote for the same agent', async () => {
+    const calls = []
+    const { data } = create(async (_, body, options) => {
+      calls.push(options.headers['Idempotency-Key'])
+      return { ...unavailable('a'), quotes: body.agentIds.map(agentId => ({ agentId, state: 'AVAILABLE',
+        quoteId: `quote-${calls.length}-${agentId}`, recommendationId: `batch-${calls.length}`,
+        amount: { amountMinor: '7', currency: 'WEN' }, unavailableReason: null })) }
+    })
+    try {
+      await data.loadAssigneeCandidates(); data.assigneeCandidates.value.push({ agentId: 'b' })
+      await data.requestBudgets(task(), ['a', 'b'])
+      const old = data.budget.value.quotesByAgentId.get('a')
+      data.rejectBudgetQuote('b', old)
+      expect(data.budget.value.state).to.equal('READY')
+      data.rejectBudgetQuote('a', old)
+      expect(data.budget.value.state).to.equal('REJECTED')
+      expect(data.budget.value.quotesByAgentId.size).to.equal(0)
+      await data.requestBudgets(task(), ['a', 'b']); await data.requestBudgets(task(), ['a', 'b'], 'retry')
+      expect(calls).to.have.length(1)
+      await data.requestBudgets(task(), ['a', 'b'], 'renew')
+      expect(new Set(calls).size).to.equal(2)
+      data.rejectBudgetQuote('a', old)
+      expect(data.budget.value.quotesByAgentId.get('a').quoteId).to.equal('quote-2-a')
+    } finally { data.dispose() }
+  })
   it('validates the entire batch, maps reverse order by agent and reuses the authorized set', async () => {
     let calls = 0, rows = ['b','a']; const { data } = create(async (_url, body) => {
       calls++; expect(body.agentIds).to.deep.equal(['a','b'])

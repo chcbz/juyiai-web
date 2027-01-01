@@ -7,6 +7,7 @@ import { mount } from '@vue/test-utils'
 import { parse, compileScript } from '@vue/compiler-sfc'
 import { useExternalServicePolicy, externalPolicyProjection } from '../src/composables/juyiting/useExternalServicePolicy.js'
 import { createApi } from '../src/composables/useHttp.js'
+import { useHallTaskBudget } from '../src/composables/juyiting/useHallTaskBudget.js'
 import { useHallData } from '../src/composables/juyiting/useHallData.js'
 import { useHallChatContext } from '../src/composables/juyiting/useHallChatContext.js'
 import * as candidates from '../src/composables/juyiting/hallAssigneeCandidates.js'
@@ -285,13 +286,22 @@ describe('D3.1 actual detail surfaces', () => {
     expect(wrapper.emitted('assign-task')).to.equal(undefined)
     const quote = { agentId: 'external', state: 'AVAILABLE', quoteId: 'batch-quote', recommendationId: 'batch-intent',
       amount: { amountMinor: '13', currency: 'WEN' }, unavailableReason: null }
-    await wrapper.setProps({ taskBudget: { state: 'READY', taskId: task.id, taskVersion: task.taskVersion,
-      scope: `${wrapper.props('authorizationGeneration')}\u0000${wrapper.props('identityScope')}`,
-      idsKey: JSON.stringify(['external']), quotesByAgentId: new Map([['external', quote]]) } })
+    const prices = useHallTaskBudget({ getTask: () => task, eligible: () => true,
+      identity: () => `${wrapper.props('authorizationGeneration')}\u0000${wrapper.props('identityScope')}`,
+      api: { create: async () => ({ taskId: task.id, taskVersion: task.taskVersion, observedAt: 1, quotes: [quote] }) } })
+    await prices.requestBudgets(task, ['external'])
+    await wrapper.setProps({ taskBudget: prices.budget.value })
     expect(confirm().element.disabled).to.equal(false)
     await confirm().trigger('click')
     expect(wrapper.emitted('assign-task')).to.have.length(1)
-    expect(wrapper.emitted('assign-task')[0][1]).to.deep.include({ agentId: 'external', taskQuote: quote })
+    const chosen = wrapper.emitted('assign-task')[0][1]
+    expect(chosen).to.deep.include({ agentId: 'external', taskQuote: quote })
+    prices.rejectBudgetQuote(chosen.agentId, chosen.taskQuote)
+    await wrapper.setProps({ taskBudget: prices.budget.value })
+    expect(confirm().element.disabled).to.equal(true)
+    expect(wrapper.get('.matter-quote').text()).to.include('原报价已失效')
+    await confirm().trigger('click')
+    expect(wrapper.emitted('assign-task')).to.have.length(1)
     await wrapper.setProps({ selectedTask: { ...task, status: 'assigned', assignedAgentId: 'external', assignedTarget: summary() }, assigneeCandidates: [] })
     const discuss = wrapper.findAll('button').find(b => b.text() === '继续议事')
     expect(discuss).not.to.equal(undefined)

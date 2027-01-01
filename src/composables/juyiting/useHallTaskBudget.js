@@ -12,6 +12,12 @@ export function useHallTaskBudget ({ api, getTask, identity, eligible, refreshDe
     controller = null
     budget.value = { state: 'IDLE' }
   }
+  // Keep the candidate intent for explicit renewal, but never reuse the rejected batch.
+  function rejectBudgetQuote (agentId, quote) {
+    const batch = budget.value
+    if (!quote || batch.state !== 'READY' || batch.quotesByAgentId.get(agentId) !== quote) return
+    budget.value = { ...batch, state: 'REJECTED', quotesByAgentId: new Map() }
+  }
   async function requestBudgets (task, eligibleIds, mode = 'select') {
     const ids = Array.isArray(eligibleIds) ? [...new Set(eligibleIds)].sort() : []
     if (!task || !ids.length || recommendationTaskKey(task) !== recommendationTaskKey(getTask()) || !ids.every(agentId => eligible(task, { agentId }))) {
@@ -30,7 +36,7 @@ export function useHallTaskBudget ({ api, getTask, identity, eligible, refreshDe
     }
     if (!['select','retry','renew'].includes(mode)) return
     if (mode === 'retry' && budget.value.state !== 'ERROR') return
-    if (mode === 'renew' && !['READY', 'STALE'].includes(budget.value.state)) return
+    if (mode === 'renew' && !['READY', 'STALE', 'REJECTED'].includes(budget.value.state)) return
     if (mode !== 'retry') {
       clearBudget()
       intent = { key, requestId: resolveRequestId(), idempotencyKey: resolveRequestId() }
@@ -67,5 +73,5 @@ export function useHallTaskBudget ({ api, getTask, identity, eligible, refreshDe
       } else show([401,403,404].includes(e?.status) ? 'INACCESSIBLE' : 'ERROR')
     } finally { if (controller === own) controller = null }
   }
-  return { budget, requestBudgets, clearBudget }
+  return { budget, requestBudgets, clearBudget, rejectBudgetQuote }
 }

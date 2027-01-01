@@ -9,7 +9,7 @@
   const labels = { LOADING:'推荐中', READY:'推荐完成', NO_MATCH:'暂无合适推荐', NO_CANDIDATES:'暂无可承办候选', ERROR:'推荐暂不可用', STALE:'推荐已过期' };
   if (labels[params.get('recommendationState')]) stage = params.get('recommendationState');
   // Local fixtures only. One visible candidate set, one intent; retry preserves its identity.
-  let budget = null, sequence = 0;
+  let budget = null, sequence = 0, rejectOnce = params.get('confirmState') === 'QUOTE_UNAVAILABLE';
   function estimate(name, retry = false) {
     const intent = retry ? budget : {name, key:`demo-key-${++sequence}`, requestId:`demo-request-${sequence}`};
     budget = intent;
@@ -63,7 +63,7 @@
     const selected = selectedAgent?.name;
     const expanded = alternatives ?? (!selected && stage !== 'LOADING');
     const quote = a => incapable(a) ? '暂不能承办此事项' : `本次固定报价 ${a.price}`;
-    const batch = {LOADING:'正在获取报价…', ERROR:'未能获取报价', UNAVAILABLE:'暂无法报价'}[budget?.status];
+    const batch = {LOADING:'正在获取报价…', ERROR:'未能获取报价', REJECTED:'原报价已失效', UNAVAILABLE:'暂无法报价'}[budget?.status];
     const price = batch || (selected ? quote(selectedAgent) : '');
     const action = budget?.status === 'ERROR' ? '<button type="button" data-budget-retry>重试报价</button>' :
       budget?.status !== 'LOADING' ? '<button type="button" data-budget-renew>重新取价</button>' : '';
@@ -90,6 +90,8 @@
       return;
     }
     if(b.hasAttribute('data-history-settlement')){e.preventDefault();e.stopImmediatePropagation();document.querySelector('[data-history-receipt]').hidden=false;return;}
+    // These offline controls are handled here, not by the generic page fallback.
+    if(b.closest('.matter-advice-card') && [...b.attributes].some(a=>/^data-(model-|budget-|recommendation-stage)/.test(a.name))) e.stopPropagation();
     if(b.hasAttribute('data-model-remove')){removed=manual;alternatives=null;render();}
     if(b.hasAttribute('data-model-return')){removed='';alternatives=null;render();}
     if(b.dataset.recommendationStage){stage=b.dataset.recommendationStage;alternatives=null;render();}
@@ -105,6 +107,10 @@
     }
     if(b.hasAttribute('data-budget-retry') && budget?.status==='ERROR'){estimate(budget.name,true);render();}
     if(b.hasAttribute('data-budget-renew') && budget){estimate(budget.name);render();}
+    if(b.hasAttribute('data-model-confirm') && budget?.status==='AVAILABLE' && rejectOnce){
+      rejectOnce=false; budget.status='REJECTED'; if(!manual)alternatives=null; render();
+      document.querySelector('[data-budget-renew]')?.focus(); return;
+    }
     if(b.hasAttribute('data-model-confirm') && budget?.status==='AVAILABLE')toast(params.get('funds') === 'insufficient' ? '可用文余额不足，无法确认承办；本次未预占费用。' : '离线演示：仅确认选择，未发送真实任务。');
   }, true);
   state.task={title:'统计一下成绩',description:'请根据上传的成绩图片整理统计。',files:[],complete:false};

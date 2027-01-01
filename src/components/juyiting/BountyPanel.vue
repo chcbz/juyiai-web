@@ -187,7 +187,7 @@
                     :task-id="detailTask.id" :task-version="detailTask.taskVersion" :agent-id="budgetTarget" />
                   <div v-if="!teamExclusive && quoteMessage" class="matter-quote" role="status">
                     <span>{{ quoteMessage }}<small v-if="isAvailableTaskQuote(selectedQuote)">确认承办时预占，验收后扣除</small></span>
-                    <button v-if="budgetAction" type="button" :disabled="requirementEditBusy || pointAndStartBusy || Boolean(pointAndStartForDetail)"
+                    <button v-if="budgetAction" ref="budgetActionButton" type="button" :disabled="requirementEditBusy || pointAndStartBusy || Boolean(pointAndStartForDetail)"
                       @click="emit('request-budgets', detailTask, budgetIds, budgetAction.mode)">{{ budgetAction.label }}</button>
                   </div>
                 </template>
@@ -915,7 +915,11 @@ watch(matterAgent, (agent, previous) => {
   if (!agent && previous) matterCandidateExpansion.value = null
 })
 
-const budgetStatusText = computed(() => ({ LOADING: '正在获取报价…', ERROR: '未能获取报价',
+const budgetActionButton = ref(null)
+watch(() => currentBudget.value?.state, state => {
+  if (state === 'REJECTED') budgetActionButton.value?.focus()
+}, { flush: 'post' })
+const budgetStatusText = computed(() => ({ REJECTED: '原报价已失效', LOADING: '正在获取报价…', ERROR: '未能获取报价',
   REFRESHING: '事项已变化，正在核对', REFRESH_FAILED: '事项核对失败', STALE: '事项已变化，请重新取价', INACCESSIBLE: '当前不可取价，请核对访问权限' })[currentBudget.value?.state])
 const quoteMessage = computed(() => {
   if (!budgetIds.value.length) return ''
@@ -929,7 +933,7 @@ const quoteMessage = computed(() => {
   return ''
 })
 const budgetAction = computed(() => ({ ERROR: { mode: 'retry', label: '重试报价' }, REFRESH_FAILED: { mode: 'refresh', label: '重新核对事项' },
-  ...Object.fromEntries(['READY', 'STALE'].map(s => [s, { mode: 'renew', label: '重新取价' }])) })[currentBudget.value?.state])
+  ...Object.fromEntries(['READY', 'STALE', 'REJECTED'].map(s => [s, { mode: 'renew', label: '重新取价' }])) })[currentBudget.value?.state])
 watch([budgetSetKey, () => detailTask.value?.id, () => detailTask.value?.taskVersion, () => props.identityScope, () => props.authorizationGeneration], () => {
   if (budgetIds.value.length) emit('request-budgets', detailTask.value, budgetIds.value)
   else emit('clear-budget')

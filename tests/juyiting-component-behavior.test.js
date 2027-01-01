@@ -1788,7 +1788,7 @@ describe('JuyiHall component behavior', () => {
       await wrapper.setProps({ recommendationState: { state: 'NO_MATCH' } })
       expect(wrapper.emitted('request-budgets')).to.have.length(budgetCount)
       expect(wrapper.emitted('assign-task')).to.equal(undefined)
-      for (const [state, mode] of [['LOADING'], ['ERROR', 'retry'], ['REFRESHING'], ['REFRESH_FAILED', 'refresh'], ['STALE', 'renew'], ['INACCESSIBLE']]) {
+      for (const [state, mode] of [['LOADING'], ['ERROR', 'retry'], ['REFRESHING'], ['REFRESH_FAILED', 'refresh'], ['STALE', 'renew'], ['REJECTED', 'renew'], ['INACCESSIBLE']]) {
         await setState(state)
         expect(wrapper.findAll('.matter-quote')).to.have.length(1)
         expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(true)
@@ -1812,6 +1812,15 @@ describe('JuyiHall component behavior', () => {
       await wrapper.setProps({ taskBudget: prices })
       expect(wrapper.get('.matter-primary-action').text()).to.equal('确认由乙承办')
       expect(wrapper.get('.matter-quote small').text()).to.include('验收后扣除')
+      await setState('REJECTED')
+      expect(wrapper.get('.matter-quote').text()).to.include('原报价已失效')
+      expect(wrapper.get('.matter-quote button').text()).to.equal('重新取价')
+      expect(wrapper.get('.matter-advice-card').text()).not.to.include('13文')
+      expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(true)
+      await wrapper.get('.matter-quote button').trigger('click')
+      expect(wrapper.emitted('request-budgets').at(-1)).to.deep.equal([task, ['a0','a1'], 'renew'])
+      await wrapper.setProps({ taskBudget: prices })
+      expect(wrapper.get('.matter-primary-action').text()).to.equal('确认由乙承办')
       expect(wrapper.emitted('assign-task')).to.equal(undefined)
     } finally { wrapper.unmount() }
   })

@@ -81,6 +81,26 @@ describe('persisted exact point-and-start source contract', () => {
     expect(h.flow.state.value.errorCode).not.to.equal('TASK_FUNDS_INSUFFICIENT')
   })
 
+  it('only retires the current price on a definitive first POST rejection, not a read or recovery failure', async () => {
+    const failure = () => { throw Object.assign(new Error('quote unavailable'), { status: 409, code: 'TASK_QUOTE_UNAVAILABLE' }) }
+    const first = harness({ api: { create: failure } })
+    expect(await first.flow.start(args())).to.equal(false)
+    expect(first.flow.state.value).to.include({ status: 'QUOTE_REJECTED', intent: null, errorCode: 'TASK_QUOTE_UNAVAILABLE' })
+    expect(first.memory.values.size).to.equal(0)
+    const read = harness({ api: { get: failure } })
+    expect(await read.flow.start(args())).to.equal(false)
+    expect(read.flow.state.value.status).to.equal('REJECTED')
+    const retry = harness({ api: {
+      get: () => { throw Object.assign(new Error('not found'), { status: 404, code: 'ASSIGNMENT_OPERATION_UNAVAILABLE' }) },
+      create: failure
+    } })
+    retry.seed()
+    expect(await retry.flow.resumeOriginal('task-1')).to.equal(false)
+    expect(retry.flow.state.value.status).to.equal('UNKNOWN')
+    expect(retry.flow.state.value.intent.key).to.equal('original-key')
+    expect(retry.memory.values.size).to.equal(1)
+  })
+
   it('first 409 releases a definitively rejected candidate but timeout/replay 409 preserves the original', async () => {
     const rejected = () => { throw Object.assign(new Error('target closed'), { status: 409 }) }
     const h = harness({ api: { create: rejected } })

@@ -199,7 +199,13 @@ export const useHallPointAndStart = ({ agentApi, actorScopeKey, storage = null,
         // A timed-out original or recovery retry remains pinned to its old key.
         if (error?.status === 409 && current(captured, epoch, contextEpoch) &&
           !state.value.intent?.postAcknowledged && !state.value.projection &&
-          store(captured, taskId).forgetRejected(intent)) state.value = initialState()
+          store(captured, taskId).forgetRejected(intent)) {
+          if (error.code === 'TASK_QUOTE_UNAVAILABLE') {
+            state.value = { ...initialState(), status: 'QUOTE_REJECTED', errorCode: error.code }
+            return false
+          }
+          state.value = initialState()
+        }
         throw error
       }
     })
