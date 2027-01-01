@@ -1986,6 +1986,76 @@ describe('JuyiHall component behavior', () => {
     } finally { wrapper.unmount() }
   })
 
+  // Captured from TeamDeliveryCanaryTest.indexedOrdinaryManagedInstallToSignedQuote.
+  // Discovery and quote order differ; only the quote belonging to the selected Agent may travel on confirmation.
+  for (const [fixture, wen] of [['hall-pair', '7'], ['hall-inline', '4']]) {
+    it(`shows the confirmed ${fixture} recommendation and forwards its ${wen} wen quote only on explicit confirmation`, async () => {
+      const { task, candidates, recommend, quotes } = JSON.parse(readFileSync(new URL(`./fixtures/billing/${fixture}.json`, import.meta.url), 'utf8'))
+      for (const envelope of [candidates, recommend, quotes]) {
+        expect(envelope.protocolVersion).to.equal(1)
+        expect(envelope.code).to.equal('E0')
+      }
+      for (const { agent } of recommend.data.recommendations) {
+        expect(agent.boundToMe).to.equal(false)
+        expect(agent.canOperate).to.equal(false)
+      }
+      const calls = [], path = `/tasks/${task.id}`
+      const data = useHallData({ selectedTask: Vue.ref(task), selectedAgent: Vue.ref(null), identityScope: 'owner',
+        authorizationGeneration: 1, normalizeStatus: v => v, log: { warn () {} }, agentApi: {
+          get: async url => { expect(url).to.equal(`${path}/assignee-candidates`); return candidates.data },
+          create: async (url, body, options) => {
+            calls.push([url, body])
+            if (url === `${path}/recommend`) return options.onSuccess(recommend.data)
+            expect(url).to.equal(`${path}/quotes`)
+            return quotes.data
+          }
+        } })
+      await Vue.nextTick() // useHallData starts the owner-scoped picker on selection.
+      expect(data.candidatesError.value).to.equal('')
+      const ids = data.assigneeCandidates.value.map(a => a.agentId).sort()
+      expect(ids).to.have.length(2)
+      await data.loadTaskRecommendations()
+      expect(data.recommendationState.value.state).to.equal('READY')
+      const [match, other] = data.recommendedAgents.value
+      expect(match.recommendationEvidence[0].kind).to.equal('INSTALLED_SKILL')
+      expect(other.recommendationEvidence).to.deep.equal([])
+      const wrapper = mount(BountyPanel, { global: { stubs }, props: {
+        embeddedHall: true, tasks: [task], selectedTask: task, identityScope: 'owner', authorizationGeneration: 1,
+        assigneeCandidates: data.assigneeCandidates.value, recommendedAgents: data.recommendedAgents.value,
+        recommendationState: data.recommendationState.value, canAssign: data.canAssign, abilityText: () => '',
+        formatTime: v => v, portraitName: a => a.displayName, portraitStyle: () => ({}), taskStateClass: () => '',
+        taskStatusText: () => '', taskStatusCount: () => 1, taskStatusFilters: []
+      } })
+      try {
+        wrapper.vm.openTask(task); await Vue.nextTick()
+        const confirm = () => wrapper.get('.matter-primary-action')
+        expect(confirm().element.disabled).to.equal(true)
+        await data.requestBudgets(...wrapper.emitted('request-budgets').at(-1))
+        expect(data.budget.value.state).to.equal('READY')
+        await wrapper.setProps({ taskBudget: data.budget.value })
+        expect(confirm().text()).to.equal(`确认由${match.displayName}承办`)
+        expect(wrapper.get('.matter-quote').text()).to.include(`本次固定报价 ${wen}文`)
+        await wrapper.get('.matter-agent-toggle').trigger('click')
+        const cards = wrapper.findAll('.matter-candidate-card')
+        expect(cards[1].text()).to.include('暂不能承办此事项')
+        await cards[1].trigger('click')
+        expect(confirm().element.disabled).to.equal(true)
+        await wrapper.get('.matter-agent-toggle').trigger('click')
+        await wrapper.findAll('.matter-candidate-card')[0].trigger('click')
+        expect(confirm().element.disabled).to.equal(false)
+        expect(wrapper.emitted('assign-task')).to.equal(undefined)
+        await confirm().trigger('click')
+        expect(wrapper.emitted('assign-task')).to.have.length(1)
+        const [selected, agent] = wrapper.emitted('assign-task')[0]
+        expect(selected.id).to.equal(task.id)
+        expect(agent.agentId).to.equal(match.agentId)
+        expect(agent.taskQuote).to.deep.equal(quotes.data.quotes.find(q => q.agentId === match.agentId))
+        expect(calls).to.deep.equal([[`${path}/recommend`, { expectedTaskVersion: task.taskVersion }],
+          [`${path}/quotes`, { expectedTaskVersion: task.taskVersion, agentIds: ids }]])
+      } finally { wrapper.unmount(); data.dispose() }
+    })
+  }
+
   it('never defaults a priced lexical candidate after its evidence disappears, but keeps manual choice', async () => {
     const fixture = JSON.parse(readFileSync(new URL('./fixtures/billing/task-recommendation.json', import.meta.url), 'utf8')).data
     const task = { id: fixture.taskId, status: 'open', taskVersion: fixture.taskVersion }
