@@ -849,7 +849,7 @@ const sharedNoMatch = computed(() => {
   const reason = candidates[0].recommendationReason
   return Boolean(reason) && candidates.every(agent => agent.recommendationReason === reason && agent.recommendationEvidence?.length === 0)
 })
-const showNoAssigneeRecruitment = computed(() => hasTaskAction(detailTask.value, 'ASSIGN') &&
+const showNoAssigneeRecruitment = computed(() => !props.recommendationState.detailOutdated && hasTaskAction(detailTask.value, 'ASSIGN') &&
   !matterCandidates.value.length && !props.candidatesLoading && !props.candidatesError &&
   !props.candidatesNextAfterAgentId && (isFundedTask(detailTask.value)
     ? props.recommendationState.state === 'NO_CANDIDATES'

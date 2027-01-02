@@ -5179,6 +5179,7 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
         expect(card.text()).to.include(message).and.not.include('本次固定报价')
         expect(card.find('h3, dl, .matter-agent-toggle, .matter-scope-trigger, .matter-quote, .matter-candidate-card').exists()).to.equal(false)
         expect(card.get('.matter-primary-action').element.disabled).to.equal(true)
+        expect(wrapper.find('.no-agent-recruitment').exists()).to.equal(false)
         expect(data.canAssign(task, before.candidates.data.items[0])).to.equal(false)
         expect(counts()).to.deep.equal([2, 1, 1])
       }
