@@ -4961,6 +4961,54 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
     it(`quotes the expanded first page and preserves the choice across a fresh full batch (${layout})`, () => exercisePagedQuotes('manual'))
     it(`quotes the partial picker independently when ranking fails (${layout})`, () => exercisePagedQuotes('error'))
 
+    for (const stage of ['LOADING', 'ERROR']) {
+      it(`keeps the next page reachable when every loaded candidate is unavailable (${stage}, ${layout})`, async () => {
+        const wire = JSON.parse(readFileSync(new URL('./fixtures/billing/hall-supply/pair-both.json', import.meta.url), 'utf8'))
+        const [first, last] = wire.candidates.data.items
+        first.availability = 'unavailable'
+        wire.candidates.data = { items: [first], nextAfterAgentId: first.agentId }
+        const ranking = deferred(), requests = []
+        wire.recommend.pending = ranking.promise
+        wire.recommend.data = null
+        wire.quoteFor = ids => {
+          requests.push([...ids])
+          return { ...wire.quotes.data, quotes: wire.quotes.data.quotes.filter(q => ids.includes(q.agentId)) }
+        }
+        const { task, data, wrapper, keys } = await pendingHall(layout, wire)
+        const cards = () => wrapper.findAll('.matter-candidate-card')
+        const fold = '.matter-roster-summary button'
+        try {
+          await flushPromises(); await wrapper.vm.$.setupState.openPendingTaskDetail(task); await flushPromises()
+          expect(requests).to.deep.equal([])
+          if (stage === 'LOADING') await wrapper.get('.matter-agent-toggle').trigger('click')
+          else ranking.resolve()
+          await flushPromises()
+          expect(data.recommendationState.value.state).to.equal(stage)
+          expect(cards()).to.have.length(0)
+          expect(wrapper.get(fold).text()).to.equal('查看暂不能接单的 1 人')
+          await wrapper.get(fold).trigger('click')
+          expect(cards()[0].text()).to.include(first.displayName).and.include('暂不能接单')
+          await wrapper.get(fold).trigger('click')
+          expect(requests).to.deep.equal([[first.agentId]])
+          wire.candidates.data = { items: [last], nextAfterAgentId: null }
+          await wrapper.get('.matter-more-candidates').trigger('click'); await flushPromises()
+          expect(wrapper.find('.matter-more-candidates').exists()).to.equal(false)
+          expect(cards()).to.have.length(1)
+          expect(cards()[0].text()).to.include(last.displayName).and.include('本次固定报价 7文')
+          expect(cards()[0].attributes('aria-pressed')).to.equal('false')
+          await wrapper.get(fold).trigger('click')
+          expect(cards().map(row => row.get('strong').text())).to.deep.equal([first.displayName, last.displayName])
+          await wrapper.get(fold).trigger('click'); await cards()[0].trigger('click')
+          expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(stage === 'LOADING')
+          ranking.resolve(); await flushPromises()
+          expect(wrapper.get('.matter-primary-action').text()).to.include(last.displayName)
+          expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(false)
+          expect(requests).to.deep.equal([[first.agentId], [first.agentId, last.agentId]])
+          expect(new Set(keys).size).to.equal(2)
+        } finally { ranking.resolve(); wrapper.unmount(); data.dispose() }
+      })
+    }
+
     const exerciseQuickRequest = async coldStart => {
       const read = name => JSON.parse(readFileSync(new URL(`./fixtures/billing/hall-supply/quick-${name}.json`, import.meta.url), 'utf8'))
       const before = read('before-scope'), after = read('after-scope'), text = '读书会通知：本周六下午两点在二楼集合。'

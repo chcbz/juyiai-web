@@ -8,7 +8,8 @@
   let manual = removed;
   const labels = { LOADING:'推荐中', READY:'推荐完成', UNAVAILABLE:'推荐暂不可用', LEXICAL_ONLY:'部分推荐依据暂不可用，仍可查看候选并手动选择。', NO_MATCH:'暂无合适推荐', NO_CANDIDATES:'暂无可承办候选', ERROR:'推荐暂不可用', STALE:'推荐已过期' };
   if (labels[params.get('recommendationState')]) stage = params.get('recommendationState');
-  let partial = params.get('partialPicker') === '1' && stage === 'LOADING';
+  const mixed = params.get('mixedAvailability') === '1';
+  let partial = params.get('partialPicker') === '1' && (stage === 'LOADING' || stage === 'ERROR');
   // Local fixtures only. One visible candidate set, one intent; retry preserves its identity.
   let budget = null, sequence = 0, rejectOnce = params.get('confirmState') === 'QUOTE_UNAVAILABLE';
   let notReadyOnce = params.get('confirmState') === 'NOT_READY', unavailable = '';
@@ -103,10 +104,10 @@
     const candidates = stage === 'NO_CANDIDATES' ? [] : [
       {name:'林冲',mine:true,status:'在线',reason:'已登记资料核对、识图与统计整理能力。',price:'13文'},
       {name:'吴用',mine:false,status:'离线',price:'1文',reason:newEvidence?'已登记资料核对能力。':''}
-    ].filter(a => a.name !== removed && (!partial || !a.mine));
-    if (params.get('mixedAvailability') === '1' && stage === 'NO_MATCH' && candidates.length === 2) {
-      unavailable = candidates[0].name;
-      candidates[1].status = '在线';
+    ].filter(a => a.name !== removed && (!partial || (mixed ? a.mine : !a.mine)));
+    if (mixed && ['NO_MATCH','ERROR','LOADING','STALE'].includes(stage)) {
+      unavailable = '林冲';
+      for (const a of candidates) if (!a.mine) a.status = '在线';
     }
     for (const a of candidates) if (a.name === unavailable) a.status='暂不能接单';
     const setKey = JSON.stringify(candidates.map(a => a.name).sort());
@@ -133,8 +134,8 @@
     const reason = a => hasMatches && a.reason ? `<small>${a.reason}</small>` : '';
     const same = title === description, editable = canEditMatterRequirement();
     const edits = `<span class="matter-short-edits">${button('改标题','complete-edit-requirement','class="matter-edit-button" data-field="title"')}${button('改描述','complete-edit-requirement','class="matter-edit-button" data-field="description"')}</span>`;
-    const visible = stage === 'NO_MATCH' && selectedAgent?.name !== unavailable ? candidates.filter(a => a.name !== unavailable) : candidates;
-    const canFold = visible.length > 0 && visible.length < candidates.length;
+    const visible = ['NO_MATCH','ERROR','LOADING','STALE'].includes(stage) && selectedAgent?.name !== unavailable ? candidates.filter(a => a.name !== unavailable) : candidates;
+    const canFold = (partial || visible.length > 0) && visible.length < candidates.length;
     const list = canFold && !showAll ? visible : candidates;
     const shared = stage === 'NO_MATCH' && !selected && candidates.length > 1;
     card.innerHTML = `<div class="matter-advice-heading"><span>事项进展</span><strong>待承办</strong></div>
@@ -148,7 +149,7 @@
       ${price?`<div class="matter-quote" role="status" data-budget-state="${budget.status}"><span>${price}${selected===unavailable?'<small>本次未预占费用</small>':selected && eligible(selectedAgent)?'<small>确认承办时预占，验收后扣除</small>':''}</span>${action}</div>`:''}
       ${['LOADING','ERROR','STALE','LEXICAL_ONLY'].includes(stage)?`<section class="model-recommendation-demo" aria-live="polite"><div class="model-recommendation-status" role="status">${stage==='LOADING'?'<span class="model-recommendation-spinner" aria-hidden="true"></span>':''}<strong>${stage==='LOADING'?'正在为你挑选合适的好汉…':stage==='ERROR'?'智能推荐暂不可用，可重试或手动选择承办。':labels[stage]}</strong></div>${stage==='LOADING'?'<p class="model-recommendation-hint">推荐期间仍可手动选择承办人。</p>':'<button type="button" class="matter-recommend-again" data-model-retry>重新推荐</button>'}</section>`:''}
       ${candidates.length?`<button type="button" data-model-alternatives aria-expanded="${expanded}">${expanded?'收起候选列表':selected?'更换承办人':'选择承办人'}</button>
-      ${expanded?`<div class="matter-roster-summary">${shared?'<small class="matter-common-reason">暂无匹配的能力信息。</small>':''}${canFold?`<button type="button" data-model-show-all aria-expanded="${showAll}">${showAll?'收起暂不能接单者':`查看全部 ${candidates.length} 人`}</button>`:''}</div><div class="model-manual-options">${list.map(a=>`<button type="button" data-model-candidate="${a.name}" aria-pressed="${selected===a.name}"><span class="model-candidate-avatar" aria-hidden="true">${a.name.slice(0,1)}</span><span><strong>${a.name}</strong><small>${a.mine?'我的':'外部'} · ${a.status}</small>${reason(a)}${ready && !noneEligible?`<small>${quote(a)}</small>`:''}</span><span aria-hidden="true">${selected===a.name?'✓':''}</span></button>`).join('')}</div>`:''}
+      ${expanded?`<div class="matter-roster-summary">${shared?'<small class="matter-common-reason">暂无匹配的能力信息。</small>':''}${canFold?`<button type="button" data-model-show-all aria-expanded="${showAll}">${showAll?'收起暂不能接单者':partial?`查看暂不能接单的 ${candidates.length-visible.length} 人`:`查看全部 ${candidates.length} 人`}</button>`:''}</div><div class="model-manual-options">${list.map(a=>`<button type="button" data-model-candidate="${a.name}" aria-pressed="${selected===a.name}"><span class="model-candidate-avatar" aria-hidden="true">${a.name.slice(0,1)}</span><span><strong>${a.name}</strong><small>${a.mine?'我的':'外部'} · ${a.status}</small>${reason(a)}${ready && !noneEligible?`<small>${quote(a)}</small>`:''}</span><span aria-hidden="true">${selected===a.name?'✓':''}</span></button>`).join('')}</div>${partial?'<button type="button" class="matter-more-candidates" data-model-more>加载更多候选</button>':''}`:''}
       <div class="matter-primary-actions"><button type="button" class="matter-primary-action" data-model-confirm ${stage==='LOADING' || !selected || !eligible(selectedAgent)?'disabled':''}>${noPrice || selected===unavailable?'暂不能确认承办':selected?`确认由${selected}承办`:'请选择承办人'}</button></div>`:''}
       <p class="draft-hint">离线演示：人物、能力和报价均为合成示例，不执行、不预占、不扣费。</p><details><summary>切换演示状态</summary><div class="model-state-options">${removed?'<button type="button" data-model-return>恢复原名单</button>':manual?'<button type="button" data-model-remove>手选人退出</button>':''}${Object.entries(labels).map(([key,label])=>`<button type="button" data-recommendation-stage="${key}" aria-pressed="${key===stage}">${label}</button>`).join('')}</div></details>`;
   };
@@ -166,6 +167,7 @@
     if(b.hasAttribute('data-model-return')){removed='';alternatives=null;render();}
     if(b.dataset.recommendationStage){stage=b.dataset.recommendationStage;alternatives=null;render();}
     if(b.hasAttribute('data-model-alternatives')){alternatives=b.getAttribute('aria-expanded')!=='true';render();document.querySelector('[data-model-alternatives]')?.focus();}
+    if(b.hasAttribute('data-model-more')){partial=false;render();document.querySelector('[data-model-candidate]')?.focus();}
     if(b.hasAttribute('data-model-show-all')){showAll=!showAll;render();document.querySelector('[data-model-show-all]')?.focus();}
     if(b.dataset.modelCandidate){manual=b.dataset.modelCandidate;alternatives=false;render();document.querySelector('[data-model-alternatives]')?.focus();}
     if(b.hasAttribute('data-model-retry')){

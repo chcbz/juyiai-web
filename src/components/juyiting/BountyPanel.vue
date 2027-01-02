@@ -261,7 +261,7 @@
                       <div v-if="(sharedNoMatch && !matterAgent) || canFoldUnavailable" class="matter-roster-summary">
                         <small v-if="sharedNoMatch && !matterAgent" class="matter-common-reason">暂无匹配的能力信息。</small>
                         <button v-if="canFoldUnavailable" type="button" :aria-expanded="showUnavailable"
-                          @click="showUnavailable = !showUnavailable">{{ showUnavailable ? '收起暂不能接单者' : `查看全部 ${matterCandidates.length} 人` }}</button>
+                          @click="showUnavailable = !showUnavailable">{{ candidateDisclosureLabel }}</button>
                       </div>
                       <div class="matter-candidates" aria-label="承办候选">
                       <button
@@ -286,6 +286,7 @@
                       </div>
                       <button
                         v-if="candidatesNextAfterAgentId"
+                        class="matter-more-candidates"
                         type="button"
                         :disabled="candidatesLoading"
                         @click="$emit('more-candidates')"
@@ -856,11 +857,18 @@ const assigneeUnavailable = computed(() => !isFundedTask(detailTask.value) && ma
 const showUnavailable = ref(false)
 const compactCandidates = computed(() => {
   const rows = matterCandidates.value
-  if (isFundedTask(detailTask.value) || props.recommendationState.state !== 'NO_MATCH' || assigneeUnavailable.value) return rows
+  if (isFundedTask(detailTask.value) || assigneeUnavailable.value ||
+      !['NO_MATCH', 'LOADING', 'ERROR', 'STALE'].includes(props.recommendationState.state)) return rows
   const visible = rows.filter(agent => agent.availability !== 'unavailable')
-  return visible.length ? visible : rows
+  // An unavailable page is not an empty roster. Keep the next page within reach.
+  return visible.length || props.candidatesNextAfterAgentId ? visible : rows
 })
 const canFoldUnavailable = computed(() => compactCandidates.value.length < matterCandidates.value.length)
+const candidateDisclosureLabel = computed(() => {
+  if (showUnavailable.value) return '收起暂不能接单者'
+  if (props.candidatesNextAfterAgentId) return `查看暂不能接单的 ${matterCandidates.value.length - compactCandidates.value.length} 人`
+  return `查看全部 ${matterCandidates.value.length} 人`
+})
 const assigneeLabel = computed(() => {
   if (!hasTaskAction(detailTask.value, 'ASSIGN')) return '承办好汉'
   if (!matterAgent.value) return '承办人'
@@ -2053,6 +2061,7 @@ button:disabled {
 
 /* Same inline candidate cards as the commission prototype; do not conflate no advice with no candidates. */
 .matter-candidate-picker { min-width:0; }
+.matter-advice-card .matter-more-candidates { width:100%; min-height:44px; padding:8px 12px; border:1px solid var(--hall-border,#e3e5dc); border-radius:8px; background:var(--hall-surface,#fffefa); color:var(--hall-brand,#923f30); }
 .matter-candidates { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch; }
 .matter-candidates .matter-candidate-card { display:flex; align-items:center; gap:12px; width:100%; padding:12px; }
 .matter-candidates .matter-candidate-card[aria-pressed="true"] { background:var(--hall-surface-brand,#f6eee8); }

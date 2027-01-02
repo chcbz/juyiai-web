@@ -3,6 +3,7 @@
 .model-recommendation-page .matter-advice-card .matter-short-edits .matter-edit-button { flex:none; width:auto; min-height:44px; padding:0 6px; border:0; background:transparent; box-shadow:none; font-size:13px; white-space:nowrap; color:var(--hall-brand,#923f30); }
 .matter-roster-summary { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0 8px; }
 .model-recommendation-page .matter-roster-summary button { min-height:44px; padding:0 4px; background:transparent; border:0; color:var(--hall-brand,#923f30); font-size:13px; text-decoration:underline; text-underline-offset:3px; }
+.model-recommendation-page .matter-advice-card .matter-more-candidates { width:100%; min-height:44px; padding:8px 12px; border:1px solid var(--hall-border,#e3e5dc); border-radius:8px; background:var(--hall-surface,#fffefa); color:var(--hall-brand,#923f30); }
 .matter-common-reason { display:block; font-size:13px; color:var(--hall-text-muted,#58635c); overflow-wrap:anywhere; }
 .model-recommendation-page .matter-advice-card { min-width:0; box-sizing:border-box; overflow-wrap:anywhere; }
 .model-recommendation-page .model-recommendation-demo { padding:12px; border:1px solid #dfd8c9; border-radius:10px; background:#f8f6ef; }
