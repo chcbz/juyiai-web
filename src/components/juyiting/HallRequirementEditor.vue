@@ -1,16 +1,16 @@
 <template>
-  <p v-if="error && !dialogOpen" class="requirement-edit-error" role="alert">{{ error }} <button type="button" :disabled="busy" @click="open(lastField)">重试</button></p>
+  <p v-if="error && !dialogOpen && !conflict" class="requirement-edit-error" role="alert">{{ error }} <button type="button" :disabled="busy" @click="open(lastField)">重试</button></p>
   <HallMaterialPicker ref="picker" dialog-only :model-value="materials" :enabled="enabled" :disabled="blocked"
     :identity-scope="identityScope" :identity-epoch="identityEpoch" @update:model-value="saveMaterials" />
   <Teleport to="body">
     <dialog v-if="dialogOpen" ref="dialog" class="requirement-edit-dialog" :aria-label="dialogTitle" @cancel.prevent="close">
       <header><h3>{{ dialogTitle }}</h3><button type="button" class="requirement-edit-close" aria-label="关闭编辑" title="关闭编辑" :disabled="busy" @click="close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button></header>
-      <p v-if="newerVersion" class="requirement-edit-hint" role="status">需求已更新，请核对最新内容。</p>
+      <p v-if="newerVersion && !conflict" class="requirement-edit-hint" role="status">需求已更新，请核对最新内容。</p>
       <label v-if="lastField === 'title' || lastField === 'description'">{{ lastField === 'title' ? '事项标题' : '需求描述' }}
-        <input v-if="lastField === 'title'" ref="field" v-model="title" maxlength="200" :disabled="blocked" />
-        <textarea v-else ref="field" v-model="description" rows="4" maxlength="20000" :disabled="blocked" />
+        <input v-if="lastField === 'title'" ref="field" v-model="title" maxlength="200" :readonly="conflict" :disabled="blocked" />
+        <textarea v-else ref="field" v-model="description" rows="4" maxlength="20000" :readonly="conflict" :disabled="blocked" />
       </label>
-      <p v-else-if="lastField === 'files'">所选资料修改尚待保存，请核对原保存结果。</p>
+      <p v-else-if="lastField === 'files' && !conflict">所选资料修改尚待保存，请核对原保存结果。</p>
       <component :is="direct ? 'section' : 'details'" v-if="direct || lastField === 'description'" :class="{ 'requirement-scope-details': !direct }">
         <summary v-if="!direct">交付范围（选填）</summary>
         <HallRequirementScopeFields
@@ -18,14 +18,18 @@
           :issue="scopeIssue"
           :options="snapshot?.scopeOptions"
           :attachments="scopeMaterials"
+          :read-only="conflict"
           :disabled="blocked"
         />
       </component>
-      <p v-if="direct && snapshot?.scopeOptions?.length" class="requirement-edit-hint">交付范围变化后重新报价，不会开始办理。</p>
-      <p v-else-if="!direct && snapshot?.confirmedScope" class="requirement-edit-hint">此事项已有确认范围。正文或资料变化时，未重新确认的范围将失效。</p>
-      <p v-else-if="!direct" class="requirement-edit-hint">内容变化后重新推荐承办，不会自动开始办理。</p>
+      <template v-if="!conflict">
+        <p v-if="direct && snapshot?.scopeOptions?.length" class="requirement-edit-hint">交付范围变化后重新报价，不会开始办理。</p>
+        <p v-else-if="!direct && snapshot?.confirmedScope" class="requirement-edit-hint">此事项已有确认范围。正文或资料变化时，未重新确认的范围将失效。</p>
+        <p v-else-if="!direct" class="requirement-edit-hint">内容变化后重新推荐承办，不会自动开始办理。</p>
+      </template>
       <p v-if="error" class="requirement-edit-error" role="alert" tabindex="-1">{{ error }}</p>
-      <footer>
+      <footer v-if="conflict"><button type="button" @click="close">返回事项</button></footer>
+      <footer v-else>
         <button type="button" :disabled="busy" @click="close">{{ pending ? '关闭' : '取消' }}</button>
         <button v-if="pending" type="button" :disabled="busy" @click="checkSave">查询保存结果</button>
         <button type="button" class="requirement-edit-save" :disabled="busy || (direct && !pending && !scopeModel.confirmed)" @click="saveText">{{ busy ? '正在保存…' : pending ? '继续原保存' : direct ? '确认并保存' : '保存' }}</button>
@@ -41,8 +45,8 @@ import HallMaterialPicker from './HallMaterialPicker.vue'
 import HallRequirementScopeFields from './HallRequirementScopeFields.vue'
 import { scopeDraft, buildScopeConfirmation } from '@/composables/juyiting/requirementScope.js'
 const props = defineProps({ task: { type: Object, required: true }, resourceNames: { type: Array, default: () => [] }, enabled: Boolean, identityScope: { type: String, default: '' }, identityEpoch: { type: [Number, String], default: 0 } })
-const emit = defineEmits(['saved', 'busy', 'scope-notice', 'newer-version'])
-const newerVersion = ref(false)
+const emit = defineEmits(['saved', 'busy', 'scope-notice', 'newer-version', 'conflict'])
+const newerVersion = ref(false), conflict = ref(false)
 const picker = ref(null), dialog = ref(null), field = ref(null), dialogOpen = ref(false), lastField = ref('title')
 const title = ref(''), description = ref(''), materials = ref([])
 const scopeModel = ref(scopeDraft()), scopeIssue = ref(null)
@@ -58,6 +62,10 @@ let returnFocus = () => null
 const { snapshot, busy, error, pending, blocked, load, save, check } = useHallRequirementEdit({
   agentApi, task: () => props.task, identity: () => `${props.identityScope}\u0000${props.identityEpoch}`,
   enabled: () => props.enabled, onSaved: value => emit('saved', value),
+  onConflict: version => {
+    conflict.value = true
+    emit('conflict', version)
+  },
   onNewerVersion: version => {
     newerVersion.value = true
     emit('newer-version', version)
@@ -89,6 +97,7 @@ const open = async (name, resolveTrigger) => {
   returnFocus = typeof resolveTrigger === 'function' ? resolveTrigger : () => trigger
   if (pending.value) { await showDialog(); return }
   emit('scope-notice', '')
+  conflict.value = false
   newerVersion.value = false
   lastField.value = name
   if (!await load(direct.value || name === 'description')) return

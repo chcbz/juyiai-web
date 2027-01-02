@@ -161,7 +161,7 @@
               <section v-if="awaitingDetail" class="matter-advice-card" aria-label="事项进展">
                 <div class="matter-advice-heading"><span>事项进展</span><strong>{{ simpleMatterStatus(detailTask) }}</strong></div>
                 <section class="matter-recommendation" aria-live="polite">
-                  <div class="recommendation-status" role="status">{{ recommendationState.state === 'LOADING' ? '正在更新事项…' : '事项已变化，未能读取最新内容。' }}</div>
+                  <div class="recommendation-status" role="status">{{ recommendationState.state === 'LOADING' ? '正在更新事项…' : recommendationState.editConflict ? '事项已变化，请重新推荐。' : '事项已变化，未能读取最新内容。' }}</div>
                   <button v-if="recommendationState.state !== 'LOADING'" ref="recommendAgainButton" type="button" class="matter-recommend-again"
                     :disabled="recommendationRetryBusy" @click="refreshAssignees">重新推荐</button>
                 </section>
@@ -416,6 +416,7 @@
               <HallRequirementEditor v-if="embeddedHall && detailTask && hasTaskAction(detailTask, 'ASSIGN')"
                 ref="requirementEditor" :task="detailTask" :resource-names="taskResources?.materials" :enabled="canEditRequirement"
                 :identity-scope="identityScope" :identity-epoch="authorizationGeneration"
+                @conflict="emit('requirement-conflict', $event)"
                 @newer-version="emit('refresh-recommendation', $event)"
                 @scope-notice="scopeNotice = $event" @busy="requirementEditBusy = $event" @saved="requirementSaved" />
               <HallTaskResources
@@ -638,7 +639,7 @@ const emit = defineEmits([
   'team-changed', 'team-discuss', 'team-review',
   'assign-task',
   'request-budgets', 'clear-budget',
-  'refresh-recommendation', 'candidates-read',
+  'refresh-recommendation', 'candidates-read', 'requirement-conflict',
   'requirement-saved',
   'refresh-candidates',
   'more-candidates',

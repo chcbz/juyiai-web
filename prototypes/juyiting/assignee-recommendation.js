@@ -63,6 +63,10 @@
   };
   let sending = null;
   let requirement, refreshTimer, newEvidence = false;
+  document.addEventListener('requirement-conflict',()=>{
+    budget=null;waitingForDetail=true;stage='STALE';
+    renderResponse();
+  });
   function startRecommendation(next) {
     clearTimeout(refreshTimer);
     const previous = budget;
@@ -107,7 +111,7 @@
       const loading=stage==='LOADING';
       card.innerHTML=`<div class="matter-advice-heading"><span>事项进展</span><strong>待承办</strong></div>
         <section class="model-recommendation-demo" aria-live="polite">
-          <div class="model-recommendation-status" role="status">${loading?'正在更新事项…':'事项已变化，未能读取最新内容。'}</div>
+          <div class="model-recommendation-status" role="status">${loading?'正在更新事项…':state.task.conflictSeen?'事项已变化，请重新推荐。':'事项已变化，未能读取最新内容。'}</div>
           ${loading?'':'<button type="button" class="matter-recommend-again" data-model-retry>重新推荐</button>'}
         </section>
         <div class="matter-primary-actions"><button type="button" class="matter-primary-action" data-model-confirm disabled>确认承办</button></div>`;

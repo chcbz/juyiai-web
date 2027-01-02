@@ -17,7 +17,7 @@ const validView = (value, taskId) => value?.taskId === taskId && pointAndStartLo
   value.attachments.every(a => typeof a?.fileId === 'string' && Number.isInteger(a.version) && a.version > 0)
 
 // Persistence and recommendation are separate outcomes: only an authoritative save emits saved.
-export function useHallRequirementEdit({ agentApi, task, identity, enabled, onSaved, onNewerVersion }) {
+export function useHallRequirementEdit({ agentApi, task, identity, enabled, onSaved, onNewerVersion, onConflict }) {
   const snapshot = ref(null), busy = ref(false), error = ref(''), pending = ref(null)
   let generation = 0, controller = null
   const reset = () => { generation++; controller?.abort(); controller = null; snapshot.value = null; busy.value = false; error.value = ''; pending.value = null }
@@ -94,6 +94,12 @@ export function useHallRequirementEdit({ agentApi, task, identity, enabled, onSa
       // A retry's rejection says nothing about the first write; malformed responses are not receipts.
       if (!retry && current() && cause?.failureClass !== 'protocol' && [400, 401, 403, 404, 409].includes(Number(cause?.status))) {
         pending.value = null
+        // A scope or material rejection alone does not invalidate the entire task.
+        if (cause.status === 409 && ['REQUIREMENT_CHANGED', 'REQUIREMENT_NOT_EDITABLE'].includes(cause.code)) {
+          error.value = '事项已变化，本次未保存。请复制要保留的内容，关闭后重新推荐。'
+          onConflict?.({ id, taskVersion: intent.body.expectedTaskVersion, changed: cause.code === 'REQUIREMENT_CHANGED' })
+          return false
+        }
         error.value = Number(cause.status) === 409 ? '事项状态或需求已变化，本次保存未提交；请关闭后重新读取。' : '保存被拒绝，请核对权限及所选资料后重试。'
         return false
       }

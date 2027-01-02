@@ -4894,7 +4894,7 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
         }
       } })
       for (const field of ['loadTaskDetail', 'loadTaskRecommendations', 'recommendedAgents', 'recommendationState',
-        'markAssigneeNotReady', 'reconcileAssignees', 'assigneeCandidates', 'candidatesTaskId', 'candidatesNextAfterAgentId', 'candidatesLoading', 'candidatesError',
+        'markAssigneeNotReady', 'reconcileAssignees', 'markRequirementConflict', 'assigneeCandidates', 'candidatesTaskId', 'candidatesNextAfterAgentId', 'candidatesLoading', 'candidatesError',
         'loadAssigneeCandidates', 'canAssign', 'budget', 'requestBudgets', 'clearBudget', 'rejectBudgetQuote']) base[field] = data[field]
       return base
     }
@@ -5347,6 +5347,53 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
         expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(false)
         expect(counts()).to.deep.equal([3, 2, 2]); expect(new Set(keys).size).to.equal(2)
       } finally { lag.resolve(); wrapper.unmount(); data.dispose() }
+    })
+
+    it(`retires the old quote on an edit conflict and waits for explicit refresh (${layout})`, async () => {
+      const read = name => JSON.parse(readFileSync(new URL(`./fixtures/billing/hall-supply/quick-${name}-scope.json`, import.meta.url), 'utf8'))
+      const before = read('before'), after = read('after'), writes = []
+      const editApi = {
+        get: async () => ({ taskId: before.task.id, taskVersion: '0', requirementRevision: '1', title: '通知', description: '核对时间',
+          attachments: [], scopeOptions: [{ capabilityId: 'notice.check', capabilityVersion: '1', fields: {} }] }),
+        put: async (_, body) => {
+          writes.push(body)
+          throw Object.assign(new Error('changed'), { status: 409, code: 'REQUIREMENT_CHANGED' })
+        }
+      }
+      const { task, data, wrapper, keys, counts, changeSupply } = await pendingHall(layout, before, false, null, editApi)
+      const dialog = window.HTMLDialogElement.prototype, { showModal, close } = dialog
+      dialog.showModal = function () { this.open = true }; dialog.close = function () { this.open = false }
+      const stale = () => {
+        expect(wrapper.find('.matter-quote, .matter-agent-toggle, .matter-candidate-card').exists()).to.equal(false)
+        expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(true)
+        expect(data.canAssign(task, before.candidates.data.items[0])).to.equal(false)
+        expect(data.budget.value.state).to.equal('IDLE')
+      }
+      try {
+        await flushPromises(); await wrapper.vm.$.setupState.openPendingTaskDetail(task); await flushPromises()
+        expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 1文')
+        await wrapper.get('.matter-scope-trigger').trigger('click'); await flushPromises()
+        const form = document.querySelector('dialog.requirement-edit-dialog[open]')
+        form.querySelector('.scope-only button').click(); await Vue.nextTick()
+        form.querySelector('.requirement-scope > .scope-check input').click(); await Vue.nextTick()
+        form.querySelector('.requirement-edit-save').click(); await flushPromises()
+        expect(form.querySelector('textarea').readOnly).to.equal(true)
+        expect(form.querySelector('textarea').value).to.equal('核对时间')
+        expect(form.textContent).to.include('本次未保存'); expect(form.querySelector('.requirement-edit-save')).to.equal(null)
+        stale(); form.querySelector('footer button').click(); await flushPromises()
+        stale(); expect(counts()).to.deep.equal([1, 1, 1]); expect(wrapper.text()).to.include('事项已变化，请重新推荐。')
+        expect(wrapper.find('.requirement-edit-error').exists()).to.equal(false)
+        await wrapper.get('.matter-recommend-again').trigger('click'); await flushPromises()
+        stale(); expect(counts()).to.deep.equal([2, 1, 1])
+        changeSupply(after); await wrapper.get('.matter-recommend-again').trigger('click'); await flushPromises()
+        expect(counts()).to.deep.equal([3, 2, 2]); expect(new Set(keys).size).to.equal(2); expect(writes).to.have.length(1)
+        expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 4文')
+        expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(false)
+      } finally {
+        wrapper.unmount(); data.dispose()
+        if (showModal) dialog.showModal = showModal; else delete dialog.showModal
+        if (close) dialog.close = close; else delete dialog.close
+      }
     })
 
     const newerScope = async outcome => {

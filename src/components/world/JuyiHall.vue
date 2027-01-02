@@ -418,6 +418,7 @@
             @clear-budget="clearBudget"
             @candidates-read="reconcileAssignees"
             @refresh-recommendation="loadTaskRecommendations($event ?? selectedTask, { refresh: true, minimumTaskVersion: $event?.taskVersion })"
+            @requirement-conflict="markRequirementConflict"
             @requirement-saved="handleRequirementSaved"
             :assignee-candidates="assigneeCandidates"
             :candidates-task-id="candidatesTaskId"
@@ -1534,6 +1535,7 @@ const {
   loadAssigneeCandidates,
   markAssigneeNotReady,
   reconcileAssignees,
+  markRequirementConflict,
   catalogError,
   catalogLoading,
   filteredAgents,

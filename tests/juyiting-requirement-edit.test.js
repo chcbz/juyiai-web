@@ -7,11 +7,11 @@ import { requirementPickerMaterials, useHallRequirementEdit } from '../src/compo
 const initial = () => ({ taskId: '1', taskVersion: '0', requirementRevision: '1', title: '原事项', description: '原需求', attachments: [{ fileId: 'file', version: 1 }] })
 const after = () => ({ ...initial(), taskVersion: '1', requirementRevision: '2', title: '新事项', description: '新需求' })
 function fixture(api = {}) {
-  const task = ref({ id: '1', taskVersion: '0' }), identity = ref('owner'), enabled = ref(true), saved = []
+  const task = ref({ id: '1', taskVersion: '0' }), identity = ref('owner'), enabled = ref(true), saved = [], conflicts = []
   const scope = effectScope(), writes = []
   const agentApi = { get: async () => initial(), put: async (url, body, options) => { writes.push({ url, body, options }); return after() }, ...api }
-  const editor = scope.run(() => useHallRequirementEdit({ agentApi, task: () => task.value, identity: () => identity.value, enabled: () => enabled.value, onSaved: value => saved.push(value) }))
-  return { editor, scope, task, identity, enabled, saved, writes }
+  const editor = scope.run(() => useHallRequirementEdit({ agentApi, task: () => task.value, identity: () => identity.value, enabled: () => enabled.value, onSaved: value => saved.push(value), onConflict: value => conflicts.push(value) }))
+  return { editor, scope, task, identity, enabled, saved, writes, conflicts }
 }
 const values = () => ({ title: '新事项', description: '新需求', attachments: [{ fileId: 'file', version: 1, displayName: '不上传展示字段' }] })
 describe('待承办事项真实需求编辑', () => {
@@ -50,7 +50,7 @@ describe('待承办事项真实需求编辑', () => {
     const calls = [], checks = []
     const f = fixture({ put: async (_, body, options) => {
       calls.push({ body, key: options.headers['Idempotency-Key'] })
-      const wire = { protocolVersion: 1, code: 'CONFLICT', requestId: calls.length === 1 ? 'other' : 'edit', msg: 'conflict', data: null }
+      const wire = { protocolVersion: 1, code: 'REQUIREMENT_CHANGED', requestId: calls.length === 1 ? 'other' : 'edit', msg: 'conflict', data: null }
       return decodeHttpResponse(JSON.stringify(wire), { status: 409, requestId: 'edit' })
     }, get: async (_, query, options) => {
       if (!options.headers) return initial()
@@ -62,6 +62,7 @@ describe('待承办事项真实需求编辑', () => {
         expect(await f.editor.save(attempt)).to.equal(false)
         expect(f.editor.error.value).to.include('保存结果待核对')
         expect(f.editor.pending.value.key).to.equal(calls[0].key)
+        expect(f.conflicts).to.be.empty
         expect(f.editor.blocked.value).to.equal(true); expect(f.saved).to.have.length(0)
       }
       expect(calls[1]).to.deep.equal(calls[0])
@@ -121,6 +122,19 @@ describe('待承办事项真实需求编辑', () => {
     let reads = 0
     const f = fixture({ get: async () => ++reads === 1 ? initial() : after(), put: async () => { throw new Error('lost reply') } })
     try { await f.editor.load(); await f.editor.save(values()); expect(await f.editor.check()).to.equal(true); expect(f.saved).to.have.length(1); expect(f.editor.pending.value).to.equal(null) } finally { f.scope.stop() }
+  })
+  it('distinguishes a first task conflict from scope rejection and a late response after an identity change', async () => {
+    for (const code of ['REQUIREMENT_CHANGED', 'REQUIREMENT_NOT_EDITABLE', 'REQUIREMENT_SCOPE_UNAVAILABLE']) {
+      const f = fixture({ put: async () => decodeHttpResponse(JSON.stringify({ protocolVersion: 1, requestId: 'edit', code, msg: 'no', data: null }), { status: 409, requestId: 'edit' }) })
+      try {
+        await f.editor.load(); expect(await f.editor.save(values())).to.equal(false)
+        const expected = code === 'REQUIREMENT_SCOPE_UNAVAILABLE' ? [] : [{ id: '1', taskVersion: '0', changed: code === 'REQUIREMENT_CHANGED' }]
+        expect(f.conflicts).to.deep.equal(expected); expect(f.saved).to.be.empty
+        expect(f.editor.snapshot.value).to.deep.equal(initial()); expect(f.editor.pending.value).to.equal(null)
+        const late = f.editor.save(values()); f.identity.value = 'other'; await late
+        expect(f.conflicts).to.deep.equal(expected); expect(f.editor.error.value).to.equal('')
+      } finally { f.scope.stop() }
+    }
   })
   it('conflict preserves the edit snapshot and never triggers recommendation', async () => {
     const f = fixture({ put: async () => { throw Object.assign(new Error('state changed'), { status: 409 }) } })

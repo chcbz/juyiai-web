@@ -10,12 +10,12 @@
           <button
             type="button"
             :aria-pressed="!!item.optionKey"
-            :disabled="disabled"
+            :disabled="disabled || readOnly"
             @click="choose(index, item.optionKey ? '' : scopeOptionKey(options[0]))"
           >{{ options[0].capabilityId }} · 版本 {{ options[0].capabilityVersion }}</button>
         </div>
         <label v-else>要交付什么？
-          <select :value="item.optionKey" @change="choose(index, $event.target.value)">
+          <select :disabled="readOnly" :value="item.optionKey" @change="choose(index, $event.target.value)">
             <option value="">请选择交付内容</option>
             <option v-if="item.optionKey && !selected(item)" :value="item.optionKey" disabled>原内容已不可用，请重新选择</option>
             <option v-for="option in options" :key="scopeOptionKey(option)" :value="scopeOptionKey(option)">{{ option.capabilityId }} · 版本 {{ option.capabilityVersion }}</option>
@@ -27,7 +27,7 @@
               @click="toggleOptional(item.itemId)">{{ expanded.has(item.itemId) ? '收起未填项' : '更多要求（选填）' }}</button>
             <label v-for="[path, definition] in group.fields" :key="path">
               {{ path.startsWith('deliverables.') ? '交付' : '要求' }} · {{ path.slice(path.indexOf('.') + 1) }}{{ definition.required ? '（必填）' : '（可选）' }} · {{ definition.unit }}
-              <select v-if="definition.type === 'ENUM' || definition.type === 'BOOLEAN'" :aria-invalid="fieldError(item, path) ? true : undefined" :value="item.values[path] || ''" @change="changeValue(index, path, $event.target.value)">
+              <select v-if="definition.type === 'ENUM' || definition.type === 'BOOLEAN'" :disabled="readOnly" :aria-invalid="fieldError(item, path) ? true : undefined" :value="item.values[path] || ''" @change="changeValue(index, path, $event.target.value)">
                 <option value="">请选择</option>
                 <template v-if="definition.type === 'BOOLEAN'"><option value="true">是</option><option value="false">否</option></template>
                 <template v-else><option v-for="value in definition.values" :key="value" :value="value">{{ value }}</option></template>
@@ -36,6 +36,7 @@
                 v-else-if="definition.type === 'TEXT'"
                 :value="item.values[path] || ''"
                 :aria-invalid="fieldError(item, path) ? true : undefined"
+                :readonly="readOnly"
                 rows="2"
                 @input="changeValue(index, path, $event.target.value)"
               ></textarea>
@@ -43,6 +44,7 @@
                 v-else
                 :value="item.values[path] || ''"
                 :aria-invalid="fieldError(item, path) ? true : undefined"
+                :readonly="readOnly"
                 :inputmode="definition.type === 'INTEGER' ? 'numeric' : 'decimal'"
                 @input="changeValue(index, path, $event.target.value)"
               />
@@ -53,24 +55,25 @@
           </template>
           <div v-if="attachments.length" class="scope-choices"><span>使用哪些资料？</span>
             <label v-for="file in attachments" :key="`${file.fileId}@${file.version}`" class="scope-check">
-              <input type="checkbox" :checked="item.inputRefs.includes(`${file.fileId}@${file.version}`)" @change="toggle(index, 'inputRefs', `${file.fileId}@${file.version}`, $event.target.checked)" />
+              <input type="checkbox" :disabled="readOnly" :checked="item.inputRefs.includes(`${file.fileId}@${file.version}`)" @change="toggle(index, 'inputRefs', `${file.fileId}@${file.version}`, $event.target.checked)" />
               {{ file.displayName || file.fileId }} · 版本 {{ file.version }}
             </label>
           </div>
           <div v-if="index" class="scope-choices"><span>依赖先前交付项（按需选择）</span>
             <label v-for="(prior, before) in modelValue.items.slice(0, index)" :key="prior.itemId" class="scope-check">
-              <input type="checkbox" :checked="item.dependsOn.includes(prior.itemId)" @change="toggle(index, 'dependsOn', prior.itemId, $event.target.checked)" />交付项 {{ before + 1 }}
+              <input type="checkbox" :disabled="readOnly" :checked="item.dependsOn.includes(prior.itemId)" @change="toggle(index, 'dependsOn', prior.itemId, $event.target.checked)" />交付项 {{ before + 1 }}
             </label>
           </div>
         </template>
-        <button v-if="items.length > 1" type="button" @click="remove(index)">移除此项</button>
+        <button v-if="!readOnly && items.length > 1" type="button" @click="remove(index)">移除此项</button>
       </fieldset>
       <template v-if="items.every(selected)">
-        <button type="button" :disabled="disabled" @click="add">添加交付项</button>
+        <button v-if="!readOnly" type="button" :disabled="disabled" @click="add">添加交付项</button>
         <label>验收要求<textarea
           :aria-invalid="issue?.path === 'acceptanceText' ? true : undefined"
           :value="modelValue.acceptanceText"
           :disabled="disabled"
+          :readonly="readOnly"
           maxlength="20000"
           rows="2" placeholder="怎样算完成？"
           @input="patch({ acceptanceText: $event.target.value })"
@@ -78,7 +81,7 @@
         <label class="scope-check"><input
           type="checkbox"
           :checked="modelValue.confirmed"
-          :disabled="disabled"
+          :disabled="disabled || readOnly"
           @change="emit('update:modelValue', { ...modelValue, confirmed: $event.target.checked })"
         /><span>我已核对，按此范围估价</span></label>
       </template>
@@ -88,7 +91,7 @@
 <script setup>
 import { computed, reactive } from 'vue'
 import { scopeOptionKey } from '@/composables/juyiting/requirementScope.js'
-const props = defineProps({ issue: { type: Object, default: null }, modelValue: { type: Object, required: true }, options: { type: Array, default: null }, attachments: { type: Array, default: () => [] }, disabled: Boolean })
+const props = defineProps({ issue: { type: Object, default: null }, modelValue: { type: Object, required: true }, options: { type: Array, default: null }, attachments: { type: Array, default: () => [] }, disabled: Boolean, readOnly: Boolean })
 const emit = defineEmits(['update:modelValue'])
 const blank = () => ({ itemId: crypto.randomUUID(), optionKey: '', values: {}, inputRefs: [], dependsOn: [] })
 // The empty first row is local UI, never a default capability or a submitted work item.

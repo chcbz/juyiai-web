@@ -99,7 +99,10 @@ export const useHallData = ({
   const recommendationState = computed(() => {
     const preparing = recommendationPreparation.value?.taskId === selectedTask.value?.id &&
       recommendationPreparation.value?.identity === identityFingerprint()
-    if (pendingDetailVersion.value !== null) return { state: preparing ? 'LOADING' : 'STALE', result: null, detailOutdated: true }
+    if (pendingDetailVersion.value !== null) return {
+      state: preparing ? 'LOADING' : 'STALE', result: null, detailOutdated: true,
+      editConflict: taskRecommendations.value[selectedTask.value?.id]?.editConflict
+    }
     if (preparing) return { state: 'LOADING', result: null }
     const task = selectedTask.value
     const entry = task && taskRecommendations.value[task.id]
@@ -394,6 +397,22 @@ export const useHallData = ({
     return promise
   }
 
+  const requireDetailVersion = minimum => {
+    if (pendingDetailVersion.value === null || BigInt(minimum) > BigInt(pendingDetailVersion.value)) pendingDetailVersion.value = minimum
+    invalidateRecommendation()
+  }
+  // A rejected edit is not a save receipt. Discard pre-conflict reads and wait for an explicit refresh.
+  const markRequirementConflict = ({ id, taskVersion, changed }) => {
+    const task = selectedTask.value
+    if (task?.id !== id || (pointAndStartLong(task.taskVersion, true) && BigInt(task.taskVersion) > BigInt(taskVersion))) return
+    detailEpoch++; detailController?.abort(); detailController = null
+    recommendationRefresh = null; recommendationPreparation.value = null
+    resetCandidates()
+    // A changed version excludes the submitted snapshot. Loss of editability need not advance the version.
+    requireDetailVersion(changed ? String(BigInt(taskVersion) + 1n) : taskVersion)
+    taskRecommendations.value[id] = { state: 'STALE', result: null, editConflict: true }
+  }
+
   // Explicit retry refreshes the authoritative detail first; no automatic model retry.
   // Keep preparation separate from the model epoch: adopting a new task version
   // intentionally invalidates any old response via the existing synchronous watcher.
@@ -404,8 +423,7 @@ export const useHallData = ({
     if (!refresh) return generateTaskRecommendations(task)
     if (!task?.id || selectedTask.value?.id !== task.id) return Promise.resolve([])
     if (minimumTaskVersion !== null) {
-      if (pendingDetailVersion.value === null || BigInt(minimumTaskVersion) > BigInt(pendingDetailVersion.value)) pendingDetailVersion.value = minimumTaskVersion
-      invalidateRecommendation()
+      requireDetailVersion(minimumTaskVersion)
     } else if (recommendationRequest?.key === `${identity}\u0000${recommendationTaskKey(task)}`) return recommendationRequest.promise
     const previousBudget = budget.value
     const operation = { taskId: task.id, taskVersion: task.taskVersion, identity }
@@ -707,6 +725,7 @@ export const useHallData = ({
     loadAssigneeCandidates,
     markAssigneeNotReady,
     reconcileAssignees,
+    markRequirementConflict,
     catalogError,
     catalogLoading,
     filteredAgents,

@@ -882,6 +882,15 @@ function saveMatterRequirementEditor(t){
  if(input&&!value&&(edit.field==='title'||!(edit.task.files||[]).length))return fail(edit.field==='title'?'请填写事项标题。':'请填写需求描述或选择资料。',input);
  const consent=$('[data-scope-consent]',d),beforeScope=edit.task.confirmedScope;
  if(edit.direct&&!consent?.checked)return;
+ if(new URLSearchParams(location.search).get('scopeState')==='conflict'&&!edit.task.conflictSeen){
+  edit.task.conflictSeen=true;
+  $$('select,input,textarea,[data-scope-capability]',d).forEach(el=>{
+   if(el.matches('textarea,input:not([type=checkbox])'))el.readOnly=true;else el.disabled=true;
+  });
+  $('footer',d).innerHTML=button('返回事项','close-dialog','class="mmd-primary"');
+  d.dispatchEvent(new Event('requirement-conflict',{bubbles:true}));
+  return fail('事项已变化，本次未保存。请复制要保留的内容，关闭后重新推荐。');
+ }
  if(consent?.checked){
   const capability=$('[data-scope-capability]',d).value,count=$('[data-scope-quantity]',d),criteria=$('[data-scope-acceptance]',d);
   const quantity=$('[data-scope-volume]',d).hidden?null:count.value;
