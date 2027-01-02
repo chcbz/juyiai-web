@@ -401,14 +401,14 @@ export const useHallData = ({
     if (pendingDetailVersion.value === null || BigInt(minimum) > BigInt(pendingDetailVersion.value)) pendingDetailVersion.value = minimum
     invalidateRecommendation()
   }
-  // A rejected edit is not a save receipt. Discard pre-conflict reads and wait for an explicit refresh.
+  // Edit refusals and newer unsigned options invalidate old reads without implying a save.
   const markRequirementConflict = ({ id, taskVersion, changed }) => {
     const task = selectedTask.value
     if (task?.id !== id || (pointAndStartLong(task.taskVersion, true) && BigInt(task.taskVersion) > BigInt(taskVersion))) return
     detailEpoch++; detailController?.abort(); detailController = null
     recommendationRefresh = null; recommendationPreparation.value = null
     resetCandidates()
-    // A changed version excludes the submitted snapshot. Loss of editability need not advance the version.
+    // Rejected edits exclude the submitted version when changed. Options supply the exact floor.
     requireDetailVersion(changed ? String(BigInt(taskVersion) + 1n) : taskVersion)
     taskRecommendations.value[id] = { state: 'STALE', result: null, editConflict: true }
   }

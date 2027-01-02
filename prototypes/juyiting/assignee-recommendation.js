@@ -67,6 +67,11 @@
     budget=null;waitingForDetail=true;stage='STALE';
     renderResponse();
   });
+  if (params.get('teamVersion') === 'newer') window.addEventListener('online', () => {
+    if (page !== 'detail' || sending || waitingForDetail) return;
+    state.task.conflictSeen = true;
+    document.dispatchEvent(new Event('requirement-conflict'));
+  }, { once: true });
   function startRecommendation(next) {
     clearTimeout(refreshTimer);
     const previous = budget;

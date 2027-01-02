@@ -1100,6 +1100,30 @@ describe('team-2 actual page consumers', () => {
   }
   const ownerSlot = 'cyf.hall.team-2:["owner","t"]'
   const unavailable = () => Object.assign(new Error('unavailable'), { status: 503 })
+  it('does not retire recovery, active recruitment or a signed team for newer options', async () => {
+    const deps = recruitment(), execute = deps.api.execute
+    sessionStorage.setItem(ownerSlot, JSON.stringify({ op: 'MANDATE', key: '0123456789abcdef' }))
+    let offline = true
+    deps.api.execute = async req => {
+      if (offline && req.url.endsWith('/request')) throw unavailable()
+      return execute(req)
+    }
+    const wrapper = mount(delivery(deps), { props: { ...props(), assignable: true, task: { id: 't', taskVersion: '6' } } })
+    try {
+      await flushPromises()
+      const button = () => wrapper.get('section.team > button').text()
+      expect(button()).to.equal('核对原操作')
+      offline = false
+      window.dispatchEvent(new window.Event('online')); await flushPromises()
+      expect(button()).to.equal('查看招募授权')
+      deps.state.status = 'CONSUMED'; deps.state.holdState = 'HELD'
+      window.dispatchEvent(new window.Event('online')); await flushPromises()
+      expect(button()).to.include('分工进展')
+      expect(wrapper.emitted('newer-version')).to.equal(undefined)
+      expect(wrapper.emitted('exclusive').at(-1)).to.deep.equal([true])
+      expect(deps.calls.every(r => r.method === 'GET')).to.equal(true)
+    } finally { wrapper.unmount() }
+  })
   it('keeps active recruitment and a consumed signed snapshot reachable despite older options', async () => {
     const deps = recruitment(), p = props(), scope = Vue.effectScope()
     p.task.taskVersion = '8'

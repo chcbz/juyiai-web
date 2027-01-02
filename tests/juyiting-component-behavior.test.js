@@ -5469,6 +5469,40 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
     it(`reprices a newer scope once before an unchanged save (${layout})`, () => newerScope('save'))
     it(`recovers an unchanged scope receipt without repricing twice (${layout})`, () => newerScope('lost'))
 
+    it(`retires the single quote when unsigned team options advance first (${layout})`, async () => {
+      const read = name => JSON.parse(readFileSync(new URL(`./fixtures/billing/hall-supply/quick-${name}-scope.json`, import.meta.url), 'utf8'))
+      const before = read('before'), after = read('after'), calls = []
+      let version = '0'
+      const teamApi = { execute: async req => {
+        calls.push(req.method)
+        return { schema: 'team-2', taskId: before.task.id, taskVersion: version, requirementRevision: '1',
+          serverTimeMs: String(Date.now()), activePlan: false, maxMembers: 2, templates: [], files: [] }
+      } }
+      const { task, wrapper, data, counts, changeSupply } = await pendingHall(layout, before, false, null, null, null, teamApi)
+      try {
+        await flushPromises(); await wrapper.vm.$.setupState.openPendingTaskDetail(task); await flushPromises()
+        const resume = async () => { window.dispatchEvent(new window.Event('online')); await flushPromises() }
+        await resume()
+        expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 1文')
+        expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(false)
+        version = '2'; await resume()
+        expect(wrapper.text()).to.include('事项已变化，请重新推荐。')
+        expect(counts()).to.deep.equal([1, 1, 1])
+        changeSupply(after) // v1 has advanced too, but is still behind the options.
+        await wrapper.get('.matter-recommend-again').trigger('click'); await flushPromises()
+        expect(counts()).to.deep.equal([2, 1, 1])
+        expect(wrapper.find('.matter-quote').exists()).to.equal(false)
+        expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(true)
+        expect(data.canAssign(task, before.candidates.data.items[0])).to.equal(false)
+        for (const value of [after.task, after.recommend.data, after.quotes.data]) value.taskVersion = version
+        await wrapper.get('.matter-recommend-again').trigger('click'); await flushPromises()
+        expect(counts()).to.deep.equal([3, 2, 2])
+        expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 4文')
+        expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(false)
+        expect(calls).to.deep.equal(['GET', 'GET', 'GET', 'GET'])
+      } finally { wrapper.unmount(); data.dispose() }
+    })
+
     it(`opens the requirement picker from a source gap without repricing or signing (${layout})`, async () => {
       const wire = JSON.parse(readFileSync(new URL('./fixtures/billing/hall-supply/pair-both.json', import.meta.url), 'utf8'))
       const reads = [], writes = [], opened = []

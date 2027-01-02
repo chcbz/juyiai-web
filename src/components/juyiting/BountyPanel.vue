@@ -186,6 +186,7 @@
                     @choose-materials="requirementEditor?.open('files', () => $event)"
                     :single-quote-available="currentBudget?.state === 'READY' && canConfirmAgent(matterAgent)"
                     @candidates-read="emit('candidates-read', $event)"
+                    @newer-version="emit('requirement-conflict', $event)"
                     @view-single-quote="singleQuotePanel?.focus()"
                     @exclusive="teamExclusive = $event" @changed="emit('team-changed', $event)" @review="emit('team-review', $event)" @discuss="emit('team-discuss', $event)" />
                   <dl v-if="recoveringAssignment">

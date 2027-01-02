@@ -72,11 +72,12 @@
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useHallTeamDelivery } from '../../composables/juyiting/useHallTeamDelivery.js'
 import { label, needsTeamAnswer, timeText } from '../../composables/juyiting/hallTeamDelivery.js'
+import { reviewVersion } from '../../composables/juyiting/hallDeliveryReviewIntent.js'
 import HallTeamOrder from './HallTeamOrder.vue'
 import HallTeamProgress from './HallTeamProgress.vue'
 const props = defineProps({ task: { type: Object, required: true }, active: Boolean, identityScope: String, epoch: Number,
   discussion: Boolean, thread: String, disabled: Boolean, assignable: Boolean, canEditMaterials: Boolean, singleQuoteAvailable: Boolean })
-const emit = defineEmits(['changed', 'review', 'discuss', 'exclusive', 'choose-materials', 'view-single-quote', 'candidates-read'])
+const emit = defineEmits(['changed', 'review', 'discuss', 'exclusive', 'choose-materials', 'view-single-quote', 'candidates-read', 'newer-version'])
 const team = reactive(useHallTeamDelivery(props, {
   changed: s => emit('changed', s),
   candidatesRead: page => emit('candidates-read', page)
@@ -114,7 +115,14 @@ const feedback = computed(() => {
   return team.disconnected ? '实时更新已中断，请刷新核对。' : ''
 })
 const dialog = ref(null), trigger = ref(null), opened = ref(false)
-watch(() => Boolean(team.pending || waiting.value || snapshot.value || team.options?.activePlan), value => emit('exclusive', value), { immediate: true, flush: 'sync' })
+const exclusive = computed(() => Boolean(team.pending || waiting.value || snapshot.value || team.options?.activePlan))
+watch(exclusive, value => emit('exclusive', value), { immediate: true, flush: 'sync' })
+// Reconnection can advance unsigned options before the detail and its single quote.
+watch(() => props.assignable && !props.disabled && !exclusive.value && team.options?.taskVersion, version => {
+  if (version && reviewVersion(props.task.taskVersion) && BigInt(version) > BigInt(props.task.taskVersion)) {
+    emit('newer-version', { id: props.task.id, taskVersion: version })
+  }
+})
 // A signed action may be submitted far below the status line. Passive reads must not move the view.
 watch(() => team.busy, busy => {
   if (!busy && dialog.value?.open && snapshot.value && team.notice) dialog.value.scrollTop = 0
