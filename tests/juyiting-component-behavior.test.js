@@ -2645,7 +2645,10 @@ describe('JuyiHall component behavior', () => {
     expect(wrapper.find('.no-agent-recruitment').exists()).to.equal(false)
     await wrapper.setProps({ candidatesError: '', candidatesNextAfterAgentId: 'next' })
     expect(wrapper.find('.no-agent-recruitment').exists()).to.equal(false)
+    expect(wrapper.find('.matter-agent-toggle').exists()).to.equal(true)
+    expect(wrapper.find('.matter-primary-action').exists()).to.equal(false)
     await wrapper.setProps({ candidatesNextAfterAgentId: null, candidatesTaskId: null })
+    expect(wrapper.find('.matter-agent-toggle, .matter-candidate-picker, .matter-primary-action').exists()).to.equal(false)
     expect(wrapper.find('.no-agent-recruitment').exists()).to.equal(false)
     await wrapper.setProps({ candidatesTaskId: task.id })
     expect(wrapper.find('.no-agent-recruitment').exists()).to.equal(true)
@@ -5033,6 +5036,29 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
     it(`quotes the expanded first page and preserves the choice across a fresh full batch (${layout})`, () => exercisePagedQuotes('manual'))
     it(`quotes the partial picker independently when ranking fails (${layout})`, () => exercisePagedQuotes('error'))
 
+    it(`offers manual selection only after the first candidate arrives (${layout})`, async () => {
+      const wire = JSON.parse(readFileSync(new URL('./fixtures/billing/hall-supply/pair-both.json', import.meta.url), 'utf8'))
+      const page = deferred(), ranking = deferred()
+      wire.pageFor = () => page.promise
+      wire.recommend.pending = ranking.promise
+      const { task, data, wrapper, counts } = await pendingHall(layout, wire)
+      try {
+        await flushPromises(); await wrapper.vm.$.setupState.openPendingTaskDetail(task); await flushPromises()
+        const card = wrapper.get('.matter-advice-card')
+        expect(card.text()).to.include('正在读取承办候选').and.not.to.match(/手动选择|请选择承办人/)
+        expect(card.find('.matter-agent-toggle, .matter-candidate-picker, .matter-primary-action').exists()).to.equal(false)
+        expect(counts()).to.deep.equal([1, 1, 0])
+        page.resolve(wire.candidates.data); await flushPromises()
+        expect(card.text()).to.include('推荐期间仍可手动选择承办人')
+        await card.get('.matter-agent-toggle').trigger('click'); await flushPromises()
+        expect(card.findAll('.matter-candidate-card')).to.have.length(2)
+        expect(card.get('.matter-primary-action').element.disabled).to.equal(true)
+        ranking.resolve(); await flushPromises()
+        expect(counts()).to.deep.equal([1, 1, 1])
+        expect(card.get('.matter-primary-action').element.disabled).to.equal(false)
+      } finally { page.resolve(); ranking.resolve(); wrapper.unmount(); data.dispose() }
+    })
+
     for (const stage of ['LOADING', 'ERROR']) {
       it(`keeps the next page reachable when every loaded candidate is unavailable (${stage}, ${layout})`, async () => {
         const wire = JSON.parse(readFileSync(new URL('./fixtures/billing/hall-supply/pair-both.json', import.meta.url), 'utf8'))
@@ -5101,13 +5127,18 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
         const temporary = status === 503, confirm = () => wrapper.get('.matter-primary-action')
         const inspect = () => {
           expect(wrapper.find('.matter-quote').exists()).to.equal(temporary)
-          expect(confirm().element.disabled).to.equal(!temporary)
+          expect(wrapper.find('.matter-primary-action').exists()).to.equal(temporary)
+          expect(wrapper.find('.matter-agent-toggle').exists()).to.equal(temporary)
           expect(wrapper.text()).not.to.include('PROTOCOL_INVALID_RESPONSE')
           expect(prices).to.deep.equal([[first.agentId]])
           if (temporary) {
             expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 7文')
             expect(wrapper.get('.matter-candidate-card').attributes('aria-pressed')).to.equal('true')
-          } else expect(wrapper.find('.matter-candidate-card').exists()).to.equal(false)
+            expect(confirm().element.disabled).to.equal(false)
+          } else {
+            expect(wrapper.find('.matter-candidate-picker').exists()).to.equal(false)
+            expect(wrapper.get('.matter-advice-card').text()).not.to.match(/请选择承办人|手动选择|可手选/)
+          }
         }
         try {
           await flushPromises(); await wrapper.vm.$.setupState.openPendingTaskDetail(task); await flushPromises()
@@ -5370,8 +5401,11 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
           await wrapper.get('section.team header button:first-child').trigger('click'); await flushPromises()
           expect(counts()).to.deep.equal([1, 1, 1])
           expect(wrapper.find('.matter-quote').exists()).to.equal(temporary)
-          expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(!temporary)
+          expect(wrapper.find('.matter-primary-action').exists()).to.equal(temporary)
+          expect(wrapper.find('.matter-agent-toggle').exists()).to.equal(temporary)
           if (!temporary) {
+            expect(wrapper.get('.matter-advice-card').text()).to.include('名单未能核实').and.not.include('请选择承办人')
+            expect(wrapper.find('.matter-candidate-picker, .no-agent-recruitment').exists()).to.equal(false)
             expect(data.recommendedAgents.value).to.be.empty
             await wrapper.get('.matter-recommend-again').trigger('click'); await flushPromises()
             expect(counts()).to.deep.equal([2, 2, 2]); expect(new Set(keys).size).to.equal(2)

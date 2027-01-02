@@ -250,9 +250,9 @@
 
                     <div class="recommendation-status" role="status">
                       <span v-if="recommendationState.state === 'LOADING'" class="recommendation-spinner" aria-hidden="true" />
-                      <span>{{ recommendationStateText(recommendationState) }}</span>
+                      <span>{{ recommendationStateText(recommendationState, hasMatterCandidates) }}</span>
                     </div>
-                    <p v-if="recommendationState.state === 'LOADING'" class="recommendation-hint">推荐期间仍可手动选择承办人。</p>
+                    <p v-if="recommendationState.state === 'LOADING' && hasMatterCandidates" class="recommendation-hint">推荐期间仍可手动选择承办人。</p>
                     <button v-if="recommendationState.state !== 'LOADING'" ref="recommendAgainButton" type="button" class="matter-recommend-again"
                       :disabled="recommendationRetryBusy" @click="refreshAssignees">重新推荐</button>
                   </section>
@@ -262,7 +262,7 @@
                         @click="emit('refresh-candidates')">候选暂不可用，重新加载</button>
                     </div>
                     <button
-                      v-else-if="!showNoAssigneeRecruitment"
+                      v-else-if="hasCandidatePicker"
                       type="button"
                       ref="matterCandidateToggle"
                       class="matter-agent-toggle"
@@ -270,7 +270,7 @@
                       :disabled="requirementEditBusy || pointAndStartBusy || Boolean(pointAndStartForDetail)"
                       @click="showMatterCandidates = !showMatterCandidates"
                     >{{ showMatterCandidates ? '收起候选列表' : (matterAgent ? '更换承办人' : '选择承办人') }}</button>
-                    <div v-if="showMatterCandidates && !showNoAssigneeRecruitment" class="matter-candidate-picker">
+                    <div v-if="showMatterCandidates && hasCandidatePicker" class="matter-candidate-picker">
                       <div v-if="(sharedNoMatch && !matterAgent) || canFoldUnavailable" class="matter-roster-summary">
                         <small v-if="sharedNoMatch && !matterAgent" class="matter-common-reason">暂无匹配的能力信息。</small>
                         <button v-if="canFoldUnavailable" type="button" :aria-expanded="showUnavailable"
@@ -308,7 +308,7 @@
                     <p v-if="candidatesLoading" role="status">正在读取承办候选…</p>
                     <button
                       type="button"
-                      v-if="!showNoAssigneeRecruitment"
+                      v-if="hasMatterCandidates"
                       class="matter-primary-action"
                       :disabled="!canConfirmAgent(matterAgent)"
                       @click="confirmAgent(matterAgent)"
@@ -558,13 +558,13 @@
 <script setup>
 import HallTeamDelivery from './HallTeamDelivery.vue'
 import { canRenewUnavailableQuote, isCapabilityMismatch, isAvailableTaskQuote, taskQuoteText } from '../../composables/juyiting/hallAssigneeRecommendation.js'
-const recommendationStateText = ({ state, unverified }) => unverified ? '名单未能核实，请重新推荐。' : ({
+const recommendationStateText = ({ state, unverified }, hasChoices = true) => unverified ? '名单未能核实，请重新推荐。' : ({
   IDLE: '可以选择一位好汉来承办。', LOADING: '正在为你挑选合适的好汉…',
   READY: '推荐已备好，看看哪位更合适。',
-  DEGRADED: '部分推荐依据暂不可用，仍可查看候选并手动选择。',
+  DEGRADED: hasChoices ? '部分推荐依据暂不可用，仍可查看候选并手动选择。' : '部分推荐依据暂不可用。',
   NO_MATCH: '暂未检索到相关能力依据，你仍可查看理由并手动选择。',
   NO_CANDIDATES: '暂无可承办候选，请核对接单范围和可用状态。',
-  ERROR: '智能推荐暂不可用，可重试或手动选择承办。',
+  ERROR: hasChoices ? '智能推荐暂不可用，可重试或手动选择承办。' : '智能推荐暂不可用。',
   STALE: '事项或能力已变化，请重新推荐；原推荐不再使用。'
 }[state] || '智能推荐暂不可用。')
 
@@ -843,6 +843,8 @@ const matterCandidates = computed(() => {
   return [...assignableRecommendedAgents.value, ...props.assigneeCandidates]
     .filter(agent => agent?.agentId && props.canAssign(detailTask.value, agent) && !seen.has(agent.agentId) && seen.add(agent.agentId))
 })
+const hasMatterCandidates = computed(() => matterCandidates.value.length > 0)
+const hasCandidatePicker = computed(() => hasMatterCandidates.value || Boolean(props.candidatesNextAfterAgentId))
 const sharedNoMatch = computed(() => {
   const candidates = matterCandidates.value
   if (props.recommendationState.state !== 'NO_MATCH' || candidates.length < 2) return false
@@ -850,8 +852,7 @@ const sharedNoMatch = computed(() => {
   return Boolean(reason) && candidates.every(agent => agent.recommendationReason === reason && agent.recommendationEvidence?.length === 0)
 })
 const showNoAssigneeRecruitment = computed(() => !props.recommendationState.detailOutdated && hasTaskAction(detailTask.value, 'ASSIGN') &&
-  !matterCandidates.value.length && !props.candidatesLoading && !props.candidatesError &&
-  !props.candidatesNextAfterAgentId && (isFundedTask(detailTask.value)
+  !hasCandidatePicker.value && !props.candidatesLoading && !props.candidatesError && (isFundedTask(detailTask.value)
     ? props.recommendationState.state === 'NO_CANDIDATES'
     : props.candidatesTaskId === detailTask.value?.id))
 const currentMatches = computed(() => {
@@ -901,8 +902,9 @@ const assigneeSummary = computed(() => {
   if (!hasTaskAction(task, 'ASSIGN')) return '尚未确认'
   if (showNoAssigneeRecruitment.value) return '暂无可选承办人'
   if (props.recommendationState.state === 'LOADING') return '正在推荐…'
-  if (matterCandidateId.value && matterCandidates.value.length) return '请重新选择承办人'
-  if (props.recommendationState.state === 'NO_MATCH' && matterCandidates.value.length) return '暂无推荐，可手选'
+  if (!hasMatterCandidates.value) return '待核实'
+  if (matterCandidateId.value) return '请重新选择承办人'
+  if (props.recommendationState.state === 'NO_MATCH') return '暂无推荐，可手选'
   if (allQuotesUnavailable.value) return '暂无可用报价'
   return manualOnly.value ? '暂不能推荐，可手选' : '请选择承办人'
 })
