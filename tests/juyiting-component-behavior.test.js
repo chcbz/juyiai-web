@@ -1815,6 +1815,10 @@ describe('JuyiHall component behavior', () => {
       await wrapper.setProps({ recommendedAgents: [{ ...agents[0], recommendationEvidence: [{ id: 'skill', label: '文字校对' }] }, agents[1]],
         recommendationState: { state: 'DEGRADED' } })
       expect(card().text()).to.include('文字校对').and.include('共同原因')
+      await wrapper.setProps({ recommendedAgents: [{ ...agents[0], availability: 'unavailable' }, { ...agents[1], availability: 'online' }],
+        recommendationState: { state: 'READY' } })
+      expect(card().findAll('.matter-candidate-card')).to.have.length(2)
+      expect(card().find('.matter-roster-summary button').exists()).to.equal(false)
       expect(wrapper.emitted('request-budgets')).to.have.length(count)
       await wrapper.setProps({ pointAndStartBusy: true })
       expect(card().find('.matter-short-edits').exists()).to.equal(false)
@@ -4912,6 +4916,47 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
         expect(new Set(keys).size).to.equal(requests.length)
       } finally { ranking.resolve(); wrapper.unmount(); data.dispose() }
     }
+    it(`folds only explicitly unavailable rows without changing the quote or manual choice (${layout})`, async () => {
+      const wire = JSON.parse(readFileSync(new URL('./fixtures/billing/hall-supply/pair-both.json', import.meta.url), 'utf8'))
+      const result = wire.recommend.data
+      Object.assign(result, { state: 'NO_MATCH', retrievalMode: 'NOT_NEEDED' })
+      const [a, b] = wire.candidates.data.items
+      for (const row of result.recommendations) {
+        row.evidence = []
+        row.reason = '暂无依据'
+        row.agent.status = 'unavailable'
+      }
+      a.availability = b.availability = 'unavailable'
+      const { task, data, wrapper, counts } = await pendingHall(layout, wire)
+      const cards = () => wrapper.findAll('.matter-candidate-card')
+      const names = () => cards().map(c => c.get('strong').text())
+      const fold = '.matter-roster-summary button'
+      try {
+        await flushPromises(); await wrapper.vm.$.setupState.openPendingTaskDetail(task); await flushPromises()
+        expect(names()).to.deep.equal([a.displayName, b.displayName])
+        expect(wrapper.find(fold).exists()).to.equal(false)
+        for (const status of ['busy', 'offline', 'online']) {
+          b.availability = result.recommendations[1].agent.status = status
+          await wrapper.get('.matter-recommend-again').trigger('click'); await flushPromises()
+          expect(names()).to.deep.equal([b.displayName])
+          expect(wrapper.get(fold).attributes('aria-expanded')).to.equal('false')
+          expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(true)
+        }
+        await wrapper.get(fold).trigger('click')
+        expect(names()).to.deep.equal([a.displayName, b.displayName])
+        expect(wrapper.get(fold).attributes('aria-expanded')).to.equal('true')
+        await wrapper.get(fold).trigger('click'); await cards()[0].trigger('click')
+        expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(false)
+        data.reconcileAssignees({ taskId: task.id, taskVersion: task.taskVersion, items: [a], more: false })
+        await Vue.nextTick(); await wrapper.get('.matter-agent-toggle').trigger('click')
+        expect(names()).to.deep.equal([a.displayName, b.displayName])
+        expect(cards()[1].attributes('aria-pressed')).to.equal('true')
+        expect(wrapper.find(fold).exists()).to.equal(false)
+        expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(true)
+        expect(counts()).to.deep.equal([4, 4, 1])
+      } finally { wrapper.unmount(); data.dispose() }
+    })
+
     it(`quotes only the complete ranking when a partial picker stays closed (${layout})`, () => exercisePagedQuotes('auto'))
     it(`quotes the expanded first page and preserves the choice across a fresh full batch (${layout})`, () => exercisePagedQuotes('manual'))
     it(`quotes the partial picker independently when ranking fails (${layout})`, () => exercisePagedQuotes('error'))

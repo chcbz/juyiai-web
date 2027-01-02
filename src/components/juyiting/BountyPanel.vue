@@ -258,10 +258,14 @@
                       @click="showMatterCandidates = !showMatterCandidates"
                     >{{ showMatterCandidates ? '收起候选列表' : (matterAgent ? '更换承办人' : '选择承办人') }}</button>
                     <div v-if="showMatterCandidates && !showNoAssigneeRecruitment" class="matter-candidate-picker">
-                      <small v-if="sharedNoMatch && !matterAgent" class="matter-common-reason">暂无匹配的能力信息。</small>
+                      <div v-if="(sharedNoMatch && !matterAgent) || canFoldUnavailable" class="matter-roster-summary">
+                        <small v-if="sharedNoMatch && !matterAgent" class="matter-common-reason">暂无匹配的能力信息。</small>
+                        <button v-if="canFoldUnavailable" type="button" :aria-expanded="showUnavailable"
+                          @click="showUnavailable = !showUnavailable">{{ showUnavailable ? '收起暂不能接单者' : `查看全部 ${matterCandidates.length} 人` }}</button>
+                      </div>
                       <div class="matter-candidates" aria-label="承办候选">
                       <button
-                        v-for="agent in matterCandidates"
+                        v-for="agent in (showUnavailable ? matterCandidates : compactCandidates)"
                         :key="agent.agentId"
                         class="matter-candidate-card"
                         type="button"
@@ -848,6 +852,15 @@ const matterAgent = computed(() => {
   return quoted.find(agent => agent.supplyChanged || agent.availability !== 'unavailable') || quoted[0] || null
 })
 const assigneeUnavailable = computed(() => !isFundedTask(detailTask.value) && matterAgent.value?.availability === 'unavailable')
+// Presentation only: keep server order, full pricing scope and the buyer's choice.
+const showUnavailable = ref(false)
+const compactCandidates = computed(() => {
+  const rows = matterCandidates.value
+  if (isFundedTask(detailTask.value) || props.recommendationState.state !== 'NO_MATCH' || assigneeUnavailable.value) return rows
+  const visible = rows.filter(agent => agent.availability !== 'unavailable')
+  return visible.length ? visible : rows
+})
+const canFoldUnavailable = computed(() => compactCandidates.value.length < matterCandidates.value.length)
 const assigneeLabel = computed(() => {
   if (!hasTaskAction(detailTask.value, 'ASSIGN')) return '承办好汉'
   if (!matterAgent.value) return '承办人'
@@ -879,7 +892,7 @@ const selectMatterCandidate = async agent => {
   matterCandidateToggle.value?.focus()
 }
 // Compare the actual authority/version keys, not the array identity on a same-version detail reread.
-watch([() => props.identityScope, () => props.authorizationGeneration, () => detailTask.value?.id, () => detailTask.value?.taskVersion], () => { matterCandidateId.value = ''; matterCandidateExpansion.value = null }, { flush: 'sync' })
+watch([() => props.identityScope, () => props.authorizationGeneration, () => detailTask.value?.id, () => detailTask.value?.taskVersion], () => { matterCandidateId.value = ''; matterCandidateExpansion.value = null; showUnavailable.value = false }, { flush: 'sync' })
 const canConfirmAgent = agent => Boolean(!teamExclusive.value && agent && !requirementEditBusy.value &&
   !props.pointAndStartBusy && !pointAndStartForDetail.value && hasTaskAction(detailTask.value, 'ASSIGN') && props.canAssign(detailTask.value, agent) &&
   (isFundedTask(detailTask.value) || (agent.availability !== 'unavailable' && props.recommendationState.state !== 'LOADING' &&
@@ -2064,6 +2077,8 @@ button:disabled {
 .matter-short-request { flex-wrap:wrap; gap:0 8px; }
 .matter-short-edits { display:flex; gap:4px; margin-inline-start:auto; }
 .matter-short-edits .matter-edit-button { width:auto; min-height:44px; padding:0 6px; font-size:13px; white-space:nowrap; color:var(--hall-brand,#923f30); }
+.matter-roster-summary { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0 8px; }
+.matter-advice-card .matter-roster-summary button { min-height:44px; padding:0 4px; background:transparent; border:0; color:var(--hall-brand,#923f30); font-size:13px; text-decoration:underline; text-underline-offset:3px; }
 .matter-common-reason { display:block; font-size:13px; color:var(--hall-text-muted,#58635c); overflow-wrap:anywhere; }
 .matter-edit-button.matter-scope-trigger { width: auto; min-height: 44px; padding: 8px 0; }
 .matter-edit-button:disabled { opacity: .55; cursor: default; }
