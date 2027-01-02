@@ -246,7 +246,7 @@
                 </section>
                 <template v-if="embeddedHall && !teamExclusive && !recoveringAssignment">
                   <template v-if="hasTaskAction(detailTask, 'ASSIGN')">
-                  <section v-if="!manualOnly && ['LOADING', 'ERROR', 'STALE', 'DEGRADED'].includes(recommendationState.state)" class="matter-recommendation" :aria-busy="recommendationState.state === 'LOADING'" aria-label="智能推荐" aria-live="polite">
+                  <section v-if="!showRecommendAgain && ['LOADING', 'ERROR', 'STALE', 'DEGRADED'].includes(recommendationState.state)" class="matter-recommendation" :aria-busy="recommendationState.state === 'LOADING'" aria-label="智能推荐" aria-live="polite">
 
                     <div class="recommendation-status" role="status">
                       <span v-if="recommendationState.state === 'LOADING'" class="recommendation-spinner" aria-hidden="true" />
@@ -1008,6 +1008,9 @@ const manualOnly = computed(() => !isFundedTask(detailTask.value) && matterCandi
   props.recommendationState.state === 'DEGRADED' && props.recommendationState.result?.retrievalMode === 'UNAVAILABLE')
 const showRecommendAgain = computed(() =>
   manualOnly.value ||
+  // The quote already explains the change. Keep retry beside the assignee unless the roster itself is in doubt.
+  (props.recommendationState.state === 'STALE' && !props.recommendationState.unverified &&
+    currentBudget.value?.state === 'STALE' && budgetIds.value.length > 0) ||
   ['NO_MATCH', 'NO_CANDIDATES'].includes(props.recommendationState.state) ||
   (props.recommendationState.state === 'READY' && (currentBudget.value?.state === 'CHECK_CANDIDATES' ||
     matterCandidates.value.some(agent => agent.availability === 'unavailable') ||
