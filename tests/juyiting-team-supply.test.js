@@ -92,6 +92,71 @@ describe('T22 provider team supply', () => {
     expect(ctx.storage.data.size).to.equal(0)
   })
 
+  it('closes posted earnings on owner list denial but lets the owner request a fresh ledger', async () => {
+    const ctx = setup(), wrapper = panel(ctx.flow); await pause()
+    for (const status of [401, 403, 404]) {
+      ctx.api.get = async () => creditsWire.data
+      await wrapper.get(toggle).trigger('click'); await pause()
+      expect(wrapper.text()).to.include('+57 文')
+      ctx.api.get = async () => { throw Object.assign(new Error(), { status }) }
+      await wrapper.get('header button').trigger('click'); await pause()
+      expect(wrapper.text()).to.include('无权查看').and.not.include('+57 文')
+      expect(wrapper.get(toggle).attributes('aria-expanded')).to.equal('false')
+      await wrapper.get(toggle).trigger('click'); await pause()
+      expect(wrapper.text()).to.include('无法读取').and.not.include('+57 文')
+      await wrapper.get(toggle).trigger('click')
+    }
+  })
+
+  it('aborts pending earnings on list denial and ignores late credits after reopening', async () => {
+    const ctx = setup(); await pause()
+    let complete, signal
+    ctx.api.get = (_, __, options) => new Promise(resolve => { complete = resolve; signal = options.signal })
+    const late = ctx.flow.readEarnings()
+    ctx.api.get = async () => { throw Object.assign(new Error(), { status: 403 }) }
+    await ctx.flow.refresh()
+    expect(signal.aborted).to.equal(true); expect(ctx.flow.earnings.value).to.equal(null)
+    ctx.api.get = async () => ({ agentId, recentEarnings: [] })
+    await ctx.flow.readEarnings(); complete(creditsWire.data); await late
+    expect(ctx.flow.earnings.value).to.deep.equal({ status: 'READY', rows: [] })
+  })
+
+  it('distinguishes a missing receipt from denied terms without losing the original request', async () => {
+    const ctx = setup({ put: async () => { throw new Error('offline') } }); await pause()
+    await ctx.flow.submit(ctx.flow.items.value[0]); const saved = [...ctx.storage.data.values()]
+    expect(saved).to.have.length(1)
+    ctx.api.get = async () => creditsWire.data
+    await ctx.flow.readEarnings()
+    let denied = false
+    ctx.api.get = async path => {
+      if (path.endsWith('/request') || denied) throw Object.assign(new Error(), { status: 404 })
+      return list
+    }
+    await ctx.flow.refresh()
+    expect(ctx.flow.status.value).to.equal('RETRYABLE'); expect(ctx.flow.earnings.value.rows[0].netWen).to.equal('57')
+    denied = true; await ctx.flow.refresh()
+    expect(ctx.flow.status.value).to.equal('UNKNOWN'); expect(ctx.flow.earnings.value).to.equal(null)
+    expect([...ctx.storage.data.values()]).to.deep.equal(saved)
+  })
+
+  it('retains verified credits through withdrawal, an empty list and transient offer failures', async () => {
+    const ctx = setup(); await pause()
+    ctx.api.get = async () => creditsWire.data
+    await ctx.flow.readEarnings(); const posted = ctx.flow.earnings.value
+    const put = ctx.api.put
+    ctx.api.put = async () => { throw Object.assign(new Error(), { status: 409, code: 'PLAN_STALE' }) }
+    await ctx.flow.submit(ctx.flow.items.value[0])
+    expect(ctx.flow.earnings.value).to.equal(posted)
+    ctx.api.get = async () => list; await ctx.flow.refresh()
+    ctx.api.put = put; ctx.api.get = async () => ({ agentId, items: [] })
+    expect(await ctx.flow.submit(ctx.flow.items.value[1])).to.equal(true)
+    expect(ctx.flow.receipt.value.accepted).to.equal(false); expect(ctx.flow.items.value).to.be.empty
+    expect(ctx.flow.earnings.value).to.equal(posted)
+    ctx.api.get = async () => { throw Object.assign(new Error(), { status: 503 }) }
+    await ctx.flow.refresh()
+    expect(ctx.flow.status.value).to.equal('UNAVAILABLE'); expect(ctx.flow.earnings.value).to.equal(posted)
+  })
+
   it('fences earnings across collapse, reentry, binding, identity, authorization and disposal', async () => {
     const ctx = setup(), pending = []; await pause()
     ctx.api.get = (_, __, options) => options.headers

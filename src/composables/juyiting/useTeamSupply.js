@@ -132,6 +132,16 @@ export function useTeamSupply ({ api, getAgent, identityScope, authorizationGene
     status.value = item ? 'SAVING' : 'LOADING'
     items.value = []; receipt.value = null; error.value = ''
     let original, problem = '无法核对本地操作记录，请检查浏览器存储后重试。'
+    // A missing receipt is inconclusive. Only a denied offer list invalidates the open ledger.
+    async function loadTerms () {
+      try { return await api.get(path, undefined, options) } catch (cause) {
+        if (current() && [401, 403, 404].includes(cause?.status)) {
+          closeEarnings()
+          problem = '当前好汉暂未开放团队接单，或你无权查看。'
+        }
+        throw cause
+      }
+    }
     try {
       const saved = storage.getItem(slot)
       if (retry && (!saved || saved !== retryRecord)) throw new Error()
@@ -161,7 +171,7 @@ export function useTeamSupply ({ api, getAgent, identityScope, authorizationGene
           status.value = 'CHECKING'
           try { result = await api.get(`${url}/request`, undefined, keyed) } catch (cause) {
             if (!current() || cause?.status !== 404 || cause.failureClass === 'protocol') throw cause
-            const raw = await api.get(path, undefined, options)
+            const raw = await loadTerms()
             if (!current()) return false
             const row = teamSupplyItems(raw, agentId)?.find(entry => canResume(entry, original))
             if (!row || storage.getItem(slot) !== saved) throw cause
@@ -188,18 +198,15 @@ export function useTeamSupply ({ api, getAgent, identityScope, authorizationGene
       }
       status.value = 'LOADING'
       problem = '暂时无法核对当前岗位，请刷新重试。'
-      const raw = await api.get(path, undefined, options)
+      const raw = await loadTerms()
       if (!current()) return false
       const list = teamSupplyItems(raw, agentId)
       if (!list) throw new Error()
       items.value = list
       status.value = 'READY'
       return true
-    } catch (cause) {
+    } catch {
       if (current()) {
-        if (!original && status.value === 'LOADING' && [401, 403, 404].includes(cause?.status)) {
-          problem = '当前好汉暂未开放团队接单，或你无权查看。'
-        }
         status.value = original ? 'UNKNOWN' : 'UNAVAILABLE'
         error.value = original ? '原操作结果尚未确认。请查询原操作，暂不能另行修改；仍查不到请联系支持。' : problem
       }
