@@ -766,6 +766,75 @@ describe('team-2 actual page consumers', () => {
       expect(calls).to.have.length(3)
     } finally { wrapper.unmount() }
   })
+  it('keeps both notice sources bound to their original roles across a reordered refresh', async () => {
+    const notice = { template: 'notice:1', goals: ['basis', 'notice'], slots: ['base', 'change'], sourceSlots: ['base', 'change'] }
+    const files = notice.sourceSlots.map((slot, i) => ({ fileId: slot, name: '通知', version: '1', sha256: String(i).repeat(64) }))
+    let current = files
+    const writes = []
+    const api = { get: async () => peoplePage(candidates), execute: async req => {
+      if (req.method === 'GET') return envelope({ ...options, templates: [notice], files: current })
+      writes.push(req.data); return committed(refused)
+    } }
+    const wrapper = mount(delivery({ api }), { props: { ...props(), assignable: true } })
+    try {
+      await flushPromises(); await openDelivery(wrapper)
+      await wrapper.get('select').setValue(notice.template)
+      const selects = wrapper.findAll('select').slice(1, 3)
+      await selects[0].setValue('0'); await selects[1].setValue('1')
+      current = [{ ...files[1] }, { ...files[0], name: '初版' }]
+      await wrapper.findAll('button').find(b => b.text() === '刷新人选').trigger('click'); await flushPromises()
+      expect(selects.map(s => s.element.value)).to.deep.equal(['1', '0'])
+      expect(selects[0].element.selectedOptions[0].textContent).to.include('初版')
+      expect(writes).to.be.empty
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(writes).to.have.length(1)
+      expect(writes[0].sources).to.deep.equal(files.map(({ fileId, version, sha256 }) => ({ slot: fileId, fileId, version, sha256 })))
+    } finally { wrapper.unmount() }
+  })
+  for (const field of ['fileId', 'version', 'sha256']) {
+    it(`retires the unsigned quote when a selected source changes ${field} at the same position`, async () => {
+      const { wrapper, team, calls } = mandateOrder()
+      try {
+        await chooseMandate(wrapper)
+        await wrapper.get('form').trigger('submit'); await flushPromises()
+        expect(wrapper.text()).to.include('确认授权主责招募一次')
+        const revised = { ...options.files[0], [field]: field === 'sha256' ? 'b'.repeat(64) : '3' }
+        team.options = { ...mandateOptions, files: [revised] }; await Vue.nextTick()
+        expect(wrapper.text()).to.include('所选资料已变化').and.not.include('确认授权主责招募一次')
+        const file = wrapper.findAll('select')[1]
+        expect(file.element.selectedOptions[0].textContent).to.equal('请重新选择资料')
+        expect(wrapper.get('button.primary').element.disabled).to.equal(true)
+        await wrapper.get('form').trigger('submit'); await flushPromises()
+        expect(calls.map(c => c.op)).to.deep.equal(['PREVIEW', 'MANDATE_PREVIEW'])
+        await file.setValue('0')
+        expect(wrapper.text()).not.to.include('所选资料已变化')
+        await wrapper.get('form').trigger('submit'); await flushPromises()
+        expect(calls.map(c => c.op)).to.deep.equal(['PREVIEW', 'MANDATE_PREVIEW', 'PREVIEW', 'MANDATE_PREVIEW'])
+        expect(calls[3].body.sources[0][field]).to.equal(revised[field])
+      } finally { wrapper.unmount() }
+    })
+  }
+  it('requires an explicit clear when a selected optional brand file disappears', async () => {
+    const { wrapper, team, calls } = mandateOrder()
+    const campaign = { ...template, sourceSlots: ['brand', 'brief'] }
+    const brand = { ...options.files[0], fileId: 'brand', name: '品牌' }
+    try {
+      team.options = { ...options, templates: [campaign], files: [brand, ...options.files] }
+      await wrapper.get('select').setValue(campaign.template)
+      const [, optional, required] = wrapper.findAll('select')
+      await optional.setValue('0'); await required.setValue('1')
+      team.options = { ...team.options, files: options.files }; await Vue.nextTick()
+      expect(optional.element.selectedOptions[0].disabled).to.equal(true)
+      expect(required.element.value).to.equal('0')
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(calls).to.be.empty
+      await optional.setValue('')
+      expect(wrapper.get('button.primary').element.disabled).to.equal(false)
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(calls).to.have.length(1)
+      expect(calls[0].body.sources).to.deep.equal([{ slot: 'brief', fileId: 'f', version: '2', sha256: 'a'.repeat(64) }])
+    } finally { wrapper.unmount() }
+  })
   function quotedOrder () {
     const api = { get: async () => peoplePage(candidates), execute: async req => req.method === 'GET'
       ? envelope(options) : envelope({ ...feeQuote(req.data), state: 'COMMITTED', operationId: 'op' }) }

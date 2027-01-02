@@ -159,6 +159,7 @@ document.addEventListener('DOMContentLoaded', () => {
   function adjust(mode) {
     const t = plan()
     edit = structuredClone(t)
+    if (params.get('team') === 'files') edit.files[1] = null
     edit.more = params.get('team') === 'paged'
     if (mode !== t.mode && mode === 1) edit.locks.fill(true)
     if (mode !== 2) edit.extra = null
@@ -169,7 +170,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const offPage = (t, id) => t.more && id === 1
   const waitingForPick = t => t.ids.some((id, i) => offPage(t, id) && (t.mode !== 0 || t.locks[i]))
   function validSelection(t) {
-    if (waitingForPick(t)) return false
+    if (waitingForPick(t) || t.files.includes(null)) return false
     const ids = [...t.ids]
     if (t.extra != null) ids.push(t.extra)
     if (t.auto) ids.push(t.alt)
@@ -192,7 +193,7 @@ document.addEventListener('DOMContentLoaded', () => {
         ${check('lock:' + i, '锁定，不自动替换', lock(t, i), !i && delegation)}
         <small>可读：${esc(reads(t, i).join('、'))}。${flow(t, i)}。</small></div>`
     }).join('')
-    const fileFields = task().files.length > 1 ? `<details ${key?.startsWith('file') ? 'open' : ''}><summary>调整可读资料 · 仅本事项已关联版本</summary><div class="stack">${t.files.map((id, i) => `<label class="field">${sources[notice(t) ? 'notice' : 'campaign'][i][0]}<select data-opt="file:${i}">${task().files.map((f, j) => `<option value="${j}" ${f === id ? 'selected' : ''}>${esc(asset(f)?.name)} v1</option>`).join('')}</select></label>`).join('')}</div></details>` : ''
+    const fileFields = task().files.length > 1 ? `<details ${key?.startsWith('file') || t.files.includes(null) ? 'open' : ''}><summary>调整可读资料 · 仅本事项已关联版本</summary><div class="stack">${t.files.map((id, i) => `<label class="field">${sources[notice(t) ? 'notice' : 'campaign'][i][0]}<select data-opt="file:${i}">${id === null ? '<option selected disabled>请重新选择资料</option>' : ''}${task().files.map((f, j) => `<option value="${j}" ${f === id ? 'selected' : ''}>${esc(asset(f)?.name)} v1</option>`).join('')}</select></label>`).join('')}</div></details>` : ''
     const disabled = !validSelection(t), rejected = t.issue === 'none'
     const optional = t.mode === 0 && !disabled && !t.auto && !t.locks.some(Boolean) && t.issue !== 'stale'
     const expanded = !!key && (!!$('.team-preferences[open]', box) || !key.startsWith('file'))
@@ -209,7 +210,7 @@ document.addEventListener('DOMContentLoaded', () => {
       ${!autoEligible(t) ? '<small>需先解除该人选锁定，并留出合格替补。</small>' : ''}
       ${t.auto ? `<label class="field">仅允许以下替补<select data-opt="alt">${options(unused(t), t.alt)}</select></label>${rejected ? '' : replacement(t)}` : ''}</div>
       </div>${optional ? '</details>' : ''}
-      ${disabled ? note(waitingForPick(t) ? '请加载更多并核对人选。' : '请核对人选，重新选择缺少的人选。', true) : ''}<div role="alert" data-edit-error></div>
+      ${disabled ? note(t.files.includes(null) ? '所选资料已变化，请重新核对。' : waitingForPick(t) ? '请加载更多并核对人选。' : '请核对人选，重新选择缺少的人选。', true) : ''}<div role="alert" data-edit-error></div>
       ${btn('preview', '重新预览 · 不签约', 'primary', disabled ? 'disabled' : '')}${btn('close', '放弃调整')}
       ${disabled ? '' : demo(btn('preview-none', '预览返回无合格组合'))}`
     focus(key ? $(`[data-opt="${key}"]`, box) : $('[aria-pressed=true]', box))

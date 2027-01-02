@@ -27,8 +27,13 @@
     <template v-if="spec">
       <p v-if="!options.files.length">请先补充可转交的文字资料，再刷新事项。</p>
       <label v-for="slot in spec.sourceSlots" :key="slot">{{ label(slot) }}{{ slot === 'brand' ? '（选填）' : '' }}
-        <select v-model="inputs[slot]" :required="slot !== 'brand'"><option :value="undefined">请选择资料</option><option v-for="(file,i) in options.files" :key="i" :value="i">{{ file.name }} · 第 {{ file.version }} 版</option></select>
+        <select :value="sourceIndex(slot)" :required="slot !== 'brand'" @change="inputs[slot] = fileKeys[$event.target.value]">
+          <option v-if="sourceIndex(slot) === -1" value="-1" disabled>请重新选择资料</option>
+          <option value="">请选择资料</option>
+          <option v-for="(file,i) in options.files" :key="i" :value="i">{{ file.name }} · 第 {{ file.version }} 版</option>
+        </select>
       </label>
+      <p v-if="missingSource" role="alert">所选资料已变化，请重新核对。</p>
       <div class="row"><button
         v-for="m in modes"
         :key="m"
@@ -107,7 +112,7 @@
         </div>
         <slot name="single" />
       </template>
-      <button class="primary" :disabled="team.locked || missingChoice || !options.files.length">{{ previewLabel }}</button>
+      <button class="primary" :disabled="team.locked || missingSource || missingChoice || !options.files.length">{{ previewLabel }}</button>
     </template>
   </form>
   <p v-if="error" role="alert">{{ error }}</p>
@@ -183,6 +188,12 @@ watch([() => options.value?.feeRevision, () => options.value?.feeBps], () => {
   invalidate(); fail(feeChanged)
 }, { flush: 'sync' })
 
+// Positions belong to one options response. Keep the selected snapshot across refreshes.
+const fileKeys = computed(() => options.value.files.map(f => JSON.stringify([f.fileId, f.version, f.sha256])))
+const sourceIndex = slot => inputs.value[slot] ? fileKeys.value.indexOf(inputs.value[slot]) : ''
+const missingSource = computed(() => spec.value?.sourceSlots.some(slot => sourceIndex(slot) === -1))
+watch(missingSource, missing => { if (missing) invalidate() }, { flush: 'sync' })
+
 const listed = computed(() => new Set(props.team.candidates.map(p => p.agentId)))
 const missing = id => id && !listed.value.has(id)
 // Only draft choices depend on the picker. A new server proposal may include people on later pages.
@@ -219,7 +230,7 @@ watch([offer, () => props.team.clockOffset], ([result, offset], _, onCleanup) =>
 }, { flush: 'sync' })
 
 async function preview () {
-  if (!spec.value || props.team.locked || offer.value || missingChoice.value) return
+  if (!spec.value || props.team.locked || offer.value || missingSource.value || missingChoice.value) return
   const token = ++generation
   error.value = ''
   const { taskVersion, requirementRevision, files } = options.value
@@ -228,7 +239,7 @@ async function preview () {
   if ((auto.value || delegated.value) && (!reviewVersion(expiresAtMs) || Number(expiresAtMs) <= Date.now() + props.team.clockOffset)) return fail('请选择未来的截止时间。')
   const sources = []
   for (const slot of sourceSlots) {
-    const file = files[inputs.value[slot]]
+    const file = files[sourceIndex(slot)]
     if (!file) { if (slot !== 'brand') return fail('请选择所需资料。'); continue }
     const { fileId, version, sha256 } = file
     if (sources.some(s => s.fileId === fileId)) return fail('请为不同用途选择不同资料。')
