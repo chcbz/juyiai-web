@@ -657,7 +657,7 @@
             :agents="operableRosterAgents"
             :identity-scope="hallIdentityScope"
             :identity-epoch="apiStore.authorizationGeneration"
-            @open-task="openOverviewTask"
+            :onOpenTask="overviewOpenBindings.onOpenTask"
             @open-deliberation="openMaterialDeliberation"
             @changed="hallReadRevision += 1"
             @close="returnPanel() || closePanel()"
@@ -674,7 +674,7 @@
             initial-kind="TASK_CREATE"
             :identity-scope="hallIdentityScope"
             :identity-epoch="apiStore.authorizationGeneration"
-            @open-task="openPendingTaskDetail"
+            :onOpenTask="openCreatedDetail"
             @open-deliberation="openMaterialDeliberation"
             @close="returnPanel() || closePanel()"
           />
@@ -1717,7 +1717,7 @@ const {
   simulationEnabled
 })
 
-const selectTask = async (task, { fromTaskList = false } = {}) => {
+const selectTask = async (task, { fromTaskList = false, freshDetail = null } = {}) => {
   const returningToList = !task && Boolean(selectedTask.value) && activePanel.value === 'tasks'
   selectedTask.value = task
   if (task) {
@@ -1726,7 +1726,7 @@ const selectTask = async (task, { fromTaskList = false } = {}) => {
     const pending = projectHallTask({ task }).actions.includes('ASSIGN')
     if (!pending && !await loadTaskDetail(task)) return false
     if (identity !== hallIdentityScope.value || generation !== apiStore.authorizationGeneration || selectedTask.value?.id !== task.id) return false
-    await loadTaskRecommendations(selectedTask.value, { refresh: pending })
+    await loadTaskRecommendations(selectedTask.value, { refresh: pending, freshDetail })
     markRecommendedAgents(recommendedAgents.value.filter(agent => agent.recommendationEvidence?.length))
   } else if (returningToList && !fromTaskList) {
     // Overview opens an exact detail without loading the underlying list.
@@ -2162,14 +2162,17 @@ const handleQuickRequest = async (request, settle = () => {}) => {
 
 const openOverviewTask = async (task, review = null, options = {}, selection = null) => {
   if (selection && !selection.current()) return false
-  if (guardPanelLeave(() => openOverviewTask(task, review, options, selection))) return false
+  if (guardPanelLeave(() => openOverviewTask(task, review, options, selection && { ...selection, fresh: false }))) return false
   if (!task?.id || !openPanel('tasks', { ...options, restore: true })) return false
   if (selection && !selection.current()) return false
   taskReviewRef.value = review ? { ...review, taskId: task.id } : null
+  // Only the overview and draft editor have just read /tasks/:id. Never reuse a prior visit.
+  const fresh = selection?.fresh && selectedTask.value?.id !== task.id
   selectedTask.value = task
+  const opened = selectedTask.value
   await nextTick()
-  if (selection && !selection.current()) return false
-  if (bountyPanelRef.value?.openTask(task, null, selection?.agentId) === false) return false
+  if (selection && (!selection.current() || selectedTask.value !== opened)) return false
+  if (bountyPanelRef.value?.openTask(task, null, selection?.agentId, fresh ? opened : null) === false) return false
   // Overview review hints are metadata, not a separate destination or acceptance authority.
   formalTaskRef.value = null
   return true
@@ -2183,8 +2186,12 @@ const overviewOpenBindings = computed(() => {
   return {
     identityScope, identityEpoch, isOpenCurrent: current,
     onOpenItem: ref => openOverviewItem(ref, current),
-    onOpenTask: (task, review) => openOverviewTask(task, review, {}, { current })
+    onOpenTask: (task, review) => openOverviewTask(task, review, {}, { current, fresh: true })
   }
+})
+const openCreatedDetail = computed(() => {
+  const current = overviewOpenBindings.value.isOpenCurrent
+  return task => openOverviewTask(task, null, { root: true }, { current, fresh: true })
 })
 
 // Only the home form can create. Check its rendered identity before creation

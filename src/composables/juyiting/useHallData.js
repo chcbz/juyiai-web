@@ -226,8 +226,14 @@ export const useHallData = ({
     recommendationRefresh = null; recommendationPreparation.value = null
     if (selectedTask.value?.id) delete taskRecommendations.value[selectedTask.value.id]
   }, { flush: 'sync' })
-  const loadTaskDetail = async (task = selectedTask.value, { minimumTaskVersion = null } = {}) => {
+  const loadTaskDetail = async (task = selectedTask.value, { minimumTaskVersion = null, freshDetail = null } = {}) => {
     if (!task?.id || selectedTask.value?.id !== task.id) return false
+    // A one-shot handoff, not a detail cache. Retries and version barriers still read the server.
+    if (freshDetail === task && freshDetail === selectedTask.value && !detailController &&
+      minimumTaskVersion === null && pendingDetailVersion.value === null && pointAndStartLong(task.taskVersion, true)) {
+      tasksError.value = ''
+      return true
+    }
     detailController?.abort()
     const epoch = ++detailEpoch, identity = identityFingerprint(), own = new AbortController()
     detailController = own
@@ -385,7 +391,7 @@ export const useHallData = ({
   // Explicit retry refreshes the authoritative detail first; no automatic model retry.
   // Keep preparation separate from the model epoch: adopting a new task version
   // intentionally invalidates any old response via the existing synchronous watcher.
-  const loadTaskRecommendations = (task = selectedTask.value, { refresh = false, minimumTaskVersion = null } = {}) => {
+  const loadTaskRecommendations = (task = selectedTask.value, { refresh = false, minimumTaskVersion = null, freshDetail = null } = {}) => {
     const identity = identityFingerprint()
     if (minimumTaskVersion === null && recommendationRefresh && recommendationRefresh.taskId === task?.id && recommendationRefresh.identity === identity &&
         recommendationRefresh.taskVersion === task.taskVersion) return recommendationRefresh.promise
@@ -399,7 +405,7 @@ export const useHallData = ({
     const operation = { taskId: task.id, taskVersion: task.taskVersion, identity }
     recommendationPreparation.value = operation
     const promise = (async () => {
-      const loaded = await loadTaskDetail(task)
+      const loaded = await loadTaskDetail(task, { freshDetail })
       if (recommendationRefresh !== operation || identity !== identityFingerprint() || selectedTask.value?.id !== task.id) return []
       if (!loaded) {
         taskRecommendations.value = { ...taskRecommendations.value, [task.id]: {

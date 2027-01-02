@@ -4732,6 +4732,7 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
         await Vue.nextTick()
         const source = wrapper.findAllComponents(mocks.HallOverview).find(w => w.props('messagesOnly') === messages)
         expect(source.props('isOpenCurrent')()).to.equal(true)
+        const openFromDraft = state.openCreatedDetail
         if (messages) apiStore.authorizationGeneration++
         else globalStore.user.id = 'owner-b'
         // The store watcher just closed all panels, but this source still has A's listeners.
@@ -4739,10 +4740,12 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
         state.selectedTask = { id: 'same-id', title: '当前身份' }
         source.vm.$emit('open-task', task, review)
         source.vm.$emit('open-item', { sourceType: 'DRAFT', sourceId: 'old-draft' })
+        const staleDraft = openFromDraft(task)
         expect(state.selectedTask.title).to.equal('当前身份')
         expect(state.taskReviewRef).to.equal(null)
         expect(state.overviewItemRef).to.equal(null)
         expect(state.panelFrames).to.deep.equal([])
+        expect(await staleDraft).to.equal(false)
         await Vue.nextTick()
       }
       const pending = state.overviewOpenBindings.onOpenTask(task, review)
@@ -4858,6 +4861,41 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
   }
 
   for (const layout of ['portrait-command', 'landscape-map']) {
+    for (const source of ['overview', 'draft']) {
+      it(`ranks the just-read formal detail once and rereads on explicit retry (${layout}, ${source})`, async () => {
+        const wire = JSON.parse(readFileSync(new URL('./fixtures/billing/hall-supply/pair-first.json', import.meta.url), 'utf8'))
+        lexicalOnly(wire.recommend.data)
+        const { wrapper, data, counts, task } = await pendingHall(layout, wire)
+        try {
+          await flushPromises()
+          const state = wrapper.vm.$.setupState
+          const open = source === 'overview' ? state.overviewOpenBindings.onOpenTask : state.openCreatedDetail
+          expect(await open(task)).to.equal(true)
+          await flushPromises()
+          expect(counts()).to.deep.equal([0, 1, 1])
+          expect(wrapper.get('.matter-assignee-row').text()).to.include('Agent-b')
+          await wrapper.get('.matter-recommend-again').trigger('click'); await flushPromises()
+          expect(counts()).to.deep.equal([1, 2, 1])
+          expect(await open({ ...task })).to.equal(true)
+          await flushPromises()
+          expect(counts()).to.deep.equal([2, 3, 1])
+        } finally { wrapper.unmount(); data.dispose() }
+      })
+    }
+
+    it(`rereads an unversioned overview detail before ranking (${layout})`, async () => {
+      const wire = JSON.parse(readFileSync(new URL('./fixtures/billing/hall-supply/pair-first.json', import.meta.url), 'utf8'))
+      const { wrapper, data, counts, task } = await pendingHall(layout, wire)
+      try {
+        await flushPromises()
+        const state = wrapper.vm.$.setupState
+        expect(await state.overviewOpenBindings.onOpenTask({ ...task, taskVersion: undefined })).to.equal(true)
+        await flushPromises()
+        expect(counts()).to.deep.equal([1, 1, 1])
+        expect(state.selectedTask.taskVersion).to.equal(task.taskVersion)
+      } finally { wrapper.unmount(); data.dispose() }
+    })
+
     const exercisePagedQuotes = async scenario => {
       const wire = JSON.parse(readFileSync(new URL('./fixtures/billing/hall-supply/two-installed.json', import.meta.url), 'utf8'))
       const [first, last] = wire.candidates.data.items

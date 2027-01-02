@@ -1075,12 +1075,13 @@ watch(() => !props.pointAndStartBusy && matterAgent.value?.assignmentRefused, re
   if (refused && props.pointAndStartState?.agentId === matterAgent.value.agentId) recommendAgainButton.value?.focus()
 }, { flush: 'post' })
 
-const openTask = (task, trigger, preferredAgentId = null) => {
+const openTask = (task, trigger, preferredAgentId = null, freshDetail = null) => {
   if (props.embeddedHall && !props.detailAllowed && !modalTask.value) return false
   listOpener = props.embeddedHall ? trigger ?? null : null
   modalTask.value = task
   if (preferredAgentId) { matterCandidateId.value = preferredAgentId; matterCandidateExpansion.value = null }
-  emit('select-task', task)
+  if (freshDetail) emit('select-task', task, { freshDetail })
+  else emit('select-task', task)
   if (listOpener) nextTick(() => {
     if (props.resourcesActive && listOpener === trigger && modalTask.value?.id === task.id) {
       detailBackButton.value?.focus({ preventScroll: true })
