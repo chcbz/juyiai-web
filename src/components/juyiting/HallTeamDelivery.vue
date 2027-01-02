@@ -134,7 +134,7 @@ watch(() => choosing.value && !team.busy && !team.reading && !team.stale && !tea
   if (ready) void team.loadCandidates()
 })
 function check () {
-  if (choosing.value) team.resetCandidates(true)
+  if (choosing.value) team.resetCandidates()
   void team.check()
 }
 function close () {

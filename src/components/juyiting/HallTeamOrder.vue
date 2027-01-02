@@ -37,6 +37,7 @@
         @click="mode = m"
       >{{ label(m) }}</button></div>
       <p v-if="team.peopleError" role="alert">{{ team.peopleError }}</p>
+      <p v-else-if="missingChoice && !team.locked" role="alert">{{ team.more ? '请加载更多并核对人选。' : '请核对人选，重新选择缺少的人选。' }}</p>
       <p v-else-if="!team.more && !team.candidates.length">暂无可选人选，请稍后再试。</p>
       <button
         v-if="canFold"
@@ -59,6 +60,7 @@
             :aria-label="label(slot) + '人选'"
             :required="mode !== 'RECOMMENDED'"
           >
+            <option v-if="missing(picks[slot])" :value="picks[slot]" disabled>{{ missingLabel }}</option>
             <option value="">{{ mode === 'RECOMMENDED' ? '请系统推荐' : '请选择人选' }}</option>
             <option v-for="p in team.candidates" :key="p.agentId" :value="p.agentId">{{ name(p) }}</option>
           </select>
@@ -68,7 +70,13 @@
             :value="slot"
             :disabled="delegated && slot === lead"
           />锁定，不允许自动替补</label>
-          <label v-if="auto && !locks.includes(slot)">替补人选<select v-model="alternates[slot]"><option value="">本职责不替补</option><option v-for="p in team.candidates" :key="p.agentId" :value="p.agentId">{{ name(p) }}</option></select></label>
+          <label v-if="auto && !locks.includes(slot)">替补人选
+            <select v-model="alternates[slot]">
+              <option v-if="missing(alternates[slot])" :value="alternates[slot]" disabled>{{ missingLabel }}</option>
+              <option value="">本职责不替补</option>
+              <option v-for="p in team.candidates" :key="p.agentId" :value="p.agentId">{{ name(p) }}</option>
+            </select>
+          </label>
         </fieldset>
         <button
           v-if="team.more"
@@ -99,7 +107,7 @@
         </div>
         <slot name="single" />
       </template>
-      <button class="primary" :disabled="team.locked || !options.files.length">{{ previewLabel }}</button>
+      <button class="primary" :disabled="team.locked || missingChoice || !options.files.length">{{ previewLabel }}</button>
     </template>
   </form>
   <p v-if="error" role="alert">{{ error }}</p>
@@ -177,16 +185,21 @@ watch([() => options.value?.feeRevision, () => options.value?.feeBps], () => {
 
 const listed = computed(() => new Set(props.team.candidates.map(p => p.agentId)))
 const missing = id => id && !listed.value.has(id)
+// Only draft choices depend on the picker. A new server proposal may include people on later pages.
+const missingLabel = computed(() => props.team.more ? '待加载' : '请重新选择')
+const missingChoice = computed(() => spec.value?.slots.some(slot => {
+  const choiceMissing = delegated.value && slot !== lead.value ? allowed.value[slot].some(missing) : missing(picks.value[slot])
+  return choiceMissing || (auto.value && !locks.value.includes(slot) && missing(alternates.value[slot]))
+}))
 // A reset or partial page can temporarily hide valid choices. Return to the
 // editable form for pagination, but only prune after the cursor is exhausted.
 watch([listed, () => props.team.more, () => props.team.loadingPeople, delegated], () => {
-  if (!delegated.value || !spec.value) return
-  const lost = spec.value.slots.filter(slot => allowed.value[slot]?.some(missing))
-  if (lost.length || missing(picks.value[lead.value]) || (auto.value && Object.values(alternates.value).some(missing))) {
-    if (offer.value) fail('名单已更新，请核对人选后重新预览。')
-    invalidate()
-  }
-  if (!lost.length || props.team.more !== false || props.team.loadingPeople) return
+  if (!missingChoice.value) return
+  if (offer.value) fail('名单已更新，请核对人选后重新预览。')
+  invalidate()
+  if (!delegated.value || props.team.more !== false || props.team.loadingPeople) return
+  const lost = spec.value.slots.filter(slot => slot !== lead.value && allowed.value[slot].some(missing))
+  if (!lost.length) return
   for (const slot of lost) allowed.value[slot] = allowed.value[slot].filter(id => !missing(id))
   fail(`${lost.map(label).join('、')}的失效协办人选已移除，请核对或补选后重新预览。`)
 })
@@ -206,7 +219,7 @@ watch([offer, () => props.team.clockOffset], ([result, offset], _, onCleanup) =>
 }, { flush: 'sync' })
 
 async function preview () {
-  if (!spec.value || props.team.locked || offer.value) return
+  if (!spec.value || props.team.locked || offer.value || missingChoice.value) return
   const token = ++generation
   error.value = ''
   const { taskVersion, requirementRevision, files } = options.value
@@ -231,9 +244,6 @@ async function preview () {
     const leadId = picks.value[lead.value]
     const allowedCandidates = slots.flatMap(slot => (slot === lead.value ? [leadId] : allowed.value[slot]).map(agentId => ({ template: template.value, slot, agentId })))
     if (!reviewVersion(budget.value) || !leadId || slots.some(s => !allowedCandidates.some(a => a.slot === s))) return fail('请选择主责和每项协办候选，并填写总预算。')
-    if ([...allowedCandidates, ...subs].some(p => missing(p.agentId))) {
-      return fail(props.team.more ? '请加载更多人选并核对后重新预览。' : '人选已失效，请重新选择后再预览。')
-    }
     const sample = mandateFeeSample(slots, allowedCandidates, subs)
     if (!sample) return fail('请为各职责选择不同的可接单人选，替补不能同时任职。')
     body = { ...common, templateIds: [template.value], leadId, allowedCandidates, maxMembers: slots.length,
@@ -260,7 +270,7 @@ async function preview () {
   frozen.value = body; offer.value = result
 }
 async function confirm () {
-  if (!offer.value || expired.value || props.team.locked) return
+  if (!offer.value || expired.value || props.team.locked || missingChoice.value) return
   if (Date.now() + props.team.clockOffset >= Number(offer.value.expiresAtMs)) { expired.value = true; return }
   const token = generation
   if (frozen.value.templateIds) await props.team.submit('MANDATE', { ...frozen.value, scopeDigest: offer.value.scopeDigest })

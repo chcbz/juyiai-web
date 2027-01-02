@@ -441,7 +441,7 @@ describe('team-2 actual page consumers', () => {
     const click = async text => {
       await wrapper.findAll('button').find(b => b.text() === text).trigger('click'); await flushPromises()
     }
-    const ids = () => wrapper.findAll('select')[2].findAll('option').map(o => o.element.value).filter(Boolean)
+    const ids = () => wrapper.findAll('select')[2].findAll('option:not(:disabled)').map(o => o.element.value).filter(Boolean)
     return { wrapper, calls, writes, click, ids }
   }
   const externalPage = peoplePage(candidates)
@@ -587,6 +587,89 @@ describe('team-2 actual page consumers', () => {
       expect(writes).to.have.length(3)
     } finally { wrapper.unmount() }
   })
+  it('confirms a new recommendation beyond the refreshed picker page without overriding an explicit lead', async () => {
+    const pages = [peoplePage(candidates), peoplePage([candidates[0]], 'a0')]
+    const paths = []
+    const { wrapper, writes, calls, click } = await openOrder(pages, req => {
+      paths.push(req.url)
+      if (req.url.endsWith('/confirmations')) throw Object.assign(new Error(), { status: 409, code: 'PLAN_STALE' })
+      return committed({ ...feeQuote(req.data), quoteId: 'new-quote' })
+    })
+    try {
+      await wrapper.findAll('select')[1].setValue('0')
+      await wrapper.get('.preference-toggle').trigger('click')
+      await wrapper.get('[aria-label="社群文案人选"]').setValue('a0')
+      await click('刷新人选')
+      expect(wrapper.text()).not.to.include('核对人选')
+      expect(writes).to.be.empty
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(writes[0]).to.deep.include({ mode: 'RECOMMENDED', preferences: [assignments[0]] })
+      expect(wrapper.get('.terms').text()).to.include('乙').and.include('160 文')
+      expect(writes).to.have.length(1)
+      await click('确认分工并预占 160 文')
+      expect(paths).to.deep.equal(['/tasks/t/team/previews', '/tasks/t/team/confirmations'])
+      expect(writes[1]).to.deep.include({ assignments, quoteId: 'new-quote' })
+      expect(wrapper.text()).to.include('方案或人选已变').and.not.include('确认分工并预占')
+      expect(calls).to.have.length(2)
+      expect(sessionStorage.length).to.equal(0)
+    } finally { wrapper.unmount() }
+  })
+  it('does not ask for a new choice after an unselected provider leaves', async () => {
+    const { wrapper, writes, click } = await openOrder([peoplePage([...candidates, third]), peoplePage(candidates)], () => committed(refused))
+    try {
+      await wrapper.findAll('select')[1].setValue('0')
+      await click('刷新人选')
+      expect(wrapper.find('[role="alert"]').exists()).to.equal(false)
+      expect(wrapper.get('.preference-toggle').attributes('aria-expanded')).to.equal('false')
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(writes).to.have.length(1)
+      expect(writes[0].preferences).to.deep.equal([])
+      expectRefusal(wrapper)
+    } finally { wrapper.unmount() }
+  })
+  it('waits for a chosen assistant on a later page and restores the same choice without submitting', async () => {
+    const { wrapper, writes, click, calls } = await openOrder([peoplePage(candidates), peoplePage([candidates[0]], 'a0'), peoplePage([candidates[1]])], () => committed(refused))
+    try {
+      await wrapper.findAll('select')[1].setValue('0')
+      await wrapper.get('.preference-toggle').trigger('click')
+      const assistant = wrapper.get('[aria-label="分镜脚本人选"]')
+      await assistant.setValue('a1'); await click('刷新人选')
+      expect(assistant.element.selectedOptions[0].textContent).to.equal('待加载')
+      expect(wrapper.get('button.primary').element.disabled).to.equal(true)
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      await click('加载更多可接单好汉')
+      expect(calls.at(-1)).to.deep.equal({ pageSize: 50, afterAgentId: 'a0' })
+      expect(assistant.element.value).to.equal('a1')
+      expect(assistant.element.selectedOptions[0].disabled).to.equal(false)
+      expect(wrapper.text()).not.to.include('核对人选')
+      expect(writes).to.be.empty
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(writes).to.have.length(1)
+      expect(writes[0].preferences).to.deep.equal([assignments[1]])
+    } finally { wrapper.unmount() }
+  })
+  it('blocks a missing alternate until the buyer clears it or disables replacements', async () => {
+    const { wrapper, writes, click } = await openOrder([peoplePage([...candidates, third]), peoplePage(candidates)], () => committed(refused))
+    try {
+      await wrapper.findAll('select')[1].setValue('0')
+      await wrapper.get('.preference-toggle').trigger('click')
+      const auto = wrapper.findAll('input[type=checkbox]').at(-1)
+      await auto.setValue(true)
+      const alternate = wrapper.findAll('.team-preferences fieldset')[1].findAll('select')[1]
+      await alternate.setValue('a2')
+      await wrapper.get('input[type=datetime-local]').setValue(new Date(Date.now() + 86400000).toISOString().slice(0, 16))
+      await click('刷新人选')
+      expect(alternate.element.selectedOptions[0].textContent).to.equal('请重新选择')
+      expect(wrapper.get('button.primary').element.disabled).to.equal(true)
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(writes).to.be.empty
+      await auto.setValue(false)
+      expect(wrapper.text()).not.to.include('核对人选')
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(writes).to.have.length(1)
+      expect(writes[0].replacementPolicy).to.deep.include({ enabled: false, alternates: [] })
+    } finally { wrapper.unmount() }
+  })
   it('reloads exhausted candidates on explicit refresh and reopen, keeping the order and still-valid picks', async () => {
     const { wrapper, calls, writes, click, ids } = await openOrder([
       peoplePage(candidates.slice(0, 1)), peoplePage(candidates), peoplePage(candidates.slice(1)), peoplePage(candidates)
@@ -602,7 +685,10 @@ describe('team-2 actual page consumers', () => {
       await selects[3].setValue('a1')
       await click('刷新人选')
       expect(ids()).to.deep.equal(['a1'])
-      expect(wrapper.findAll('select').map(s => s.element.value)).to.deep.equal([template.template, '0', '', 'a1'])
+      expect(selects[2].element.selectedOptions[0].disabled).to.equal(true)
+      expect(selects[2].element.selectedOptions[0].textContent).to.equal('请重新选择')
+      expect(selects[2].text()).not.to.include('甲')
+      expect([selects[0], selects[1], selects[3]].map(s => s.element.value)).to.deep.equal([template.template, '0', 'a1'])
       expect(wrapper.text()).to.include('核对人选')
       await wrapper.get('form').trigger('submit'); await flushPromises()
       expect(writes).to.be.empty

@@ -13,7 +13,6 @@ const protocol = { 'Team-Protocol': 'team-2' }
 const isPreview = op => ['PREVIEW', 'MANDATE_PREVIEW', 'SWAP_PREVIEW'].includes(op)
 const unknown = '尚未核实结果，查不到记录不代表操作失败。请稍后查询原操作，核对分工、授权和资金记录，不要重复提交。仍查不到请联系支持。'
 const previewUnknown = '暂未查到预览结果。预览不会签约、授权、换人或扣费，可查询原操作，也可放弃后重新预览。'
-const missingChoice = '原人选未在当前名单中，请核对人选后重新选择。'
 const mark = s => [s.planId, s.generation, s.controlVersion, s.assignmentRevision].join(':')
 const invalid = () => { throw new Error('暂时无法核对分工。') }
 const enc = encodeURIComponent
@@ -24,7 +23,6 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
   const options = shallowRef(null), snapshot = shallowRef(null), mandate = shallowRef(null)
   const knownMandateId = ref('')
   const candidates = ref([]), more = ref(true), loadingPeople = ref(false), peopleError = ref('')
-  const unlisted = new Set()
   const peopleGeneration = ref(0)
   const busy = ref(false), reading = ref(false), pending = ref(null), notice = ref(''), stale = ref(false), disconnected = ref(false)
   const receipt = shallowRef(null), clockOffset = ref(0)
@@ -180,12 +178,9 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
     } finally { if (valid()) { reading.value = false; flush() } }
   }
   // Candidate availability can change without a new task version. A reset owns a new cursor chain.
-  function resetCandidates (keepSelections = false) {
+  function resetCandidates () {
     peopleGeneration.value++
     if (receipt.value?.op === 'PREVIEW' || receipt.value?.op === 'MANDATE_PREVIEW') receipt.value = null
-    if (notice.value === missingChoice) notice.value = ''
-    if (keepSelections) candidates.value.forEach(person => unlisted.add(person.agentId))
-    else unlisted.clear()
     after = null; candidates.value = []; more.value = true; loadingPeople.value = false; peopleError.value = ''
   }
   async function loadCandidates () {
@@ -201,9 +196,6 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
       if (!page) invalid()
       candidates.value = [...new Map([...candidates.value, ...page.items].map(p => [p.agentId, p])).values()]
       after = page.nextAfterAgentId; more.value = Boolean(after)
-      page.items.forEach(person => unlisted.delete(person.agentId))
-      if (!unlisted.size && notice.value === missingChoice) notice.value = ''
-      if (unlisted.size) peopleError.value = more.value ? '请加载更多并核对人选。' : '可接单名单已变化，请核对人选并重新选择未显示的人选。'
     } catch { if (valid()) peopleError.value = '未能读取可接单人选，请重试。' }
     finally { if (valid()) loadingPeople.value = false }
   }
@@ -270,14 +262,6 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
   }
   function submit (op, body) {
     if (!scope.value || locked.value || !body || (op === 'REVISE' && !props.thread)) return
-    // A removed option can leave its old id in the order form's v-model, including delegated checkboxes.
-    if (unlisted.size && ['PREVIEW', 'MANDATE_PREVIEW', 'CONFIRM', 'MANDATE'].includes(op)) {
-      const choices = [body.preferences, body.allowedCandidates, body.assignments, body.replacementPolicy?.alternates]
-      if (unlisted.has(body.leadId) || choices.some(list => list?.some(item => unlisted.has(item.agentId)))) {
-        notice.value = missingChoice
-        return
-      }
-    }
     let intent
     try {
       intent = { op, key: globalThis.crypto.randomUUID(), ...(op === 'REVISE' ? { thread: props.thread } : {}) }
