@@ -26,8 +26,14 @@
         sequence === 1 && params.get('budgetState') === 'CHECK_CANDIDATES' ? 'CHECK_CANDIDATES' :
         !retry && params.get('budgetState') === 'ERROR' ? 'ERROR' :
         params.get('budgetState') === 'UNAVAILABLE' ? 'UNAVAILABLE' : 'AVAILABLE';
-      render();
+      renderResponse();
     }, 350);
+  }
+  // A simulated server reply must not tear down the active edit dialog.
+  function renderResponse() {
+    const editor=document.querySelector('dialog.matter-requirement-dialog[open]');
+    if(!editor) return render();
+    editor.addEventListener('close',render,{once:true});
   }
   const originalRender = render;
   render = function () {
@@ -56,7 +62,7 @@
       stage=labels[next] ? next : 'READY';
       if (stage==='READY' && params.get('recoverEvidence')==='1') newEvidence=true;
       if(previous===budget && budget?.status==='CHECK_CANDIDATES' && ['READY','LEXICAL_ONLY','NO_MATCH'].includes(stage)) budget.status='RECHECKED';
-      render();
+      renderResponse();
       if (budget?.status==='RECHECKED') document.querySelector('[data-budget-renew]')?.focus();
     },900);
   }
@@ -126,6 +132,7 @@
       ${selectedAgent?`<div><dt>所属用户 / 当前状态</dt><dd>${selectedAgent.mine?'我的':'外部'} · ${selectedAgent.status}</dd></div>`:''}
       <div><dt>资料 / 成果</dt><dd data-model-resources>${state.task.files.length} 份资料 · 0 份成果引用</dd></div></dl>
       ${selectedAgent?(stage==='NO_MATCH'?'<small>未检索到该候选的相关能力依据。</small>':reason(selectedAgent)):''}
+      ${editable?button('确认交付范围','complete-edit-requirement','data-field="scope" class="matter-edit-button matter-scope-trigger"')+'<p class="mmd-muted" role="status" data-scope-notice hidden></p>':''}
       ${price?`<div class="matter-quote" role="status" data-budget-state="${budget.status}"><span>${price}${selected && eligible(selectedAgent)?'<small>确认承办时预占，验收后扣除</small>':''}</span>${action}</div>`:''}
       ${['LOADING','ERROR','STALE','LEXICAL_ONLY'].includes(stage)?`<section class="model-recommendation-demo" aria-live="polite"><div class="model-recommendation-status" role="status">${stage==='LOADING'?'<span class="model-recommendation-spinner" aria-hidden="true"></span>':''}<strong>${stage==='LOADING'?'正在为你挑选合适的好汉…':stage==='ERROR'?'智能推荐暂不可用，可重试或手动选择承办。':labels[stage]}</strong></div>${stage==='LOADING'?'<p class="model-recommendation-hint">推荐期间仍可手动选择承办人。</p>':'<button type="button" class="matter-recommend-again" data-model-retry>重新推荐</button>'}</section>`:''}
       ${candidates.length?`<button type="button" data-model-alternatives aria-expanded="${expanded}">${expanded?'收起候选列表':selected?'更换承办人':'选择承办人'}</button>

@@ -821,11 +821,17 @@ function openMatterRequirementEditor(field){
  }
  if(field==='files'){openMaterials('task-requirement',state.task.files||[]);return;}
  const direct=field==='scope';if(direct)field='description';
+ // Offline example: the edit read sees another session's confirmed scope first.
+ const newer=direct&&!state.task.confirmedScope&&new URLSearchParams(location.search).get('scopeState')==='newer';
+ if(newer){
+  state.task.confirmedScope={capability:'compare',quantity:null,files:[],acceptance:'对照两份通知，列出时间变化。',offline:true};
+  render();
+ }
  if(!['title','description'].includes(field))return;
  const task=state.task,label=field==='title'?'事项标题':'需求描述';
  const text=direct?'':`<label class="matter-edit-field">${label}${field==='title'?`<input data-requirement-value value="${esc(task[field]||'')}" required>`:`<textarea data-requirement-value rows="4">${esc(task[field]||'')}</textarea>`}</label>`;
- const hint=direct?'保存后重新报价，不会开始办理。':task.confirmedScope?'修改需求后，未重新确认的交付范围将失效。':'保存后重新推荐，不会开始办理。';
- const d=dialog(direct?'确认交付范围':'修改'+label,`${text}${field==='description'?matterScopeEditor(task,direct):''}<p class="mmd-muted">${hint}</p><p data-edit-error role="alert" tabindex="-1" hidden></p>`,button('取消','close-dialog')+button(direct?'确认并保存':'保存','complete-save-requirement','class="mmd-primary"'));
+ const hint=direct?'交付范围变化后重新报价，不会开始办理。':task.confirmedScope?'修改需求后，未重新确认的交付范围将失效。':'保存后重新推荐，不会开始办理。';
+ const d=dialog(direct?'确认交付范围':'修改'+label,`${newer?'<p class="mmd-muted" role="status">需求已更新，请核对最新内容。</p>':''}${text}${field==='description'?matterScopeEditor(task,direct):''}<p class="mmd-muted">${hint}</p><p data-edit-error role="alert" tabindex="-1" hidden></p>`,button('取消','close-dialog')+button(direct?'确认并保存':'保存','complete-save-requirement','class="mmd-primary"'));
  d.classList.add('matter-requirement-dialog');
  d.requirementEdit={task,field,direct,original:task[field]};
  const select=$('[data-scope-capability]',d),consent=$('[data-scope-consent]',d),save=$('[data-action=complete-save-requirement]',d);

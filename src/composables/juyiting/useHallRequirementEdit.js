@@ -17,7 +17,7 @@ const validView = (value, taskId) => value?.taskId === taskId && pointAndStartLo
   value.attachments.every(a => typeof a?.fileId === 'string' && Number.isInteger(a.version) && a.version > 0)
 
 // Persistence and recommendation are separate outcomes: only an authoritative save emits saved.
-export function useHallRequirementEdit({ agentApi, task, identity, enabled, onSaved }) {
+export function useHallRequirementEdit({ agentApi, task, identity, enabled, onSaved, onNewerVersion }) {
   const snapshot = ref(null), busy = ref(false), error = ref(''), pending = ref(null)
   let generation = 0, controller = null
   const reset = () => { generation++; controller?.abort(); controller = null; snapshot.value = null; busy.value = false; error.value = ''; pending.value = null }
@@ -47,6 +47,10 @@ export function useHallRequirementEdit({ agentApi, task, identity, enabled, onSa
     if (!current()) return false
     if (!enabled() || !validView(value, id) || (pointAndStartLong(task()?.taskVersion, true) && BigInt(value.taskVersion) < BigInt(task().taskVersion))) throw new Error('事项需求已变化，请重新读取。')
     snapshot.value = value
+    // A read can reveal a change made elsewhere, even if this edit is cancelled or saved unchanged.
+    if (pointAndStartLong(task()?.taskVersion, true) && value.taskVersion !== task().taskVersion) {
+      onNewerVersion?.({ id, taskVersion: value.taskVersion })
+    }
     return true
   })
   const accept = (value, id) => {

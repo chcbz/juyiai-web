@@ -389,6 +389,7 @@
               <HallRequirementEditor v-if="embeddedHall && detailTask && hasTaskAction(detailTask, 'ASSIGN')"
                 ref="requirementEditor" :task="detailTask" :resource-names="taskResources?.materials" :enabled="canEditRequirement"
                 :identity-scope="identityScope" :identity-epoch="authorizationGeneration"
+                @newer-version="emit('refresh-recommendation', $event)"
                 @scope-notice="scopeNotice = $event" @busy="requirementEditBusy = $event" @saved="requirementSaved" />
               <HallTaskResources
                 ref="taskResources"

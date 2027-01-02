@@ -354,7 +354,7 @@ export const useHallData = ({
     if (!refresh) return generateTaskRecommendations(task)
     if (!task?.id || selectedTask.value?.id !== task.id) return Promise.resolve([])
     if (minimumTaskVersion !== null) {
-      pendingDetailVersion = minimumTaskVersion
+      if (pendingDetailVersion === null || BigInt(minimumTaskVersion) > BigInt(pendingDetailVersion)) pendingDetailVersion = minimumTaskVersion
       invalidateRecommendation()
     } else if (recommendationRequest?.key === `${identity}\u0000${recommendationTaskKey(task)}`) return recommendationRequest.promise
     const previousBudget = budget.value

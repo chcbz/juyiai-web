@@ -4908,6 +4908,69 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
     it(`submits a short home request, scopes and quotes it, then checks the same assignment (${layout})`, () => exerciseQuickRequest(false))
     it(`recovers the same short home request after skill installation without reposting or auto-renewing (${layout})`, () => exerciseQuickRequest(true))
 
+    const newerScope = async outcome => {
+      const read = name => JSON.parse(readFileSync(new URL(`./fixtures/billing/hall-supply/quick-${name}-scope.json`, import.meta.url), 'utf8'))
+      const before = read('before'), after = read('after'), text = '读书会通知：本周六下午两点在二楼集合。'
+      const capability = { capabilityId: 'notice.check', capabilityVersion: '1' }
+      const view = { taskId: after.task.id, taskVersion: '1', requirementRevision: '2', title: text, description: text, attachments: [],
+        scopeOptions: [{ ...capability, fields: {} }], confirmedScope: { schemaVersion: 'CONFIRMED_SCOPE_V1', acceptanceText: text,
+          workItems: [{ ...capability, itemId: 'notice', parameters: {}, deliverables: {}, inputRefs: [], dependsOn: [] }] } }
+      const reads = [], writes = []
+      const api = {
+        get: async (url, params, options) => { reads.push(options.headers?.['Idempotency-Key']); return view },
+        put: async (url, body, options) => {
+          writes.push({ body, key: options.headers['Idempotency-Key'] })
+          if (outcome === 'lost') throw new Error('reply lost')
+          return view
+        }
+      }
+      const { task, data, wrapper, counts, changeSupply, keys } = await pendingHall(layout, before, false, null, api)
+      const settle = async () => { await new Promise(resolve => setImmediate(resolve)); await Vue.nextTick() }
+      const dialog = window.HTMLDialogElement.prototype, { showModal, close } = dialog
+      dialog.showModal = function () { this.open = true }; dialog.close = function () { this.open = false }
+      try {
+        await flushPromises(); await wrapper.vm.$.setupState.openPendingTaskDetail(task); await settle()
+        expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 1文')
+        const lag = outcome === 'cancel'
+        if (!lag) changeSupply(after)
+        await wrapper.get('.matter-scope-trigger').trigger('click'); await settle()
+        const form = document.querySelector('dialog.requirement-edit-dialog[open]')
+        expect(form.textContent).to.include('需求已更新，请核对最新内容。')
+        expect(form.querySelector('.scope-only button').getAttribute('aria-pressed')).to.equal('true')
+        const consent = form.querySelector('.requirement-scope > .scope-check input')
+        expect(consent.checked).to.equal(false)
+        expect(writes).to.be.empty
+        expect(wrapper.text()).not.to.include('本次固定报价 1文')
+        const confirm = () => wrapper.get('.matter-primary-action').element
+        if (lag) {
+          form.querySelector('.requirement-edit-close').click(); await settle()
+          expect(data.budget.value.state).to.equal('IDLE'); expect(confirm().disabled).to.equal(true)
+          expect(counts()).to.deep.equal([2, 1, 1]); expect(writes).to.be.empty
+          changeSupply(after); await wrapper.get('.matter-recommend-again').trigger('click'); await settle()
+        } else {
+          expect(counts()).to.deep.equal([2, 2, 2])
+          consent.click(); await Vue.nextTick(); form.querySelector('.requirement-edit-save').click(); await settle()
+          expect(writes).to.have.length(1); expect(writes[0].body.expectedTaskVersion).to.equal('1')
+          expect(writes[0].body.scopeConfirmation).to.deep.equal(view.confirmedScope)
+          if (outcome === 'lost') {
+            expect(confirm().disabled).to.equal(true)
+            Array.from(form.querySelectorAll('button')).find(b => b.textContent === '查询保存结果').click(); await settle()
+            expect(reads).to.deep.equal([undefined, writes[0].key]); expect(writes).to.have.length(1)
+          }
+        }
+        expect(form.isConnected).to.equal(false)
+        expect(counts()).to.deep.equal([lag ? 3 : 2, 2, 2]); expect(new Set(keys).size).to.equal(2)
+        expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 4文'); expect(confirm().disabled).to.equal(false)
+      } finally {
+        wrapper.unmount(); data.dispose()
+        if (showModal) dialog.showModal = showModal; else delete dialog.showModal
+        if (close) dialog.close = close; else delete dialog.close
+      }
+    }
+    it(`drops the old quote on a newer scope read despite cancellation and detail lag (${layout})`, () => newerScope('cancel'))
+    it(`reprices a newer scope once before an unchanged save (${layout})`, () => newerScope('save'))
+    it(`recovers an unchanged scope receipt without repricing twice (${layout})`, () => newerScope('lost'))
+
     it(`returns from an ineligible pair to the same manual single quote without signing or repricing (${layout})`, async () => {
       const wire = JSON.parse(readFileSync(new URL('./fixtures/billing/hall-supply/pair-both.json', import.meta.url), 'utf8'))
       const calls = [], base = `/tasks/${wire.task.id}/team`

@@ -416,7 +416,7 @@
             :task-budget="budget"
             @request-budgets="requestBudgets"
             @clear-budget="clearBudget"
-            @refresh-recommendation="loadTaskRecommendations(selectedTask, { refresh: true })"
+            @refresh-recommendation="loadTaskRecommendations($event ?? selectedTask, { refresh: true, minimumTaskVersion: $event?.taskVersion })"
             @requirement-saved="handleRequirementSaved"
             :assignee-candidates="assigneeCandidates"
             :candidates-task-id="candidatesTaskId"

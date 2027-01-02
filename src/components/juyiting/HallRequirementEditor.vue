@@ -5,6 +5,7 @@
   <Teleport to="body">
     <dialog v-if="dialogOpen" ref="dialog" class="requirement-edit-dialog" :aria-label="dialogTitle" @cancel.prevent="close">
       <header><h3>{{ dialogTitle }}</h3><button type="button" class="requirement-edit-close" aria-label="关闭编辑" title="关闭编辑" :disabled="busy" @click="close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button></header>
+      <p v-if="newerVersion" class="requirement-edit-hint" role="status">需求已更新，请核对最新内容。</p>
       <label v-if="lastField === 'title' || lastField === 'description'">{{ lastField === 'title' ? '事项标题' : '需求描述' }}
         <input v-if="lastField === 'title'" ref="field" v-model="title" maxlength="200" :disabled="blocked" />
         <textarea v-else ref="field" v-model="description" rows="4" maxlength="20000" :disabled="blocked" />
@@ -20,7 +21,7 @@
           :disabled="blocked"
         />
       </component>
-      <p v-if="direct && snapshot?.scopeOptions?.length" class="requirement-edit-hint">保存后重新报价，不会开始办理。</p>
+      <p v-if="direct && snapshot?.scopeOptions?.length" class="requirement-edit-hint">交付范围变化后重新报价，不会开始办理。</p>
       <p v-else-if="!direct && snapshot?.confirmedScope" class="requirement-edit-hint">此事项已有确认范围。正文或资料变化时，未重新确认的范围将失效。</p>
       <p v-else-if="!direct" class="requirement-edit-hint">内容变化后重新推荐承办，不会自动开始办理。</p>
       <p v-if="error" class="requirement-edit-error" role="alert" tabindex="-1">{{ error }}</p>
@@ -40,7 +41,8 @@ import HallMaterialPicker from './HallMaterialPicker.vue'
 import HallRequirementScopeFields from './HallRequirementScopeFields.vue'
 import { scopeDraft, buildScopeConfirmation } from '@/composables/juyiting/requirementScope.js'
 const props = defineProps({ task: { type: Object, required: true }, resourceNames: { type: Array, default: () => [] }, enabled: Boolean, identityScope: { type: String, default: '' }, identityEpoch: { type: [Number, String], default: 0 } })
-const emit = defineEmits(['saved', 'busy', 'scope-notice'])
+const emit = defineEmits(['saved', 'busy', 'scope-notice', 'newer-version'])
+const newerVersion = ref(false)
 const picker = ref(null), dialog = ref(null), field = ref(null), dialogOpen = ref(false), lastField = ref('title')
 const title = ref(''), description = ref(''), materials = ref([])
 const scopeModel = ref(scopeDraft()), scopeIssue = ref(null)
@@ -55,7 +57,11 @@ watch([title, description, materials], () => { scopeModel.value.confirmed = fals
 let returnFocus = () => null
 const { snapshot, busy, error, pending, blocked, load, save, check } = useHallRequirementEdit({
   agentApi, task: () => props.task, identity: () => `${props.identityScope}\u0000${props.identityEpoch}`,
-  enabled: () => props.enabled, onSaved: value => emit('saved', value)
+  enabled: () => props.enabled, onSaved: value => emit('saved', value),
+  onNewerVersion: version => {
+    newerVersion.value = true
+    emit('newer-version', version)
+  }
 })
 watch(blocked, value => emit('busy', value), { flush: 'sync' })
 watch([() => props.identityScope, () => props.identityEpoch, () => props.task.id, () => props.enabled], () => {
@@ -83,6 +89,7 @@ const open = async (name, resolveTrigger) => {
   returnFocus = typeof resolveTrigger === 'function' ? resolveTrigger : () => trigger
   if (pending.value) { await showDialog(); return }
   emit('scope-notice', '')
+  newerVersion.value = false
   lastField.value = name
   if (!await load(direct.value || name === 'description')) return
   if (direct.value) {
