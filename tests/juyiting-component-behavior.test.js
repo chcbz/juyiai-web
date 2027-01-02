@@ -5248,17 +5248,25 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
       const read = () => JSON.parse(readFileSync(new URL('./fixtures/billing/hall-supply/two-installed.json', import.meta.url), 'utf8'))
       const both = read(), taskId = both.task.id, sent = []
       const [a, b] = both.quotes.data.quotes
+      const api = createApi('/agent'), authStore = { authorizationGeneration: 1, token: async () => 'synthetic-test-only' }
+      const rejection = JSON.parse(readFileSync(new URL('./fixtures/billing/point-not-ready.json', import.meta.url), 'utf8'))
+      const scope = createHydratedIdentityScope({ id: 'owner-a', tenantId: 'tenant-a' }, 'client-a')
+      const storage = window.localStorage, store = createPointAndStartIntentStore({ storage, scope, taskId })
+      const checks = [], savedFetch = globalThis.fetch
       const pointApi = {
-        get: async url => url.endsWith('/requirements/current')
-          ? { taskId, taskVersion: '1', requirementRevision: '2', title: '核对活动通知', description: null, contentSha256: 'a'.repeat(64), source: 'SCOPED' }
-          : both.task,
-        create: async (url, body, options) => {
-          sent.push({ url, body, key: options.headers['Idempotency-Key'] })
-          throw Object.assign(new Error('not ready'), { status: 409, code: 'TASK_DELIBERATION_NOT_READY' })
-        }
+        get: async (url, query, options) => {
+          if (url.endsWith('/requirements/current')) return { taskId, taskVersion: '1', requirementRevision: '2', title: '核对活动通知',
+            description: null, contentSha256: 'a'.repeat(64), source: 'SCOPED' }
+          if (url.endsWith('/request')) {
+            checks.push({ url, key: options.headers['Idempotency-Key'] })
+            throw Object.assign(new Error('not found'), { status: 404, code: 'ASSIGNMENT_OPERATION_UNAVAILABLE' })
+          }
+          return both.task
+        },
+        create: (url, body, options) => api.create(url, body, { ...options, authStore, rum: false })
       }
       const { task, data, wrapper, counts, changeSupply } = await pendingHall(layout, both, false, pointApi)
-      const click = async control => { await control.trigger('click'); await flushPromises(); await Vue.nextTick() }
+      const click = async control => { await control.trigger('click'); await new Promise(resolve => setImmediate(resolve)); await Vue.nextTick() }
       const confirm = () => wrapper.get('.matter-primary-action')
       const retry = () => wrapper.get('.matter-recommend-again')
       const choose = async name => {
@@ -5273,6 +5281,15 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
         expect(wrapper.findAll('.matter-recommend-again')).to.have.length(1)
       }
       try {
+        expect(store.read().state).to.equal('ABSENT')
+        globalThis.fetch = async (url, config) => {
+          const requestId = config.headers['X-Request-Id']
+          sent.push({ url, body: JSON.parse(config.body).data, key: config.headers['Idempotency-Key'] })
+          // A real business refusal twice, then the same code on an unrelated request is not a receipt.
+          const response = sent.length === 3 ? rejection : { ...rejection, requestId }
+          return new Response(JSON.stringify(response), { status: 409,
+            headers: { 'content-type': 'application/json', 'x-request-id': requestId } })
+        }
         await flushPromises(); await wrapper.vm.$.setupState.openPendingTaskDetail(task); await flushPromises()
         const quotes = data.budget.value.quotesByAgentId
         expect(confirm().text()).to.include('Agent-a')
@@ -5303,7 +5320,19 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
         expect(sent.map(s => s.body.targetAgentId)).to.deep.equal([a.agentId, b.agentId, a.agentId])
         expect(sent.map(s => s.body.quoteId)).to.deep.equal([a.quoteId, b.quoteId, a.quoteId])
         expect(new Set(sent.map(s => s.key)).size).to.equal(3)
-      } finally { wrapper.unmount(); data.dispose() }
+        expect(sent.every(s => s.url.endsWith(`/agent/tasks/${taskId}/point-and-deliberate`))).to.equal(true)
+        expect(wrapper.get('.matter-send-status').text()).to.include('请先查询')
+        expect(wrapper.text()).not.to.include('本次未预占费用')
+        expect(wrapper.find('.matter-primary-action').exists()).to.equal(false)
+        expect(store.read().record.key).to.equal(sent[2].key)
+        await click(wrapper.get('.matter-send-actions button'))
+        expect(checks).to.deep.equal([{ url: `/tasks/${taskId}/point-and-deliberate/request`, key: sent[2].key }])
+        expect(sent).to.have.length(3); expect(store.read().record.key).to.equal(sent[2].key)
+        expect(wrapper.text()).not.to.include('本次未预占费用')
+      } finally {
+        globalThis.fetch = savedFetch; wrapper.unmount(); data.dispose()
+        if (sent.some(s => s.key === store.read().record?.key)) storage.removeItem(`cyf.juyiting.point-and-start.v1.${encodeURIComponent(scope)}.${taskId}`)
+      }
     })
 
     it(`prefers a ready offer over unavailable but allows offline and busy offers (${layout})`, async () => {
