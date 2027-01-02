@@ -275,7 +275,7 @@
                           <small>{{ assigneeProviderText(agent) }} · {{ assigneeAvailabilityText(agent, true) }}</small>
                           <small v-for="hit in agent.recommendationEvidence" :key="hit.id">{{ hit.label }}</small>
                           <small v-if="!manualOnly && !sharedNoMatch && agent.recommendationReason">{{ agent.recommendationReason }}</small>
-                          <small v-if="currentBudget?.state === 'READY' && !isFundedTask(detailTask) && !sharedCapabilityMismatch && !agent.supplyChanged">{{ taskQuoteText(currentBudget.quotesByAgentId.get(agent.agentId)) }}</small>
+                          <small v-if="currentBudget?.state === 'READY' && !isFundedTask(detailTask) && !sharedCapabilityMismatch && !agent.supplyChanged">{{ quoteRetired(agent.agentId) ? '需重新取价' : taskQuoteText(currentBudget.quotesByAgentId.get(agent.agentId)) }}</small>
                         </span>
                         <span class="matter-candidate-check" aria-hidden="true">{{ matterAgent?.agentId === agent.agentId ? '✓' : '' }}</span>
                       </button>
@@ -956,7 +956,7 @@ const currentBudget = computed(() => props.taskBudget.idsKey === budgetSetKey.va
 const allQuotesUnavailable = computed(() => currentBudget.value?.state === 'READY' && budgetIds.value.length > 0 &&
   budgetIds.value.every(id => currentBudget.value.quotesByAgentId.get(id)?.state === 'UNAVAILABLE'))
 const confirmAgentLabel = computed(() => {
-  if (assigneeUnavailable.value || allQuotesUnavailable.value) return '暂不能确认承办'
+  if (assigneeUnavailable.value || allQuotesUnavailable.value || quoteRetired(budgetTarget.value)) return '暂不能确认承办'
   return matterAgent.value ? `确认由${agentDisplayName(matterAgent.value)}承办` : '请选择承办人'
 })
 // A failed search says nothing about a candidate's abilities or their independent quote.
@@ -975,7 +975,9 @@ const refreshAssignees = () => {
   scopeNotice.value = ''
   emit('refresh-recommendation')
 }
-const selectedQuote = computed(() => matterAgent.value?.supplyChanged ? null : currentBudget.value?.quotesByAgentId?.get(budgetTarget.value) ?? null)
+const quoteRetired = id => currentBudget.value?.retired?.has(id)
+const selectedQuote = computed(() => matterAgent.value?.supplyChanged || quoteRetired(budgetTarget.value)
+  ? null : currentBudget.value?.quotesByAgentId?.get(budgetTarget.value) ?? null)
 watch(matterAgent, (agent, previous) => {
   if (!agent && previous) matterCandidateExpansion.value = null
 })
@@ -994,6 +996,7 @@ const quoteMessage = computed(() => {
   if (!budgetIds.value.length) return ''
   if (budgetStatusText.value) return budgetStatusText.value
   if (matterAgent.value?.supplyChanged) return '请重新推荐或更换承办人。'
+  if (quoteRetired(budgetTarget.value)) return '人选已恢复，请重新取价。'
   if (budgetTarget.value) return taskQuoteText(selectedQuote.value)
   if (sharedCapabilityMismatch.value) return '当前候选人均暂不能承办'
   if (currentBudget.value?.state === 'READY') {

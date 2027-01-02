@@ -118,7 +118,10 @@ export const useHallData = ({
     if (selectedTask.value?.id !== taskId || selectedTask.value.taskVersion !== taskVersion) return
     const states = new Map(items.map(agent => [agent.agentId, agent.availability]))
     for (const id of new Set([...candidateIds.value, ...recommendedIds.value])) {
-      if (more && !states.has(id)) continue
+      if (!states.has(id)) {
+        if (more) continue
+        retireQuote(id)
+      }
       if (!states.has(id) || states.get(id) === 'unavailable') changedSupply.value.add(id)
       else changedSupply.value.delete(id)
     }
@@ -161,7 +164,7 @@ export const useHallData = ({
   let recommendationEpoch = 0
   let recommendationRequest = null
   const identityFingerprint = () => `${toValue(authorizationGeneration)}\u0000${toValue(identityScope)}`
-  const { budget, requestBudgets, clearBudget, rejectBudgetQuote, candidatesRechecked } = useHallTaskBudget({ api: agentApi, getTask: () => selectedTask.value,
+  const { budget, requestBudgets, clearBudget, retireQuote, rejectBudgetQuote, candidatesRechecked } = useHallTaskBudget({ api: agentApi, getTask: () => selectedTask.value,
     identity: identityFingerprint, eligible: (task, agent) => !pendingDetailVersion && canAssign(task, agent), refreshDetail: task => loadTaskDetail(task) })
   const queryFingerprint = () => `${identityFingerprint()}\u0000${taskAgentFilter.value}\u0000${taskKeyword.value}`
   const invalidateRecommendation = () => {

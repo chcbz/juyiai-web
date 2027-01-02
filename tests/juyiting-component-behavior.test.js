@@ -2334,6 +2334,26 @@ describe('JuyiHall component behavior', () => {
     } finally { wrapper.unmount(); data.dispose() }
   })
 
+  it('keeps a withdrawn quote retired through an in-flight failure and same-key replay, not a new price request', async () => {
+    const task = { id: 'same-roster', taskVersion: '1' }, keys = []
+    const prices = useHallTaskBudget({ getTask: () => task, eligible: () => true, identity: () => 'buyer',
+      api: { create: async (url, body, { headers }) => {
+        keys.push(headers['Idempotency-Key'])
+        if (keys.length === 1) throw new Error('lost')
+        return { taskId: task.id, taskVersion: task.taskVersion, observedAt: 1, quotes: [{ ...syntheticTaskQuote(), agentId: 'a1' }] }
+      } } })
+    const pending = prices.requestBudgets(task, ['a1'])
+    prices.retireQuote('a1'); await pending
+    expect(prices.budget.value.state).to.equal('ERROR')
+    await prices.requestBudgets(task, ['a1'], 'retry')
+    expect(prices.budget.value.state).to.equal('READY')
+    expect(prices.budget.value.retired.has('a1')).to.equal(true)
+    await prices.requestBudgets(task, ['a1'], 'renew')
+    expect(keys[0]).to.equal(keys[1]).and.not.equal(keys[2])
+    expect(prices.budget.value.state).to.equal('READY')
+    expect(prices.budget.value.retired.size).to.equal(0)
+  })
+
   it('renews an entirely mismatched roster only on demand, then uses the new quote without assigning', async () => {
     const task = { id: 'same-roster', status: 'open', taskVersion: '1' }
     const agents = ['甲', '乙'].map((displayName, i) => ({ agentId: `a${i}`, displayName, recommendationEvidence: [] }))
@@ -5058,7 +5078,7 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
         const snapshot = { taskId: task.id, taskVersion: task.taskVersion, items: [b], more: false }
         data.reconcileAssignees({ ...snapshot, taskVersion: '0' }); await Vue.nextTick()
         expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(false)
-        data.reconcileAssignees(snapshot); await Vue.nextTick()
+        data.reconcileAssignees({ ...snapshot, items: [{ ...a, availability: 'unavailable' }, b] }); await Vue.nextTick()
         expect(wrapper.get('.matter-assignee-row').text()).to.include(a.displayName)
         expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(true)
         data.reconcileAssignees({ ...snapshot, items: [a, b] }); await Vue.nextTick()
@@ -5082,7 +5102,13 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
         await refresh({ items: [a], nextAfterAgentId: null }); check(true)
         await refresh(null); check(true)
         await refresh({ items: [a], nextAfterAgentId: a.agentId }); check(true)
-        await refresh(wire.candidates.data); check(false)
+        const checkRetired = () => {
+          expect(wrapper.get('.matter-assignee-row').text()).to.include(b.displayName)
+          expect(wrapper.get('.matter-quote').text()).to.include('人选已恢复，请重新取价。')
+          expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(true)
+          expect(wrapper.get('.matter-quote button').text()).to.equal('重新取价')
+        }
+        await refresh(wire.candidates.data); checkRetired()
         await refresh({ items: [{ ...b, availability: 'unavailable' }], nextAfterAgentId: b.agentId }); check(true)
         await wrapper.get('section.team header button:first-child').trigger('click'); await flushPromises(); check(true)
         await wrapper.get('.matter-agent-toggle').trigger('click')
@@ -5090,8 +5116,10 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
         expect(cards.find(c => c.text().includes(b.displayName)).text()).not.to.include('本次固定报价')
         expect(cards.find(c => c.text().includes(a.displayName)).text()).to.include('本次固定报价 7文')
         expect(counts()).to.deep.equal([1, 1, 1])
-        await wrapper.get('.matter-recommend-again').trigger('click'); await flushPromises(); check(false)
+        await wrapper.get('.matter-recommend-again').trigger('click'); await flushPromises(); checkRetired()
         expect(counts()).to.deep.equal([2, 2, 1])
+        await wrapper.get('.matter-quote button').trigger('click'); await flushPromises(); check(false)
+        expect(counts()).to.deep.equal([2, 2, 2])
       } finally { wrapper.unmount(); data.dispose() }
     })
 

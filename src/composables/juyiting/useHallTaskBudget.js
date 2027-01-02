@@ -12,6 +12,9 @@ export function useHallTaskBudget ({ api, getTask, identity, eligible, refreshDe
     controller = null
     budget.value = { state: 'IDLE' }
   }
+  // A confirmed withdrawal outlives the response, even across a same-key retry.
+  // Retire only this provider's price, keeping the rest of the batch intact.
+  const retireQuote = agentId => budget.value.retired?.add(agentId)
   // Keep the candidate intent for explicit renewal, but never reuse the rejected batch.
   function rejectBudgetQuote (agentId, quote) {
     const batch = budget.value
@@ -45,13 +48,13 @@ export function useHallTaskBudget ({ api, getTask, identity, eligible, refreshDe
     if (mode === 'renew' && !['READY', 'STALE', 'REJECTED', 'RECHECKED'].includes(budget.value.state)) return
     if (mode !== 'retry') {
       clearBudget()
-      intent = { key, requestId: resolveRequestId(), idempotencyKey: resolveRequestId() }
+      intent = { key, retired: new Set(), requestId: resolveRequestId(), idempotencyKey: resolveRequestId() }
     }
     const original = intent, own = new AbortController()
     controller = own
     const current = () => intent === original && !own.signal.aborted && identity() === scope &&
       recommendationTaskKey(task) === recommendationTaskKey(getTask())
-    const show = (state, quotesByAgentId = new Map()) => { budget.value = { state, scope, idsKey: JSON.stringify(ids), taskId: task.id, taskVersion: task.taskVersion, quotesByAgentId } }
+    const show = (state, quotesByAgentId = new Map()) => { budget.value = { state, scope, retired: original.retired, idsKey: JSON.stringify(ids), taskId: task.id, taskVersion: task.taskVersion, quotesByAgentId } }
     show('LOADING')
     try {
       const result = await api.create(`/tasks/${encodeURIComponent(task.id)}/quotes`, { expectedTaskVersion: task.taskVersion, agentIds: ids }, {
@@ -80,5 +83,5 @@ export function useHallTaskBudget ({ api, getTask, identity, eligible, refreshDe
       else show([401,403].includes(e?.status) ? 'INACCESSIBLE' : 'ERROR')
     } finally { if (controller === own) controller = null }
   }
-  return { budget, requestBudgets, clearBudget, rejectBudgetQuote, candidatesRechecked }
+  return { budget, requestBudgets, clearBudget, retireQuote, rejectBudgetQuote, candidatesRechecked }
 }
