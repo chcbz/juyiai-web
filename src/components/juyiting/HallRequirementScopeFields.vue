@@ -44,7 +44,7 @@
               @input="changeValue(index, path, $event.target.value)"
             />
             <span v-if="fieldError(item, path)" role="alert">{{ issue.message }}</span>
-            <small v-if="definition.min != null">允许范围：{{ definition.min }} — {{ definition.max }}</small>
+            <small v-else-if="definition.min != null">允许范围：{{ definition.min }} — {{ definition.max }}</small>
             <small v-if="definition.maxLength != null">最多 {{ definition.maxLength }} 字符</small>
           </label>
           <div v-if="attachments.length" class="scope-choices"><span>使用哪些资料？</span>

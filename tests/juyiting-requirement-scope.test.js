@@ -90,6 +90,34 @@ describe('published delivery scope form and actual edit consumer', () => {
     expect(writes[0].scopeConfirmation.workItems[0]).to.deep.include({ parameters: {}, deliverables: {}, inputRefs: [], dependsOn: [] })
     expect(wrapper.emitted('saved')).to.have.length(1)
   })
+  it('keeps out-of-range input in focus without saving and requires consent after correction', async () => {
+    const writes = []
+    const Editor = compile('HallRequirementEditor', { ...scopeHelpers, agentApi: { get: async () => initial(), put: async (...args) => writes.push(args) },
+      useHallRequirementEdit, requirementPickerMaterials, HallMaterialPicker: { render: () => null }, HallRequirementScopeFields: ScopeFields })
+    wrapper = mount(Editor, { props: { task: { id: '1' }, enabled: true }, attachTo: document.body })
+    await wrapper.vm.open('scope'); await flushPromises()
+    const root = document.querySelector('dialog')
+    root.querySelector('.scope-only button').click(); await Vue.nextTick()
+    const quantity = root.querySelector('fieldset input:not([type=checkbox])')
+    const consent = root.querySelector('.requirement-scope > .scope-check input')
+    const save = root.querySelector('.requirement-edit-save')
+    for (const value of ['0', '10001', '10000']) {
+      quantity.value = value; quantity.dispatchEvent(new window.Event('input')); await Vue.nextTick()
+      expect(consent.checked).to.equal(false)
+      expect(save.disabled).to.equal(true)
+      expect(root.querySelector('[role=alert]')).to.equal(null)
+      expect(quantity.nextElementSibling.textContent).to.equal('允许范围：1 — 10000')
+      if (value === '10000') break
+      consent.click(); await Vue.nextTick(); save.click(); await flushPromises()
+      expect(document.activeElement).to.equal(quantity)
+      expect(quantity.getAttribute('aria-invalid')).to.equal('true')
+      expect(quantity.value).to.equal(value)
+      expect(quantity.nextElementSibling.textContent).to.equal('请填写 1 至 10000 之间的数值。')
+      expect(quantity.parentElement.querySelector('small')).to.equal(null)
+      expect(root.querySelector('textarea').value).to.equal(initial().description)
+    }
+    expect(writes).to.deep.equal([])
+  })
   it('respects prior criteria, does not copy titles, truncate text or seed ordinary description edits', async () => {
     let view
     const Editor = compile('HallRequirementEditor', { ...scopeHelpers, agentApi: { get: async () => view }, useHallRequirementEdit, requirementPickerMaterials,
@@ -277,6 +305,28 @@ describe('published delivery scope form and actual edit consumer', () => {
     expect(() => scopeHelpers.buildScopeConfirmation(missing, initial().scopeOptions, initial().attachments)).to.throw('请填写')
     const forward = draft(); forward.items[0].dependsOn = ['unknown']
     expect(() => scopeHelpers.buildScopeConfirmation(forward, initial().scopeOptions, initial().attachments)).to.throw('先前')
+  })
+  it('checks inclusive published bounds without rounding integers or signed decimals', () => {
+    const { scopeOptions, attachments } = initial()
+    const model = draft(), path = 'parameters.quantity'
+    const build = value => {
+      model.items[0].values[path] = value
+      return scopeHelpers.buildScopeConfirmation(model, scopeOptions, attachments)
+    }
+    for (const [type, min, max, below, above] of [
+      ['INTEGER', '9007199254740993', '9007199254740996', '9007199254740992', '9007199254740997'],
+      ['DECIMAL', '-0.12', '2.3', '-0.120000000000000001', '2.300000000000000001']
+    ]) {
+      scopeOptions[0].fields[path] = { type, unit: 'unit/items', required: false, min, max }
+      for (const value of [below, above]) {
+        expect(() => build(value)).to.throw(`请填写 ${min} 至 ${max} 之间的数值。`).that.includes({ itemId: model.items[0].itemId, path })
+      }
+      for (const value of [min, max]) expect(build(value).workItems[0].parameters.quantity.value).to.equal(value)
+      expect(build('').workItems[0].parameters).not.to.have.property('quantity')
+    }
+    expect(build('-0.0100').workItems[0].parameters.quantity.value).to.equal('-0.01')
+    model.confirmed = false
+    expect(build('100')).to.equal(undefined)
   })
   it('preserves all declared scalar kinds and distinguishes empty text from an absent required field', () => {
     const options = initial().scopeOptions

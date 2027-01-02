@@ -48,6 +48,13 @@ function declaredValue (field, value) {
     return null
   }
   const scalar = scopeScalar(field.type, field.unit, value)
+  if (field.type === 'INTEGER' || field.type === 'DECIMAL') {
+    // Align decimal places before comparing: Number can round a value onto the boundary.
+    const parts = [scalar.value, field.min, field.max].map(v => v.split('.'))
+    const scale = Math.max(...parts.map(([, fraction = '']) => fraction.length))
+    const [amount, min, max] = parts.map(([whole, fraction = '']) => BigInt(whole + fraction.padEnd(scale, '0')))
+    if (amount < min || amount > max) throw new Error(`请填写 ${field.min} 至 ${field.max} 之间的数值。`)
+  }
   if (field.type === 'ENUM' && !field.values.includes(value)) throw new Error('请选择声明中的有效取值。')
   if (field.type === 'TEXT' && [...value].length > field.maxLength) throw new Error('交付文本超过声明长度。')
   return scalar

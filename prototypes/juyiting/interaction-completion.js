@@ -804,7 +804,7 @@ function matterScopeEditor(task,direct){
  const content=unavailable?`<p role="status" tabindex="-1">${unavailable}${direct?'':'仍可保存需求。'}</p>`:`
   ${choice}
   <div data-scope-extra hidden>
-   <label data-scope-volume hidden>交付字数<input data-scope-quantity inputmode="numeric" value="${esc(prior?.quantity||'')}" placeholder="填写字数"></label>
+   <label data-scope-volume hidden>交付字数<input data-scope-quantity inputmode="numeric" value="${esc(prior?.quantity||'')}" placeholder="填写字数"><small>允许范围：1 — 10000</small></label>
    ${files?`<fieldset><legend>使用哪些资料？</legend>${files}</fieldset>`:''}
    <label>验收要求<textarea data-scope-acceptance maxlength="20000" rows="2" placeholder="怎样算完成？">${esc(acceptance)}</textarea></label>
    <label class="scope-tick scope-consent"><input type="checkbox" data-scope-consent><span>我已核对，按此范围估价</span></label>
@@ -845,6 +845,7 @@ function openMatterRequirementEditor(field){
   if(direct)save.disabled=!consent?.checked;
   $('[data-edit-error]',d).hidden=true;
   $('[aria-invalid=true]',d)?.removeAttribute('aria-invalid');
+  const range=$('[data-scope-volume] small',d);if(range)range.hidden=false;
  };
  if(select)select.value=task.confirmedScope?.capability||'';
  if(select?.matches('button'))select.addEventListener('click',event=>{event.stopPropagation();select.value=select.value?'':'compare';sync();});
@@ -855,6 +856,7 @@ function saveMatterRequirementEditor(t){
  const d=t.closest('dialog'),edit=d?.requirementEdit;if(!edit)return;
  const error=$('[data-edit-error]',d),fail=(message,field)=>{
   if(field){field.setAttribute('aria-invalid','true');field.after(error);}
+  if(field?.matches('[data-scope-quantity]'))$('[data-scope-volume] small',d).hidden=true;
   error.hidden=false;error.textContent=message;
   (field||error).focus({preventScroll:true});(field||error).scrollIntoView({block:'center'});
  };
@@ -867,7 +869,10 @@ function saveMatterRequirementEditor(t){
  if(consent?.checked){
   const capability=$('[data-scope-capability]',d).value,count=$('[data-scope-quantity]',d),criteria=$('[data-scope-acceptance]',d);
   const quantity=$('[data-scope-volume]',d).hidden?null:count.value;
-  if(quantity!==null&&!/^[1-9][0-9]*$/.test(quantity))return fail('请填写交付字数。',count);
+  if(quantity!==null){
+   if(!/^-?(0|[1-9][0-9]*)$/.test(quantity))return fail('请填写交付字数。',count);
+   if(BigInt(quantity)<1n||BigInt(quantity)>10000n)return fail('请填写 1 至 10000 之间的数值。',count);
+  }
   if(!criteria.value.trim())return fail('请填写验收要求。',criteria);
   const files=$$('[data-scope-file]:checked',d).map(file=>file.value);
   edit.task.confirmedScope={capability,quantity,files,acceptance:criteria.value.trim(),offline:true};
