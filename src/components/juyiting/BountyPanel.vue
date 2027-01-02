@@ -250,7 +250,7 @@
 
                     <div class="recommendation-status" role="status">
                       <span v-if="recommendationState.state === 'LOADING'" class="recommendation-spinner" aria-hidden="true" />
-                      <span>{{ recommendationStateText(recommendationState.state) }}</span>
+                      <span>{{ recommendationStateText(recommendationState) }}</span>
                     </div>
                     <p v-if="recommendationState.state === 'LOADING'" class="recommendation-hint">推荐期间仍可手动选择承办人。</p>
                     <button v-if="recommendationState.state !== 'LOADING'" ref="recommendAgainButton" type="button" class="matter-recommend-again"
@@ -480,7 +480,7 @@
 
                 <div class="recommendation-status" role="status">
                       <span v-if="recommendationState.state === 'LOADING'" class="recommendation-spinner" aria-hidden="true" />
-                      <span>{{ recommendationStateText(recommendationState.state) }}</span>
+                      <span>{{ recommendationStateText(recommendationState) }}</span>
                     </div>
                     <p v-if="recommendationState.state === 'LOADING'" class="recommendation-hint">推荐期间仍可手动选择承办人。</p>
                 <button type="button" :disabled="recommendationRetryBusy" @click="refreshAssignees">重新推荐</button>
@@ -558,7 +558,7 @@
 <script setup>
 import HallTeamDelivery from './HallTeamDelivery.vue'
 import { canRenewUnavailableQuote, isCapabilityMismatch, isAvailableTaskQuote, taskQuoteText } from '../../composables/juyiting/hallAssigneeRecommendation.js'
-const recommendationStateText = state => ({
+const recommendationStateText = ({ state, unverified }) => unverified ? '名单未能核实，请重新推荐。' : ({
   IDLE: '可以选择一位好汉来承办。', LOADING: '正在为你挑选合适的好汉…',
   READY: '推荐已备好，看看哪位更合适。',
   DEGRADED: '部分推荐依据暂不可用，仍可查看候选并手动选择。',

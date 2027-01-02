@@ -429,7 +429,12 @@ describe('team-2 actual page consumers', () => {
   async function openOrder (pages, post = () => { throw missing() }) {
     const calls = [], writes = []
     const api = {
-      get: async (url, params) => { calls.push(params); return pages.shift() },
+      get: async (url, params) => {
+        calls.push(params)
+        const page = pages.shift()
+        if (page instanceof Error) throw page
+        return page
+      },
       execute: async req => {
         if (req.method === 'POST') { writes.push(req.data); return post(req) }
         return envelope(mandateOptions)
@@ -698,10 +703,43 @@ describe('team-2 actual page consumers', () => {
       expect(calls).to.deep.equal(Array.from({ length: 4 }, () => ({ pageSize: 50 })))
     } finally { wrapper.unmount() }
   })
+  for (const failure of ['refused', 'invalid', 'overlap']) {
+    it(`discards an unverified page chain and restores manual choices only after a fresh read (${failure})`, async () => {
+      const bad = failure === 'refused' ? Object.assign(new Error('private'), { status: 403 })
+        : failure === 'invalid' ? null : peoplePage([candidates[0], third])
+      const { wrapper, writes, calls, click, ids } = await openOrder([
+        peoplePage(candidates, 'a1'), bad, peoplePage([candidates[1]], 'a1'), peoplePage([candidates[0]])
+      ])
+      try {
+        await click('手动选人')
+        const [, source, lead, helper] = wrapper.findAll('select')
+        await source.setValue('0'); await lead.setValue('a0'); await helper.setValue('a1')
+        await click('加载更多可接单好汉')
+        expect(ids()).to.be.empty
+        expect(wrapper.text()).to.include('名单未能核实').and.not.include('private')
+        expect(lead.element.selectedOptions[0].textContent).to.equal('待加载')
+        expect(wrapper.get('button.primary').element.disabled).to.equal(true)
+        await wrapper.get('form').trigger('submit'); await flushPromises()
+        expect(calls).to.have.length(2)
+        await click('重新加载人选')
+        expect(ids()).to.deep.equal(['a1'])
+        expect(wrapper.get('button.primary').element.disabled).to.equal(true)
+        await click('加载更多可接单好汉')
+        expect(calls.map(p => p.afterAgentId)).to.deep.equal([undefined, 'a1', undefined, 'a1'])
+        expect([source, lead, helper].map(s => s.element.value)).to.deep.equal(['0', 'a0', 'a1'])
+        expect(wrapper.get('button.primary').element.disabled).to.equal(false)
+        expect(writes).to.be.empty
+      } finally { wrapper.unmount() }
+    })
+  }
   it('waits for the final page after a failed read, keeps valid checks and retires the old authorization', async () => {
-    const pages = [peoplePage([...candidates, third]), peoplePage([candidates[0]], 'a0'), null, peoplePage([candidates[1]])]
+    const pages = [peoplePage([...candidates, third]), peoplePage([candidates[0]], 'a0'), Object.assign(new Error(), { status: 503 }), peoplePage([candidates[1]])]
     const posts = []
-    const api = { get: async () => pages.shift(), execute: async req => {
+    const api = { get: async () => {
+      const page = pages.shift()
+      if (page instanceof Error) throw page
+      return page
+    }, execute: async req => {
       if (req.method === 'GET') return envelope(mandateOptions)
       posts.push(req.data)
       const result = req.url.endsWith('/mandate-previews') ? scopePreview(req.data) : feeQuote(req.data)
@@ -722,7 +760,7 @@ describe('team-2 actual page consumers', () => {
       expect(wrapper.text()).to.include('未能读取')
       await wrapper.get('form').trigger('submit'); await flushPromises()
       expect(posts).to.have.length(2)
-      await click('加载更多可接单好汉')
+      await click('重试加载更多')
       expect(wrapper.text()).to.include('协办').and.include('已移除').and.include('重新预览')
       expect(wrapper.get('input[value="a1"]').element.checked).to.equal(true)
       expect(wrapper.get('input[value="a0"]').element.checked).to.equal(false)

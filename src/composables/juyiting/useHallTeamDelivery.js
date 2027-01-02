@@ -1,6 +1,6 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { agentApi, chatApi } from '../useHttp.js'
-import { assigneePage } from './hallAssigneeCandidates.js'
+import { assigneePage, transientAssigneeFailure } from './hallAssigneeCandidates.js'
 import { reviewId, reviewVersion } from './hallDeliveryReviewIntent.js'
 import { priced, teamErrors, teamRejection } from './hallTeamDelivery.js'
 import { useTaskEventStream } from './useTaskEventStream.js'
@@ -192,13 +192,21 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
       const raw = await api.get(`/tasks/${enc(taskId)}/assignee-candidates`, { pageSize: 50, ...(cursor ? { afterAgentId: cursor } : {}) },
         { autoLoading: false, needAuth: true, signal: controller.signal })
       if (!valid()) return
-      const page = assigneePage(raw, cursor)
+      const page = assigneePage(raw, cursor, candidates.value)
       if (!page) invalid()
-      candidates.value = [...new Map([...candidates.value, ...page.items].map(p => [p.agentId, p])).values()]
+      candidates.value = page.items
       after = page.nextAfterAgentId; more.value = Boolean(after)
       candidatesRead?.({ taskId, taskVersion: options.value?.taskVersion, items: candidates.value, more: more.value })
-    } catch { if (valid()) peopleError.value = '未能读取可接单人选，请重试。' }
-    finally { if (valid()) loadingPeople.value = false }
+    } catch (cause) {
+      if (!valid()) return
+      if (transientAssigneeFailure(cause)) {
+        peopleError.value = cursor ? '未能读取更多人选，请重试。' : '未能读取人选，请重试。'
+        return
+      }
+      resetCandidates()
+      peopleError.value = '名单未能核实，请重新加载。'
+      candidatesRead?.({ taskId, taskVersion: options.value?.taskVersion, unverified: true })
+    } finally { if (valid()) loadingPeople.value = false }
   }
   // Store only the lookup coordinates. Never persist an instruction, a file, or a candidate list.
   async function transact (intent, body) {

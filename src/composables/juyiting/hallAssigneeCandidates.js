@@ -9,14 +9,21 @@ export const assigneeSummary = value => {
     typeof value.isMine !== 'boolean' || typeof value.availability !== 'string' || !value.availability) return null
   return Object.freeze({ ...value })
 }
-export const assigneePage = (value, afterAgentId = null) => {
+export const transientAssigneeFailure = cause => [502, 503, 504].includes(cause?.status) ||
+  (cause?.status == null && ['network', 'deadline_exceeded'].includes(cause?.requestErrorClass))
+
+// A cursor chain is one roster. Never merge overlapping pages by replacing a previous person.
+export const assigneePage = (value, afterAgentId = null, previous = []) => {
   if (!value || Object.keys(value).sort().join(',') !== 'items,nextAfterAgentId' || !Array.isArray(value.items) ||
     !(value.nextAfterAgentId === null || exactPointAndStartId(value.nextAfterAgentId))) return null
   const items = value.items.map(assigneeSummary)
-  if (items.some(item => !item) || new Set(items.map(item => item.agentId)).size !== items.length ||
-    items.some(item => item.agentId === afterAgentId) ||
-    (value.nextAfterAgentId !== null && (!items.length || value.nextAfterAgentId !== items.at(-1).agentId))) return null
-  return { items, nextAfterAgentId: value.nextAfterAgentId }
+  const seen = new Set(previous.map(item => item.agentId))
+  for (const item of items) {
+    if (!item || item.agentId === afterAgentId || seen.has(item.agentId)) return null
+    seen.add(item.agentId)
+  }
+  if (value.nextAfterAgentId !== null && value.nextAfterAgentId !== items.at(-1)?.agentId) return null
+  return { items: [...previous, ...items], nextAfterAgentId: value.nextAfterAgentId }
 }
 export const assignedTaskTarget = task => {
   const target = assigneeSummary(task?.assignedTarget)

@@ -41,7 +41,10 @@
         :aria-pressed="mode === m"
         @click="mode = m"
       >{{ label(m) }}</button></div>
-      <p v-if="team.peopleError" role="alert">{{ team.peopleError }}</p>
+      <template v-if="team.peopleError">
+        <p role="alert">{{ team.peopleError }}</p>
+        <button type="button" @click="team.loadCandidates">{{ team.candidates.length ? '重试加载更多' : '重新加载人选' }}</button>
+      </template>
       <p v-else-if="missingChoice && !team.locked" role="alert">{{ team.more ? '请加载更多并核对人选。' : '请核对人选，重新选择缺少的人选。' }}</p>
       <p v-else-if="!team.more && !team.candidates.length">暂无可选人选，请稍后再试。</p>
       <button
@@ -84,7 +87,7 @@
           </label>
         </fieldset>
         <button
-          v-if="team.more"
+          v-if="team.more && !team.peopleError"
           type="button"
           :disabled="team.loadingPeople"
           @click="team.loadCandidates"

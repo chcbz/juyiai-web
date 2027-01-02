@@ -1,7 +1,7 @@
 import { computed, ref, toValue, watch } from 'vue'
 import { parseAssigneeRecommendation, recommendationTaskKey } from './hallAssigneeRecommendation.js'
 import { useHallTaskBudget } from './useHallTaskBudget.js'
-import { assigneePage } from './hallAssigneeCandidates.js'
+import { assigneePage, transientAssigneeFailure } from './hallAssigneeCandidates.js'
 import { pointAndStartLong } from './hallPointAndStartIntent.js'
 import { projectHallTask, validateHallTaskCounts } from './hallTaskPresentation.js'
 
@@ -118,8 +118,18 @@ export const useHallData = ({
   // The team picker reads the same task candidates. A newer page can veto a stale
   // choice, never grant readiness or replace a ranking with a partial list.
   const changedSupply = ref(new Set())
-  const reconcileAssignees = ({ taskId, taskVersion, items, more }) => {
+  const reconcileAssignees = ({ taskId, taskVersion, items, more, unverified }) => {
     if (selectedTask.value?.id !== taskId || selectedTask.value.taskVersion !== taskVersion) return
+    if (unverified) {
+      // A failed read is not a withdrawal. Retire both snapshots, including their in-flight producers.
+      resetCandidates()
+      invalidateRecommendation()
+      recommendationRefresh = null; recommendationPreparation.value = null
+      taskRecommendations.value = { ...taskRecommendations.value, [taskId]: {
+        state: 'STALE', result: null, taskKey: recommendationTaskKey(selectedTask.value), unverified: true
+      } }
+      return
+    }
     const states = new Map(items.map(agent => [agent.agentId, agent.availability]))
     for (const id of new Set([...candidateIds.value, ...recommendedIds.value])) {
       if (!states.has(id)) {
@@ -277,19 +287,15 @@ export const useHallData = ({
         pageSize: 50, ...(after ? { afterAgentId: after } : {})
       }, { autoLoading: false, needAuth: true, signal: own.signal })
       if (!current()) return false
-      const page = assigneePage(raw, after)
+      const page = assigneePage(raw, after, pickerRows.value)
       if (!page) throw new Error('承办候选返回未核对，请刷新')
-      const previous = more ? pickerRows.value : []
-      if (page.items.some(item => previous.some(old => old.agentId === item.agentId))) throw new Error('候选分页已变化，请刷新')
-      pickerRows.value = [...previous, ...page.items]
+      pickerRows.value = page.items
       candidatesTaskId.value = taskId; candidatesNextAfterAgentId.value = page.nextAfterAgentId
       return true
     } catch (cause) {
       if (!current()) return false
       // Only a transient continuation failure leaves the verified prefix and its cursor intact.
-      const transient = [502, 503, 504].includes(cause?.status) ||
-        (cause?.status == null && ['network', 'deadline_exceeded'].includes(cause?.requestErrorClass))
-      if (more && !transient) resetCandidates()
+      if (more && !transientAssigneeFailure(cause)) resetCandidates()
       candidatesError.value = cause?.message || '承办候选暂不可用，请刷新'
       return false
     } finally { if (current()) { candidatesLoading.value = false; candidatesController = null } }

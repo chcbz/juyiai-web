@@ -4793,6 +4793,39 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
   const lexicalOnly = result => Object.assign(result, {
     state: 'DEGRADED', retrievalMode: 'LEXICAL_ONLY', degradedReasons: ['CAPABILITY_VECTOR_INCOMPLETE']
   })
+  it('fences late picker, recommendation and quote responses only for the same unverified order revision', async () => {
+    const wire = JSON.parse(readFileSync(new URL('./fixtures/billing/hall-supply/pair-both.json', import.meta.url), 'utf8'))
+    const { task } = wire, gate = deferred(), signals = []
+    const data = useHallData({ selectedTask: Vue.ref(task), selectedAgent: Vue.ref(null), identityScope: 'owner',
+      authorizationGeneration: 1, normalizeStatus: v => v, log: { warn () {} }, agentApi: {
+        get: async (_, query, options) => {
+          if (query.afterAgentId) { signals.push(options.signal); await gate.promise; return { items: [], nextAfterAgentId: null } }
+          return { ...wire.candidates.data, nextAfterAgentId: wire.candidates.data.items.at(-1).agentId }
+        },
+        create: async (url, body, options) => {
+          signals.push(options.signal); await gate.promise
+          if (url.endsWith('/quotes')) return wire.quotes.data
+          options.onSuccess(wire.recommend.data)
+        }
+      } })
+    try {
+      await flushPromises()
+      const pending = [data.loadAssigneeCandidates({ more: true }), data.loadTaskRecommendations(),
+        data.requestBudgets(task, wire.candidates.data.items.map(a => a.agentId))]
+      const event = { taskId: task.id, taskVersion: task.taskVersion, unverified: true }
+      data.reconcileAssignees({ ...event, taskVersion: '0' })
+      data.reconcileAssignees({ ...event, taskId: 'other' })
+      expect(signals.map(s => s.aborted)).to.deep.equal([false, false, false])
+      data.reconcileAssignees(event)
+      expect(signals.map(s => s.aborted)).to.deep.equal([true, true, true])
+      gate.resolve(); await Promise.all(pending)
+      expect(data.assigneeCandidates.value).to.be.empty
+      expect(data.recommendedAgents.value).to.be.empty
+      expect(data.budget.value.state).to.equal('IDLE')
+      expect(data.recommendationState.value.unverified).to.equal(true)
+    } finally { gate.resolve(); data.dispose() }
+  })
+
   const pendingHall = async (layout, wire, offline = false, pointApi = null, editApi = null, quickCreate = null, teamApi = null) => {
     const task = { ...wire.task, title: '核对活动通知', requiredAbilities: [] }
     const counters = { panelHelpers: await import('../src/composables/juyiting/useHallPanels.js') }
@@ -5299,12 +5332,63 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
     it(`reprices a newer scope once before an unchanged save (${layout})`, () => newerScope('save'))
     it(`recovers an unchanged scope receipt without repricing twice (${layout})`, () => newerScope('lost'))
 
+    for (const status of [403, 503]) {
+      it(`rechecks the same manual choice after a team page error without silently issuing quotes (${layout}, ${status})`, async () => {
+        const wire = JSON.parse(readFileSync(new URL('./fixtures/billing/hall-supply/pair-both.json', import.meta.url), 'utf8'))
+        const [a, b] = wire.candidates.data.items, cursors = []
+        const teamApi = {
+          get: async (_, params) => {
+            cursors.push(params.afterAgentId)
+            if (cursors.length === 1) return { items: [a], nextAfterAgentId: a.agentId }
+            if (cursors.length === 2) throw Object.assign(new Error('private'), { status })
+            return { items: params.afterAgentId ? [b] : [a, b], nextAfterAgentId: null }
+          },
+          execute: async req => {
+            expect(req.method).to.equal('GET')
+            return { schema: 'team-2', taskId: wire.task.id, taskVersion: '1', requirementRevision: '2', serverTimeMs: String(Date.now()),
+              activePlan: false, maxMembers: 2, templates: [{ template: 'notice:1', slots: ['base','change'], sourceSlots: ['base','change'], goals: ['basis','notice'] }], files: [] }
+          }
+        }
+        const { task, wrapper, data, counts, keys } = await pendingHall(layout, wire, false, null, null, null, teamApi)
+        const temporary = status === 503
+        try {
+          await flushPromises(); await wrapper.vm.$.setupState.openPendingTaskDetail(task); await flushPromises()
+          await wrapper.get('.matter-agent-toggle').trigger('click')
+          await wrapper.findAll('.matter-candidate-card').find(c => c.text().includes(b.displayName)).trigger('click')
+          const dialog = wrapper.get('section.team dialog').element
+          dialog.showModal = () => { dialog.open = true }
+          dialog.close = () => { dialog.open = false; dialog.dispatchEvent(new window.Event('close')) }
+          await wrapper.get('section.team > button').trigger('click'); await flushPromises()
+          await wrapper.get('section.team form select').setValue('notice:1')
+          const click = async text => {
+            await wrapper.findAll('section.team button').find(btn => btn.text() === text).trigger('click'); await flushPromises()
+          }
+          await click('调整人选与替补（可选）'); await click('加载更多可接单好汉')
+          expect(data.assigneeCandidates.value).to.have.length(temporary ? 2 : 0)
+          await click(temporary ? '重试加载更多' : '重新加载人选')
+          expect(cursors).to.deep.equal([undefined, a.agentId, temporary ? a.agentId : undefined])
+          await wrapper.get('section.team header button:first-child').trigger('click'); await flushPromises()
+          expect(counts()).to.deep.equal([1, 1, 1])
+          expect(wrapper.find('.matter-quote').exists()).to.equal(temporary)
+          expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(!temporary)
+          if (!temporary) {
+            expect(data.recommendedAgents.value).to.be.empty
+            await wrapper.get('.matter-recommend-again').trigger('click'); await flushPromises()
+            expect(counts()).to.deep.equal([2, 2, 2]); expect(new Set(keys).size).to.equal(2)
+          }
+          expect(wrapper.get('.matter-assignee-row').text()).to.include(b.displayName)
+          expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 7文')
+          expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(false)
+        } finally { wrapper.unmount(); data.dispose() }
+      })
+    }
+
     it(`reconciles the single assignee with team pages without replacing a manual choice or reissuing prices (${layout})`, async () => {
       const wire = JSON.parse(readFileSync(new URL('./fixtures/billing/hall-supply/pair-both.json', import.meta.url), 'utf8'))
       const [a, b] = wire.candidates.data.items
       let page = { items: [a], nextAfterAgentId: a.agentId }
       const teamApi = {
-        get: async () => page,
+        get: async () => { if (page instanceof Error) throw page; return page },
         execute: async req => {
           expect(req.method).to.equal('GET')
           return { schema: 'team-2', taskId: wire.task.id, taskVersion: '1', requirementRevision: '2', serverTimeMs: String(Date.now()),
@@ -5339,7 +5423,7 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
         }
         await wrapper.get('section.team > button').trigger('click'); await flushPromises(); check(false)
         await refresh({ items: [a], nextAfterAgentId: null }); check(true)
-        await refresh(null); check(true)
+        await refresh(Object.assign(new Error(), { status: 503 })); check(true)
         await refresh({ items: [a], nextAfterAgentId: a.agentId }); check(true)
         const checkRetired = () => {
           expect(wrapper.get('.matter-assignee-row').text()).to.include(b.displayName)
