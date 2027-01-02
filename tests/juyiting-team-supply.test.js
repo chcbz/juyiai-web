@@ -42,6 +42,94 @@ function setup (overrides = {}, storage = memory(), selected = mine) {
 }
 
 describe('T22 provider team supply', () => {
+  const creditsWire = JSON.parse(readFileSync(new URL('./fixtures/team-recent-earnings.json', import.meta.url), 'utf8'))
+  const toggle = '.supply-credits > button'
+  const panel = flow => {
+    const wrapper = mount(TeamSupplyPanel, { props: { supply: flow } })
+    cleanup.push(() => wrapper.unmount())
+    return wrapper
+  }
+
+  it('reads posted earnings only on demand through the existing owner route, independently of offers', async () => {
+    const http = createApi('/agent'), saved = globalThis.fetch, calls = []
+    const authStore = { authorizationGeneration: 1, token: async () => 'fixture' }
+    globalThis.fetch = async (url, config) => {
+      calls.push({ url, ...config })
+      const requestId = config.headers['X-Request-Id']
+      const data = config.headers['Team-Supply-View'] ? creditsWire.data : { agentId, items: [] }
+      return new Response(JSON.stringify({ ...creditsWire, requestId, data }),
+        { status: 200, headers: { 'content-type': 'application/json', 'x-request-id': requestId } })
+    }
+    cleanup.push(() => { globalThis.fetch = saved })
+    const ctx = setup({ get: (path, query, options) => http.get(path, query, { ...options, authStore }) })
+    const wrapper = panel(ctx.flow); await pause()
+    expect(calls).to.have.length(1)
+    expect(wrapper.text()).to.include('暂无可确认').and.not.include('57 文')
+    await wrapper.get(toggle).trigger('click'); await pause()
+    expect(calls).to.have.length(2)
+    expect(calls[1].url).to.equal(`/agent/${agentId}/team-supply`)
+    expect(calls[1].method).to.equal('GET'); expect(calls[1].body).to.equal(undefined)
+    expect(calls[1].headers['Team-Supply-View']).to.equal('recent-earnings')
+    for (const name of ['Idempotency-Key', 'Team-Protocol']) expect(calls[1].headers).not.to.have.property(name)
+    expect(wrapper.get(toggle).attributes('aria-expanded')).to.equal('true')
+    expect(wrapper.get('li').text()).to.include('+57 文').and.include(delivery.timeText(creditsWire.data.recentEarnings[0].postedAt))
+    await wrapper.get(toggle).trigger('click')
+    expect(wrapper.find('li').exists()).to.equal(false); expect(ctx.storage.data.size).to.equal(0)
+  })
+
+  it('keeps a rejected or old supply response distinct from an empty ledger and retries without changing confirmation', async () => {
+    const ctx = setup(), wrapper = panel(ctx.flow); await pause()
+    expect(wrapper.text()).to.include('预计净收入')
+    await wrapper.get('article button').trigger('click')
+    await wrapper.get(toggle).trigger('click'); await pause() // Older server returned the offer list.
+    expect(wrapper.text()).to.include('无法读取').and.not.include('暂无入账')
+    ctx.api.get = async () => { throw Object.assign(new Error('private'), { status: 404 }) }
+    await wrapper.get('.supply-credits p button').trigger('click'); await pause()
+    expect(wrapper.text()).to.include('无法读取').and.not.include('private').and.not.include('暂无入账')
+    ctx.api.get = async () => ({ agentId, recentEarnings: [] })
+    await wrapper.get('.supply-credits p button').trigger('click'); await pause()
+    expect(wrapper.text()).to.include('暂无入账记录').and.include('同意并确认接单')
+    expect(ctx.storage.data.size).to.equal(0)
+  })
+
+  it('fences earnings across collapse, reentry, binding, identity, authorization and disposal', async () => {
+    const ctx = setup(), pending = []; await pause()
+    ctx.api.get = (_, __, options) => options.headers
+      ? new Promise(resolve => pending.push({ resolve, signal: options.signal })) : Promise.resolve(list)
+    const { flow } = ctx
+    for (const change of [() => flow.closeEarnings(), () => { ctx.agent.value = { ...mine, bindingId: '8' } },
+      () => { ctx.identity.value = scope + '2' }, () => { ctx.auth.value++ }, () => { ctx.active.value = false }]) {
+      const stale = flow.readEarnings(); const first = pending.shift()
+      change(); expect(first.signal.aborted).to.equal(true); expect(flow.earnings.value).to.equal(null)
+      if (!ctx.active.value) {
+        await flow.readEarnings(); expect(pending).to.have.length(0); ctx.active.value = true
+      }
+      const current = flow.readEarnings(); pending.shift().resolve({ agentId, recentEarnings: [] }); await current
+      first.resolve(creditsWire.data); await stale
+      expect(flow.earnings.value.rows).to.deep.equal([]); flow.closeEarnings()
+    }
+    const last = flow.readEarnings(); flow.dispose(); pending.shift().resolve(creditsWire.data); await last
+    expect(flow.earnings.value).to.equal(null)
+  })
+
+  it('shows only bounded posted WEN and preserves equal timestamps and exact amounts during unresolved writes', async () => {
+    const ctx = setup({ put: async () => { throw new Error('lost') } }); await pause()
+    await ctx.flow.submit(ctx.flow.items.value[0]); const saved = [...ctx.storage.data.values()]
+    const row = creditsWire.data.recentEarnings[0]
+    for (const bad of [{ agentId: 'other', recentEarnings: [row] }, { agentId, recentEarnings: Array(6).fill(row) },
+      ...[{ postedAt: '1' }, { postedAt: -1 }, { status: 'PENDING' }, { net: { amountMinor: '57', currency: 'CNY' } },
+        { net: { amountMinor: '0', currency: 'WEN' } }, { net: { amountMinor: 57, currency: 'WEN' } }]
+        .map(patch => ({ agentId, recentEarnings: [{ ...row, ...patch }] }))]) {
+      ctx.api.get = async () => bad; await ctx.flow.readEarnings()
+      expect(ctx.flow.earnings.value.status).to.equal('ERROR')
+    }
+    ctx.api.get = async () => ({ agentId, recentEarnings: [row, { ...row, net: { ...row.net, amountMinor: '9007199254740993' } }] })
+    await ctx.flow.readEarnings(); const wrapper = panel(ctx.flow)
+    expect(wrapper.findAll('li b').map(n => n.text())).to.deep.equal(['+57 文', '+9007199254740993 文'])
+    expect(wrapper.get('header button').text()).to.equal('查询原操作')
+    expect([...ctx.storage.data.values()]).to.deep.equal(saved)
+  })
+
   it('requires an explicit nonproduction opt-in and a visible, owned, operable agent', async () => {
     const page = readFileSync(new URL('../src/components/world/JuyiHall.vue', import.meta.url), 'utf8')
     const gate = page.slice(page.indexOf('const teamSupplyEnabled ='), page.indexOf('const teamSupply ='))

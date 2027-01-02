@@ -14,3 +14,11 @@
 .commission-tabs button,.commission-progress button{padding:8px 14px;min-height:44px;border:1px solid var(--work-line,#d4dcd5);border-radius:8px;background:var(--work-paper,#fffefb);cursor:pointer;}
 .commission-tabs button[aria-pressed=true]{background:var(--work-brand,#b44839);border-color:var(--work-brand,#b44839);color:white;}
 @media(max-width:720px){.commission-assignment .recommendation-options{grid-template-columns:1fr;}.commission-progress{padding:10px;margin:6px 10px;}}
+.supply-credits{margin-top:8px;border-top:1px solid var(--work-line,#d4dcd5);font-size:14px;}
+.supply-credits>button{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:44px;background:transparent;color:inherit;border:0;padding:0 4px;font:inherit;cursor:pointer;}
+.supply-credits>button::after{content:'';width:7px;height:7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin-right:4px;}
+.supply-credits>button[aria-expanded=true]::after{transform:rotate(225deg);}
+.supply-credits p,.supply-credits ul{margin:0;padding:0 4px;font-size:13px;font-variant-numeric:tabular-nums;}
+.supply-credits p{color:#68716b;}
+.supply-credits li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px;padding:8px 0;}
+.supply-credits b{font-size:14px;color:#28654c;}

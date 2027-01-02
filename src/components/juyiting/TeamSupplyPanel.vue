@@ -13,6 +13,24 @@
     <template v-else-if="status === 'READY' || status === 'RETRYABLE'">
       <p v-if="status === 'RETRYABLE'" role="status">尚未查到原操作结果，不代表失败。可继续查询，或核对下方条件后再次提交原操作。</p>
       <p v-if="!items.length" role="status">暂无可确认或撤销的团队岗位。</p>
+    </template>
+    <div class="supply-credits">
+      <button type="button" :aria-expanded="Boolean(earnings)" @click="earnings ? closeEarnings() : readEarnings()">最近入账</button>
+      <div v-if="earnings" role="status">
+        <p v-if="earnings.status === 'LOADING'">正在读取入账记录…</p>
+        <p v-else-if="earnings.status === 'ERROR'">入账记录暂时无法读取。<button type="button" @click="readEarnings">重试</button></p>
+        <p v-else-if="!earnings.rows.length">暂无入账记录。</p>
+        <template v-else>
+          <p>最近 5 笔 · 仅本好汉</p>
+          <ul>
+            <li v-for="(row, index) in earnings.rows" :key="index">
+              <span>{{ timeText(row.postedAt) }}</span><b>+{{ row.netWen }} 文</b>
+            </li>
+          </ul>
+        </template>
+      </div>
+    </div>
+    <template v-if="status === 'READY' || status === 'RETRYABLE'">
       <article v-for="item in items" :key="item.approvalDigest">
         <strong>模板：{{ label(item.template) }}</strong>
         <div>岗位：{{ label(item.slot) }}{{ leadSlot(item.template) === item.slot ? '（主责，含合稿）' : '' }}</div>
@@ -20,7 +38,7 @@
         <dl>
           <dt>每单价格</dt><dd>{{ item.grossWen }} 文</dd>
           <dt>内扣服务费</dt><dd>{{ item.feeWen }} 文（{{ item.feeBps / 100 }}%）</dd>
-          <dt>验收后净收入</dt><dd><b>{{ item.netWen }} 文</b></dd>
+          <dt>预计净收入</dt><dd><b>{{ item.netWen }} 文</b></dd>
           <dt>报价有效至</dt><dd>{{ timeText(item.validUntilMs) }}</dd>
           <dt>岗位资格至</dt><dd>{{ timeText(item.capabilityUntilMs) }}</dd>
           <dt>招募权限</dt><dd>{{ item.canRecruit ? '可在发单人授权后招募' : '不可招募' }}</dd>
@@ -51,6 +69,7 @@ import { label, leadSlot, timeText } from '../../composables/juyiting/hallTeamDe
 
 const props = defineProps({ supply: { type: Object, required: true } })
 const { visible, busy, status, items, error, receipt, refresh, submit } = props.supply
+const { earnings, readEarnings, closeEarnings } = props.supply
 const confirming = shallowRef(null)
 const now = ref(Date.now())
 const expired = item => Number(item.validUntilMs) <= now.value
@@ -93,6 +112,14 @@ button.primary { color: var(--hall-surface, #fffefa); background: var(--hall-bra
 button:hover:not(:disabled) { filter: brightness(.94); }
 button:disabled { opacity: .6; cursor: default; }
 button:focus-visible { outline: 2px solid var(--hall-brand, #923f30); outline-offset: 2px; }
+.supply-credits { margin-top: 8px; border-top: 1px solid var(--hall-border, #e3e5dc); font-size: 14px; }
+.supply-credits > button { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 44px; background: transparent; color: inherit; border: 0; padding: 0 4px; font: inherit; cursor: pointer; }
+.supply-credits > button::after { content: ''; width: 7px; height: 7px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); margin-right: 4px; }
+.supply-credits > button[aria-expanded="true"]::after { transform: rotate(225deg); }
+.supply-credits p, .supply-credits ul { margin: 0; padding: 0 4px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.supply-credits p { color: var(--hall-text-muted, #68716b); }
+.supply-credits li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px; padding: 8px 0; }
+.supply-credits b { font-size: 14px; color: var(--hall-success, #28654c); }
 @media (max-width: 720px) {
   .actions button { flex: 1 1 auto; }
   dl { font-size: 13px; column-gap: 8px; }

@@ -39,6 +39,16 @@ export function teamSupplyItems (raw, agentId) {
   return Object.freeze(raw.items.map(item => Object.freeze({ ...item })))
 }
 
+// A legacy server can return the ordinary offer list for this GET. Never interpret that as zero credits.
+function recentEarnings (raw, agentId) {
+  const rows = raw?.recentEarnings
+  if (raw?.agentId !== agentId || !Array.isArray(rows) || rows.length > 5) return null
+  if (!rows.every(row => row?.status === 'POSTED' && Number.isSafeInteger(row.postedAt) &&
+    row.postedAt >= 0 && row.postedAt <= 8640000000000000 && row.net?.currency === 'WEN' &&
+    pointAndStartLong(row.net.amountMinor))) return null
+  return rows.map(row => ({ postedAt: row.postedAt, netWen: row.net.amountMinor }))
+}
+
 function randomKey () {
   const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16))
   return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
@@ -80,6 +90,32 @@ export function useTeamSupply ({ api, getAgent, identityScope, authorizationGene
   const visible = computed(() => Boolean(target.value) && status.value !== 'IDLE')
   const busy = computed(() => ['LOADING', 'SAVING', 'CHECKING'].includes(status.value))
   let controller, retryRecord, disposed = false
+
+  // Earnings are not part of an offer or its durable confirmation intent.
+  const earnings = shallowRef(null)
+  let earningsController
+  function closeEarnings () {
+    earningsController?.abort()
+    earnings.value = null
+  }
+  async function readEarnings () {
+    if (disposed || !target.value || earnings.value?.status === 'LOADING') return
+    const agentId = getAgent().agentId
+    earningsController = new AbortController()
+    const { signal } = earningsController
+    earnings.value = { status: 'LOADING' }
+    try {
+      const raw = await api.get(`/${agentId}/team-supply`, undefined, {
+        needAuth: true, autoLoading: false, strictJsonIntegers: true, rum: false, signal,
+        headers: { 'Team-Supply-View': 'recent-earnings' }
+      })
+      if (signal.aborted) return
+      const rows = recentEarnings(raw, agentId)
+      earnings.value = rows ? { status: 'READY', rows } : { status: 'ERROR' }
+    } catch {
+      if (!signal.aborted) earnings.value = { status: 'ERROR' }
+    }
+  }
 
   async function run (item) {
     const owner = target.value, generation = authorizationGeneration()
@@ -172,6 +208,7 @@ export function useTeamSupply ({ api, getAgent, identityScope, authorizationGene
   }
   const reset = () => {
     controller?.abort()
+    closeEarnings()
     retryRecord = null
     status.value = 'IDLE'; items.value = []; receipt.value = null; error.value = ''
   }
@@ -182,6 +219,7 @@ export function useTeamSupply ({ api, getAgent, identityScope, authorizationGene
   }, { immediate: true, flush: 'sync' })
   return Object.freeze({
     visible, busy, status, items, receipt, error, refresh,
+    earnings, readEarnings, closeEarnings,
     submit: item => item && run(item),
     dispose: () => { disposed = true; stop(); reset() }
   })
