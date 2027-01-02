@@ -4829,8 +4829,8 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
     mocks.useHallData = bindings => {
       const base = originalData(bindings)
       data = useHallData({ ...bindings, agentApi: {
-        get: async url => {
-          if (url.endsWith('/assignee-candidates')) return wire.candidates.data
+        get: async (url, query) => {
+          if (url.endsWith('/assignee-candidates')) return wire.pageFor ? wire.pageFor(query) : wire.candidates.data
           expect(url).to.equal(`/tasks/${task.id}`)
           if (++reads === 1 && offline) throw new Error('offline')
           return { ...task, ...wire.task }
@@ -5006,6 +5006,54 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
           expect(requests).to.deep.equal([[first.agentId], [first.agentId, last.agentId]])
           expect(new Set(keys).size).to.equal(2)
         } finally { ranking.resolve(); wrapper.unmount(); data.dispose() }
+      })
+    }
+
+    for (const status of [503, 403]) {
+      it(`recovers a failed candidate continuation without silently repricing the previous page (${status}, ${layout})`, async () => {
+        const wire = JSON.parse(readFileSync(new URL('./fixtures/billing/hall-supply/pair-both.json', import.meta.url), 'utf8'))
+        const [first, last] = wire.candidates.data.items
+        const prefix = { items: [first], nextAfterAgentId: first.agentId }, retry = deferred(), pages = [], prices = []
+        wire.recommend.data = null
+        wire.pageFor = ({ afterAgentId }) => {
+          pages.push(afterAgentId)
+          if (pages.length === 1) return prefix
+          if (pages.length === 2) throw Object.assign(new Error('PROTOCOL_INVALID_RESPONSE'), { status })
+          return retry.promise
+        }
+        wire.quoteFor = ids => {
+          prices.push([...ids])
+          return { ...wire.quotes.data, quotes: wire.quotes.data.quotes.filter(q => ids.includes(q.agentId)) }
+        }
+        const { task, data, wrapper, keys } = await pendingHall(layout, wire)
+        const temporary = status === 503, confirm = () => wrapper.get('.matter-primary-action')
+        const inspect = () => {
+          expect(wrapper.find('.matter-quote').exists()).to.equal(temporary)
+          expect(confirm().element.disabled).to.equal(!temporary)
+          expect(wrapper.text()).not.to.include('PROTOCOL_INVALID_RESPONSE')
+          expect(prices).to.deep.equal([[first.agentId]])
+          if (temporary) {
+            expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 7文')
+            expect(wrapper.get('.matter-candidate-card').attributes('aria-pressed')).to.equal('true')
+          } else expect(wrapper.find('.matter-candidate-card').exists()).to.equal(false)
+        }
+        try {
+          await flushPromises(); await wrapper.vm.$.setupState.openPendingTaskDetail(task); await flushPromises()
+          await wrapper.get('.matter-candidate-card').trigger('click'); await wrapper.get('.matter-agent-toggle').trigger('click')
+          await wrapper.get('.matter-more-candidates').trigger('click'); await flushPromises()
+          inspect()
+          const action = wrapper.get('.matter-more-candidates')
+          expect(action.text()).to.equal(temporary ? '加载失败，重试' : '候选暂不可用，重新加载')
+          await action.trigger('click'); await flushPromises(); inspect()
+          expect(pages).to.deep.equal([undefined, first.agentId, temporary ? first.agentId : undefined])
+          retry.resolve({ items: [last], nextAfterAgentId: null })
+          await flushPromises()
+          expect(prices).to.deep.equal([[first.agentId], temporary ? [first.agentId, last.agentId] : [last.agentId]])
+          expect(new Set(keys).size).to.equal(2)
+          expect(confirm().element.disabled).to.equal(!temporary)
+          if (temporary) expect(confirm().text()).to.include(first.displayName)
+          else expect(wrapper.get('.matter-advice-card').text()).not.to.include(first.displayName)
+        } finally { retry.resolve(); wrapper.unmount(); data.dispose() }
       })
     }
 

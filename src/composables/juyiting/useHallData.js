@@ -151,7 +151,7 @@ export const useHallData = ({
     if (!task || typeof agent?.agentId !== 'string' || !agent.agentId.trim()) return false
     if (!projectHallTask({ task }).actions.includes('ASSIGN')) return false
     const result = recommendationState.value.result
-    return (candidatesTaskId.value === task.id && !candidatesError.value && candidateIds.value.has(agent.agentId)) ||
+    return (candidatesTaskId.value === task.id && candidateIds.value.has(agent.agentId)) ||
       (recommendedIds.value.has(agent.agentId) && result.taskId === task.id && result.taskVersion === task.taskVersion)
   }
 
@@ -277,7 +277,12 @@ export const useHallData = ({
       candidatesTaskId.value = taskId; candidatesNextAfterAgentId.value = page.nextAfterAgentId
       return true
     } catch (cause) {
-      if (current()) candidatesError.value = cause?.message || '承办候选暂不可用，请刷新'
+      if (!current()) return false
+      // Only a transient continuation failure leaves the verified prefix and its cursor intact.
+      const transient = [502, 503, 504].includes(cause?.status) ||
+        (cause?.status == null && ['network', 'deadline_exceeded'].includes(cause?.requestErrorClass))
+      if (more && !transient) resetCandidates()
+      candidatesError.value = cause?.message || '承办候选暂不可用，请刷新'
       return false
     } finally { if (current()) { candidatesLoading.value = false; candidatesController = null } }
   }

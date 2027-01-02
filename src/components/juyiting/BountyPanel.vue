@@ -248,8 +248,12 @@
                       :disabled="recommendationRetryBusy" @click="refreshAssignees">重新推荐</button>
                   </section>
 
+                    <div v-if="candidatesError && !candidatesNextAfterAgentId" role="alert">
+                      <button type="button" class="matter-more-candidates" :disabled="requirementEditBusy || pointAndStartBusy || Boolean(pointAndStartForDetail)"
+                        @click="emit('refresh-candidates')">候选暂不可用，重新加载</button>
+                    </div>
                     <button
-                      v-if="!showNoAssigneeRecruitment"
+                      v-else-if="!showNoAssigneeRecruitment"
                       type="button"
                       ref="matterCandidateToggle"
                       class="matter-agent-toggle"
@@ -287,13 +291,12 @@
                       <button
                         v-if="candidatesNextAfterAgentId"
                         class="matter-more-candidates"
-                        type="button"
+                        type="button" aria-live="polite"
                         :disabled="candidatesLoading"
                         @click="$emit('more-candidates')"
-                      >加载更多候选</button>
+                      >{{ candidatesError ? '加载失败，重试' : '加载更多候选' }}</button>
                     </div>
                     <p v-if="candidatesLoading" role="status">正在读取承办候选…</p>
-                    <p v-if="candidatesError" role="alert">{{ candidatesError }}</p>
                     <button
                       type="button"
                       v-if="!showNoAssigneeRecruitment"

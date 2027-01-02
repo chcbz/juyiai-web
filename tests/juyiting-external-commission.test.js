@@ -214,6 +214,53 @@ describe('D3.1 unified candidates and persistent task target', () => {
     expect(h.data.candidatesError.value).to.equal('network')
     expect(h.data.canAssign(h.task.value, summary())).to.equal(false)
   })
+  it('retains only verified pages on transient failure and fences a late retry after an identity change', async () => {
+    const late = deferred(), calls = []
+    let failure
+    const h = hallHarness(async (_, query) => {
+      calls.push(query.afterAgentId)
+      if (!query.afterAgentId) return { items: [summary()], nextAfterAgentId: 'external' }
+      if (failure) throw failure
+      return late.promise
+    })
+    await pause()
+    for (failure of [{ requestErrorClass: 'network' }, { requestErrorClass: 'deadline_exceeded' }, { status: 502 }, { status: 503 }, { status: 504 }]) {
+      expect(await h.data.loadAssigneeCandidates({ more: true })).to.equal(false)
+      expect(h.data.canAssign(h.task.value, summary())).to.equal(true)
+      expect(h.data.canAssign(h.task.value, summary('z'))).to.equal(false)
+      expect(h.data.candidatesNextAfterAgentId.value).to.equal('external')
+    }
+    failure = null
+    const pending = h.data.loadAssigneeCandidates({ more: true })
+    expect(await h.data.loadAssigneeCandidates({ more: true })).to.equal(false)
+    expect(calls).to.deep.equal([undefined, ...Array(6).fill('external')])
+    h.identity.value = 'owner-b'
+    late.resolve({ items: [summary('z')], nextAfterAgentId: null })
+    expect(await pending).to.equal(false)
+    expect(h.data.canAssign(h.task.value, summary('z'))).to.equal(false)
+    expect(h.data.candidatesError.value).to.equal('')
+  })
+  it('drops prior pages on denied, stale, malformed or repeated candidates until a fresh first read', async () => {
+    for (const failure of [401, 403, 404, 409, 'invalid', 'duplicate', 'bad-cursor']) {
+      const h = hallHarness(async (_, query) => {
+        if (!query.afterAgentId) return { items: [summary('a'), summary('b')], nextAfterAgentId: 'b' }
+        if (failure === 'duplicate') return { items: [summary('a')], nextAfterAgentId: null }
+        if (failure === 'bad-cursor') return { items: [summary('c')], nextAfterAgentId: 'x' }
+        if (failure === 'invalid') return null
+        throw Object.assign(new Error('denied'), { status: failure })
+      })
+      await pause()
+      expect(await h.data.loadAssigneeCandidates({ more: true })).to.equal(false)
+      expect(h.data.canAssign(h.task.value, summary('a'))).to.equal(false)
+      expect(h.data.candidatesNextAfterAgentId.value).to.equal(null)
+      expect(h.data.assigneeCandidates.value).to.deep.equal([])
+      expect(h.data.candidatesLoading.value).to.equal(false)
+      expect(h.data.candidatesError.value).not.to.equal('')
+      expect(await h.data.loadAssigneeCandidates({ more: true })).to.equal(false)
+      expect(await h.data.loadAssigneeCandidates()).to.equal(true)
+      expect(h.data.canAssign(h.task.value, summary('a'))).to.equal(true)
+    }
+  })
   it('unavailable availability is visible, not a guessed revocation of the task grant', () => {
     const target = summary('external', { availability: 'unavailable' })
     const selectedTask = Vue.ref({ id: 'task', status: 'assigned', assignedAgentId: 'external', assignedTarget: target })
