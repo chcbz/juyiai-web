@@ -109,6 +109,10 @@ const feedback = computed(() => {
 })
 const dialog = ref(null), trigger = ref(null), opened = ref(false)
 watch(() => Boolean(team.pending || waiting.value || snapshot.value || team.options?.activePlan), value => emit('exclusive', value), { immediate: true, flush: 'sync' })
+// A signed action may be submitted far below the status line. Passive reads must not move the view.
+watch(() => team.busy, busy => {
+  if (!busy && dialog.value?.open && snapshot.value && team.notice) dialog.value.scrollTop = 0
+}, { flush: 'post' })
 // Keep the dialog available for refresh when a version change retires the order.
 watch([() => props.identityScope, () => props.epoch, () => props.active, () => props.task.id, () => props.thread], () => {
   opened.value = false

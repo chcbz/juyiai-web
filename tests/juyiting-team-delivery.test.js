@@ -1148,6 +1148,79 @@ describe('team-2 actual page consumers', () => {
       expect(wrapper.emitted('exclusive').at(-1)).to.deep.equal([false])
     } finally { wrapper.unmount() }
   })
+  for (const [code, message] of [['NOT_ELIGIBLE', '团队暂未就绪，请刷新分工后再试。'], ['BUDGET_EXCEEDED', '团队执行额度不足，本次操作未生效。']]) {
+    it(`shows ${code} at the top of the signed revision without losing the draft or the review`, async () => {
+      const deps = recruitment(), execute = deps.api.execute, writes = []
+      deps.state.activePlan = true
+      const signed = { ...view, status: 'reviewing', allowedActions: ['REVISE', 'ACCEPT'],
+        nodes: [{ nodeId: 'merge', workItemId: 'w', status: 'submitted' }] }
+      deps.api.execute = req => req.url.endsWith('/team') ? envelope(signed) : execute(req)
+      deps.chat = { execute: async req => { writes.push(req); throw Object.assign(new Error(), { code, status: 409 }) } }
+      const wrapper = mount(delivery(deps), { props: { ...props(), thread: 'original', discussion: true } })
+      const button = name => wrapper.findAll('button').find(b => b.text() === name)
+      try {
+        await flushPromises(); await openDelivery(wrapper)
+        await wrapper.get('input[value="merge"]').setValue(true)
+        await button('填入示例：调整统一措辞').trigger('click')
+        const dialog = wrapper.get('dialog').element
+        dialog.scrollTop = 420
+        await button('确认提交本轮修改').trigger('click'); await flushPromises()
+        expect(dialog.scrollTop).to.equal(0)
+        expect(wrapper.get('dialog .body > [role=status]').text()).to.equal(message)
+        expect(wrapper.text()).not.to.match(/换用较低报价|核对报价和余额|查询原操作/)
+        expect(wrapper.get('textarea').element.value).to.equal('调整统一措辞')
+        expect(button('查看成果并整批验收')).not.to.equal(undefined)
+        expect(sessionStorage.getItem(ownerSlot)).to.equal(null)
+        dialog.scrollTop = 210
+        await button('刷新').trigger('click'); await flushPromises()
+        expect(dialog.scrollTop).to.equal(210)
+        expect(writes).to.have.length(1)
+        expect(writes[0]).to.include({ method: 'POST', url: '/conversations/original/team-revisions' })
+        expect(writes[0].data.deliveryRef).to.deep.equal(view.deliveryRef)
+      } finally { wrapper.unmount() }
+    })
+    it(`distinguishes ${code} on recovery and replacement from a new mandate`, async () => {
+      const deps = recruitment(), execute = deps.api.execute, scope = Vue.effectScope()
+      Object.assign(deps.state, { activePlan: true, holdState: 'HELD' })
+      deps.api.execute = async req => {
+        if (req.method === 'POST') throw Object.assign(new Error(), { status: 409, code })
+        return execute(req)
+      }
+      const team = scope.run(() => useHallTeamDelivery(props(), deps))
+      try {
+        await flushPromises()
+        for (const [op, body] of [['CONTROL', { action: 'RECOVER_FAILED', targetNodeIds: ['shots'] }], ['SWAP_CONFIRM', { changeId: 'change' }]]) {
+          await team.submit(op, { ...wire.versionOf(view), ...body })
+          expect(team.notice.value).to.equal(message)
+          expect(team.pending.value).to.equal(null)
+          expect(team.snapshot.value.holdState).to.equal('HELD')
+          expect(team.snapshot.value.totalWen).to.equal('160')
+        }
+        expect(wire.teamRejection('MANDATE_PREVIEW', {}, code)).to.equal(wire.teamErrors[code])
+        expect(wire.teamRejection('CONTROL', { action: 'RESUME' }, code)).to.equal(wire.teamErrors[code])
+      } finally { scope.stop() }
+    })
+  }
+  it('only checks the original revision when execution feedback is uncertain', async () => {
+    const deps = recruitment(), scope = Vue.effectScope(), calls = []
+    Object.assign(deps.state, { activePlan: true, holdState: 'HELD' })
+    deps.chat = { execute: async req => {
+      calls.push(req)
+      throw Object.assign(new Error(), { status: req.method === 'POST' ? 503 : 409, code: 'BUDGET_EXCEEDED' })
+    } }
+    const team = scope.run(() => useHallTeamDelivery({ ...props(), thread: 'original' }, deps))
+    try {
+      await flushPromises(); await team.submit('REVISE', wire.revision(envelope(view), ['shots'], '调整分镜'))
+      const saved = sessionStorage.getItem(ownerSlot)
+      expect(saved).to.include('REVISE').and.not.include('调整分镜')
+      await team.check()
+      expect(sessionStorage.getItem(ownerSlot)).to.equal(saved)
+      expect(team.notice.value).to.include('不要重复提交')
+      expect(calls.map(req => req.method)).to.deep.equal(['POST', 'GET'])
+      expect(calls[1].headers['Idempotency-Key']).to.equal(calls[0].headers['Idempotency-Key'])
+      expect(team.submit('REVISE', {})).to.equal(undefined)
+    } finally { scope.stop() }
+  })
   it('never reports an unsigned or unfunded preview for NOT_ELIGIBLE after signing', async () => {
     const deps = recruitment(), execute = deps.api.execute, scope = Vue.effectScope()
     Object.assign(deps.state, { activePlan: true, holdState: 'HELD' })

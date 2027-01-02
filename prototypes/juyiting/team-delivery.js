@@ -503,6 +503,12 @@ document.addEventListener('DOMContentLoaded', () => {
   function action(el) {
     const [key, value, item] = el.dataset.t22.split(':'), i = Number(value), t = plan()
     if (t?.issue === 'none' && ['confirm', 'grant', 'unknown', 'lookup', 'consume', 'race'].includes(key)) return
+    const refusal = params.get('teamExecution')
+    if (['recover', 'swap', 'revise-confirm'].includes(key) && ['unavailable', 'limit'].includes(refusal)) {
+      t.notice = refusal === 'limit' ? '团队执行额度不足，本次操作未生效。' : '团队暂未就绪，请刷新分工后再试。'
+      closeSheet(); repaint(page, '#t22-thread [role="status"]')
+      return
+    }
     switch (key) {
       case 'close': return closeSheet()
       case 'examples': return exampleDialog()

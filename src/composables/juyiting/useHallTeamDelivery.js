@@ -2,7 +2,7 @@ import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { agentApi, chatApi } from '../useHttp.js'
 import { assigneePage } from './hallAssigneeCandidates.js'
 import { reviewId, reviewVersion } from './hallDeliveryReviewIntent.js'
-import { priced, teamErrors } from './hallTeamDelivery.js'
+import { priced, teamErrors, teamRejection } from './hallTeamDelivery.js'
 import { useTaskEventStream } from './useTaskEventStream.js'
 
 const routes = {
@@ -263,7 +263,7 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
         return
       }
       if (post && Object.hasOwn(teamErrors, error.code) && [400, 409, 429].includes(error.status)) {
-        clearIntent(); notice.value = teamErrors[error.code]
+        clearIntent(); notice.value = teamRejection(op, body, error.code)
       } else notice.value = isPreview(op) ? previewUnknown : unknown
       await refresh()
     } finally { if (current(token)) { busy.value = false; flush() } }

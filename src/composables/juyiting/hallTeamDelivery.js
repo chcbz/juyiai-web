@@ -30,6 +30,14 @@ export const teamErrors = {
   ALLOCATION_STALE: '分账已更新，请重新查看成果。', TEAM_UNAVAILABLE: '暂时无法取得方案或报价，请稍后再试。',
   TASK_VERSION_CONFLICT: '事项有更新，请刷新后再决定。'
 }
+// Signed work uses metered execution limits, not the buyer's quote ceiling.
+export function teamRejection (op, body, code) {
+  if (op === 'REVISE' || op === 'SWAP_CONFIRM' || (op === 'CONTROL' && body.action === 'RECOVER_FAILED')) {
+    if (code === 'NOT_ELIGIBLE') return '团队暂未就绪，请刷新分工后再试。'
+    if (code === 'BUDGET_EXCEEDED') return '团队执行额度不足，本次操作未生效。'
+  }
+  return teamErrors[code]
+}
 export const versionOf = ({ planId, generation, controlVersion }) => ({ planId, generation, controlVersion })
 export const confirmation = ({ taskVersion, requirementRevision, planId, planDigest, quoteId, assignments }) => ({
   taskVersion, requirementRevision, planId, planDigest, quoteId, assignments: assignments.map(({ slot, agentId }) => ({ slot, agentId }))
