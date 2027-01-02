@@ -1737,7 +1737,10 @@ describe('JuyiHall component behavior', () => {
       expect(wrapper.get('.recommendation-status').text()).to.include('仍可查看候选并手动选择')
       for (const state of ['ERROR', 'STALE']) {
         await wrapper.setProps({ recommendationState: { state, result: null } })
+        await wrapper.findAll('.matter-candidate-card')[0].trigger('click')
+        expect(wrapper.find('.matter-candidates').exists()).to.equal(false)
         await wrapper.get('.matter-recommendation button').trigger('click')
+        expect(wrapper.get('.matter-candidate-card[aria-pressed="true"]').text()).to.include('好汉1')
       }
       expect(wrapper.emitted('refresh-recommendation')).to.have.length(2)
       await wrapper.setProps({ recommendationState: { state: 'NO_MATCH', result: { ...state.result, observedAt: 2 } }, recommendedAgents: agents.slice(2), taskBudget: { state: 'IDLE' } })
@@ -4731,6 +4734,9 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
     } finally { wrapper.unmount() }
   })
 
+  const lexicalOnly = result => Object.assign(result, {
+    state: 'DEGRADED', retrievalMode: 'LEXICAL_ONLY', degradedReasons: ['CAPABILITY_VECTOR_INCOMPLETE']
+  })
   const pendingHall = async (layout, wire, offline = false, pointApi = null, editApi = null, quickCreate = null, teamApi = null) => {
     const task = { ...wire.task, title: '核对活动通知', requiredAbilities: [] }
     const counters = { panelHelpers: await import('../src/composables/juyiting/useHallPanels.js') }
@@ -4958,7 +4964,7 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
         const b = result.recommendations.find(item => item.agent.agentId !== missingId)
         const { reason } = result.recommendations.find(item => !item.evidence.length)
         result.recommendations = [a, { ...b, evidence: [], reason }]
-        if (lexical) Object.assign(result, { state: 'DEGRADED', retrievalMode: 'LEXICAL_ONLY', degradedReasons: ['CAPABILITY_VECTOR_INCOMPLETE'] })
+        if (lexical) lexicalOnly(result)
         const { task, wrapper, keys, counts, changeSupply, data } = await pendingHall(layout, first)
         const confirm = () => wrapper.get('.matter-primary-action')
         const quote = () => wrapper.get('.matter-quote')
@@ -4989,24 +4995,27 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
       })
     }
 
-    it(`refreshes a manual choice without evidence in a partial match before explicit repricing (${layout})`, async () => {
+    const refreshManualChoice = async lexical => {
       const read = name => JSON.parse(readFileSync(new URL(`./fixtures/billing/hall-supply/pair-${name}.json`, import.meta.url), 'utf8'))
       const first = read('first'), both = read('both')
+      if (lexical) lexicalOnly(first.recommend.data)
       expect(first.task).to.deep.equal(both.task)
       const { task, data, wrapper, keys, counts, changeSupply } = await pendingHall(layout, first)
       const row = () => wrapper.get('.matter-assignee-row')
       const confirm = () => wrapper.get('.matter-primary-action')
-      const retry = () => row().find('.matter-recommend-again')
+      const retry = () => wrapper.find('.matter-recommend-again')
       const chosen = first.recommend.data.recommendations.find(item => !item.evidence.length)
       const id = chosen.agent.agentId
       try {
         await flushPromises(); await wrapper.vm.$.setupState.openPendingTaskDetail(task); await flushPromises()
         expect(row().text()).to.include('默认推荐').and.include('Agent-b')
-        expect(retry().exists()).to.equal(false)
+        expect(retry().exists()).to.equal(lexical)
         await wrapper.get('.matter-agent-toggle').trigger('click')
         await wrapper.findAll('.matter-candidate-card').find(card => card.get('strong').text() === chosen.agent.name).trigger('click')
         expect(row().text()).to.include('已选承办').and.include(chosen.agent.name)
         expect(wrapper.get('.matter-selected-reason').text()).to.equal(chosen.reason)
+        expect(wrapper.findAll('.matter-recommend-again')).to.have.length(1)
+        expect(wrapper.find('.matter-candidates').exists()).to.equal(false)
         expect(confirm().element.disabled).to.equal(true)
         const prices = data.budget.value.quotesByAgentId
         expect(counts()).to.deep.equal([1, 1, 1])
@@ -5016,6 +5025,7 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
         expect(row().text()).to.include('已选承办').and.include(chosen.agent.name)
         expect(wrapper.get('.matter-selected-reason').text()).to.equal(both.recommend.data.recommendations.find(item => item.agent.agentId === id).reason)
         expect(wrapper.findAll('.matter-candidate-card')).to.have.length(2)
+        expect(wrapper.get('.matter-candidate-card[aria-pressed="true"]').text()).to.include(chosen.agent.name)
         expect(data.budget.value.quotesByAgentId).to.equal(prices)
         expect(counts()).to.deep.equal([2, 2, 1])
         expect(wrapper.get('.matter-quote').text()).to.include('暂不能承办此事项')
@@ -5025,8 +5035,11 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
         expect(data.budget.value.quotesByAgentId.get(id).quoteId).to.equal(both.quotes.data.quotes.find(q => q.agentId === id).quoteId)
         expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 7文')
         expect(confirm().text()).to.include(chosen.agent.name); expect(confirm().element.disabled).to.equal(false)
+        expect(wrapper.find('.matter-send-status').exists()).to.equal(false)
       } finally { wrapper.unmount(); data.dispose() }
-    })
+    }
+    it(`refreshes a manual choice without evidence in a partial match before explicit repricing (${layout})`, () => refreshManualChoice(false))
+    it(`reopens comparison on lexical retry without replacing the manual choice or quote (${layout})`, () => refreshManualChoice(true))
 
     it(`keeps manual offers during a search outage and recovers without requoting (${layout})`, async () => {
       const ready = JSON.parse(readFileSync(new URL('./fixtures/billing/hall-supply/two-installed.json', import.meta.url), 'utf8'))
@@ -5085,10 +5098,11 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
       } finally { wrapper.unmount(); data.dispose() }
     })
 
-    it(`keeps a scope save locked through a detail refresh and reprices only after its receipt (${layout})`, async () => {
+    const saveWhileRecommended = async lexical => {
       const read = name => JSON.parse(readFileSync(new URL(`./fixtures/billing/hall-supply/${name}.json`, import.meta.url), 'utf8'))
       const before = read('before-confirm'), after = read('after-baseline')
       const text = '读书会通知核对', writes = [], reads = [], reply = deferred()
+      if (lexical) lexicalOnly(before.recommend.data)
       for (const batch of [before, after]) Object.assign(batch.task, { title: text, description: text })
       const view = { taskId: before.task.id, taskVersion: '0', requirementRevision: '1', title: text, description: text,
         attachments: ['base', 'change'].map(fileId => ({ fileId, version: 1 })), confirmedScope: null,
@@ -5132,11 +5146,18 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
         const lost = layout === 'portrait-command'
         await data.loadTaskDetail(); await settle()
         expect(confirm().disabled).to.equal(true)
+        const checkRetryLocked = async () => {
+          if (!lexical) return
+          const retry = wrapper.get('.matter-recommendation button').element
+          expect(retry.disabled).to.equal(true); retry.click(); await settle()
+        }
+        await checkRetryLocked()
         expect(counts()).to.deep.equal([2, 1, 1])
         if (lost) {
           reply.reject(new Error('reply lost')); await settle()
           await data.loadTaskDetail(); await settle()
           expect(confirm().disabled).to.equal(true); expect(choice.disabled || choice.closest('fieldset').disabled).to.equal(true)
+          await checkRetryLocked()
           expect(counts()).to.deep.equal([3, 1, 1]); expect(reads).to.have.length(1)
           changeSupply(after)
           Array.from(form.querySelectorAll('button')).find(b => b.textContent === '查询保存结果').click()
@@ -5156,7 +5177,9 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
         if (showModal) dialog.showModal = showModal; else delete dialog.showModal
         if (close) dialog.close = close; else delete dialog.close
       }
-    })
+    }
+    it(`keeps a scope save locked through a detail refresh and reprices only after its receipt (${layout})`, () => saveWhileRecommended(false))
+    it(`blocks lexical retry until the scope save is resolved (${layout})`, () => saveWhileRecommended(true))
 
     it(`keeps a withdrawn manual choice until the buyer switches to the other equal-price provider (${layout})`, async () => {
       const read = name => JSON.parse(readFileSync(new URL(`./fixtures/billing/hall-supply/${name}.json`, import.meta.url), 'utf8'))

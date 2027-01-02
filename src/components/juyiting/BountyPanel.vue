@@ -185,7 +185,7 @@
                       <dd aria-live="polite">{{ assigneeSummary }}<button
                         v-if="!isFundedTask(detailTask) && hasTaskAction(detailTask, 'ASSIGN') && showRecommendAgain"
                         type="button" class="matter-recommend-again"
-                        :disabled="requirementEditBusy || pointAndStartBusy || Boolean(pointAndStartForDetail)"
+                        :disabled="recommendationRetryBusy"
                         @click="refreshAssignees"
                       >重新推荐</button></dd>
                     </div>
@@ -240,7 +240,8 @@
                       <span>{{ recommendationStateText(recommendationState.state) }}</span>
                     </div>
                     <p v-if="recommendationState.state === 'LOADING'" class="recommendation-hint">推荐期间仍可手动选择承办人。</p>
-                    <button v-if="recommendationState.state !== 'LOADING'" type="button" :disabled="pointAndStartBusy" @click="$emit('refresh-recommendation')">重新推荐</button>
+                    <button v-if="recommendationState.state !== 'LOADING'" type="button" class="matter-recommend-again"
+                      :disabled="recommendationRetryBusy" @click="refreshAssignees">重新推荐</button>
                   </section>
 
                     <button
@@ -460,7 +461,7 @@
                       <span>{{ recommendationStateText(recommendationState.state) }}</span>
                     </div>
                     <p v-if="recommendationState.state === 'LOADING'" class="recommendation-hint">推荐期间仍可手动选择承办人。</p>
-                <button type="button" :disabled="recommendationState.state === 'LOADING' || requirementEditBusy || pointAndStartBusy" @click="$emit('refresh-recommendation')">重新推荐</button>
+                <button type="button" :disabled="recommendationRetryBusy" @click="refreshAssignees">重新推荐</button>
               </section>
               <div
                 v-for="agent in matterCandidates"
@@ -950,6 +951,8 @@ const showRecommendAgain = computed(() =>
   ['NO_MATCH', 'NO_CANDIDATES'].includes(props.recommendationState.state) ||
   (props.recommendationState.state === 'READY' && (currentBudget.value?.state === 'CHECK_CANDIDATES' ||
     allQuotesUnavailable.value || matterAgent.value?.recommendationEvidence?.length === 0)))
+const recommendationRetryBusy = computed(() => props.recommendationState.state === 'LOADING' ||
+  requirementEditBusy.value || props.pointAndStartBusy || Boolean(pointAndStartForDetail.value))
 const refreshAssignees = () => {
   if (matterCandidateId.value) matterCandidateExpansion.value = true
   scopeNotice.value = ''

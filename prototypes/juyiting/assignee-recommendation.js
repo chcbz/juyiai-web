@@ -6,7 +6,7 @@
   let stage = 'READY', alternatives = null;
   let removed = params.get('selectionLost') === '1' ? '吴用' : '';
   let manual = removed;
-  const labels = { LOADING:'推荐中', READY:'推荐完成', UNAVAILABLE:'推荐暂不可用', NO_MATCH:'暂无合适推荐', NO_CANDIDATES:'暂无可承办候选', ERROR:'推荐暂不可用', STALE:'推荐已过期' };
+  const labels = { LOADING:'推荐中', READY:'推荐完成', UNAVAILABLE:'推荐暂不可用', LEXICAL_ONLY:'部分推荐依据暂不可用，仍可查看候选并手动选择。', NO_MATCH:'暂无合适推荐', NO_CANDIDATES:'暂无可承办候选', ERROR:'推荐暂不可用', STALE:'推荐已过期' };
   if (labels[params.get('recommendationState')]) stage = params.get('recommendationState');
   // Local fixtures only. One visible candidate set, one intent; retry preserves its identity.
   let budget = null, sequence = 0, rejectOnce = params.get('confirmState') === 'QUOTE_UNAVAILABLE';
@@ -55,7 +55,7 @@
       if(page!=='detail'||stage!=='LOADING')return;
       stage=labels[next] ? next : 'READY';
       if (stage==='READY' && params.get('recoverEvidence')==='1') newEvidence=true;
-      if(previous===budget && budget?.status==='CHECK_CANDIDATES' && ['READY','NO_MATCH'].includes(stage)) budget.status='RECHECKED';
+      if(previous===budget && budget?.status==='CHECK_CANDIDATES' && ['READY','LEXICAL_ONLY','NO_MATCH'].includes(stage)) budget.status='RECHECKED';
       render();
       if (budget?.status==='RECHECKED') document.querySelector('[data-budget-renew]')?.focus();
     },900);
@@ -100,7 +100,8 @@
     const ready = budget?.status === 'AVAILABLE';
     const incapable = a => !(params.get('recoverOnRenew') === '1' && sequence > 1) && params.get('budgetReason') === 'CAPABILITY_MISMATCH' && (params.get('allUnavailable') === 'true' || a.mine);
     const eligible = a => ready && !incapable(a);
-    const selectedAgent = manual ? candidates.find(a => a.name === manual) : stage === 'READY' && candidates.find(a => a.reason && eligible(a));
+    const hasMatches = stage === 'READY' || stage === 'LEXICAL_ONLY';
+    const selectedAgent = manual ? candidates.find(a => a.name === manual) : hasMatches && candidates.find(a => a.reason && eligible(a));
     const selected = selectedAgent?.name;
     const expanded = alternatives ?? (!selected && stage !== 'LOADING');
     const quote = a => incapable(a) ? '暂不能承办此事项' : `本次固定报价 ${a.price}`;
@@ -108,13 +109,13 @@
     const batch = {CHECK_CANDIDATES:'暂时无法报价，请重新推荐', RECHECKED:'已核对承办人，请重新取价', INACCESSIBLE:'当前不可取价，请核对访问权限', LOADING:'正在获取报价…', ERROR:'未能获取报价', REJECTED:'原报价已失效', UNAVAILABLE:'暂无法报价'}[budget?.status];
     const noPrice = budget?.status === 'UNAVAILABLE' || (ready && candidates.every(incapable));
     const noneEligible = ready && !selected && noPrice;
-    const unpricedMatches = ready && stage === 'READY' && !manual && !selected && !noPrice && candidates.some(a => a.reason);
+    const unpricedMatches = ready && hasMatches && !manual && !selected && !noPrice && candidates.some(a => a.reason);
     const price = batch || (noneEligible ? '当前候选人均暂不能承办' : selected ? quote(selectedAgent) : unpricedMatches ? '匹配人选暂无报价' : '');
     const action = budget?.status === 'ERROR' ? '<button type="button" data-budget-retry>重试报价</button>' :
       ['RECHECKED','REJECTED','UNAVAILABLE','AVAILABLE'].includes(budget?.status) ? '<button type="button" data-budget-renew>重新取价</button>' : '';
     const prompt = !candidates.length ? '暂无可选承办人' : manual ? '请重新选择承办人' : stage === 'UNAVAILABLE' ? '暂不能推荐，可手选' : stage === 'NO_MATCH' ? '暂无推荐，可手选' : stage === 'LOADING' ? '正在推荐…' : noPrice ? '暂无可用报价' : '请选择承办人';
     const refresh = (['NO_MATCH','NO_CANDIDATES','UNAVAILABLE'].includes(stage) || ((needsCheck || noPrice || (selectedAgent && !selectedAgent.reason)) && stage === 'READY')) ? '<button type="button" class="matter-recommend-again" data-model-retry>重新推荐</button>' : '';
-    const reason = a => stage === 'READY' && a.reason ? `<small>${a.reason}</small>` : '';
+    const reason = a => hasMatches && a.reason ? `<small>${a.reason}</small>` : '';
     const same = title === description, editable = canEditMatterRequirement();
     const edits = `<span class="matter-short-edits">${button('改标题','complete-edit-requirement','class="matter-edit-button" data-field="title"')}${button('改描述','complete-edit-requirement','class="matter-edit-button" data-field="description"')}</span>`;
     const shared = stage === 'NO_MATCH' && !selected && candidates.length > 1;
@@ -126,7 +127,7 @@
       <div><dt>资料 / 成果</dt><dd data-model-resources>${state.task.files.length} 份资料 · 0 份成果引用</dd></div></dl>
       ${selectedAgent?(stage==='NO_MATCH'?'<small>未检索到该候选的相关能力依据。</small>':reason(selectedAgent)):''}
       ${price?`<div class="matter-quote" role="status" data-budget-state="${budget.status}"><span>${price}${selected && eligible(selectedAgent)?'<small>确认承办时预占，验收后扣除</small>':''}</span>${action}</div>`:''}
-      ${['LOADING','ERROR','STALE'].includes(stage)?`<section class="model-recommendation-demo" aria-live="polite"><div class="model-recommendation-status" role="status">${stage==='LOADING'?'<span class="model-recommendation-spinner" aria-hidden="true"></span>':''}<strong>${stage==='LOADING'?'正在为你挑选合适的好汉…':stage==='ERROR'?'智能推荐暂不可用，可重试或手动选择承办。':labels[stage]}</strong></div>${stage==='LOADING'?'<p class="model-recommendation-hint">推荐期间仍可手动选择承办人。</p>':'<button type="button" data-model-retry>重新推荐</button>'}</section>`:''}
+      ${['LOADING','ERROR','STALE','LEXICAL_ONLY'].includes(stage)?`<section class="model-recommendation-demo" aria-live="polite"><div class="model-recommendation-status" role="status">${stage==='LOADING'?'<span class="model-recommendation-spinner" aria-hidden="true"></span>':''}<strong>${stage==='LOADING'?'正在为你挑选合适的好汉…':stage==='ERROR'?'智能推荐暂不可用，可重试或手动选择承办。':labels[stage]}</strong></div>${stage==='LOADING'?'<p class="model-recommendation-hint">推荐期间仍可手动选择承办人。</p>':'<button type="button" class="matter-recommend-again" data-model-retry>重新推荐</button>'}</section>`:''}
       ${candidates.length?`<button type="button" data-model-alternatives aria-expanded="${expanded}">${expanded?'收起候选列表':selected?'更换承办人':'选择承办人'}</button>
       ${expanded?`${shared?'<small class="matter-common-reason">暂无匹配的能力信息。</small>':''}<div class="model-manual-options">${candidates.map(a=>`<button type="button" data-model-candidate="${a.name}" aria-pressed="${selected===a.name}"><span class="model-candidate-avatar" aria-hidden="true">${a.name.slice(0,1)}</span><span><strong>${a.name}</strong><small>${a.mine?'我的':'外部'} · ${a.status}</small>${reason(a)}${ready && !noneEligible?`<small>${quote(a)}</small>`:''}</span><span aria-hidden="true">${selected===a.name?'✓':''}</span></button>`).join('')}</div>`:''}
       <div class="matter-primary-actions"><button type="button" class="matter-primary-action" data-model-confirm ${stage==='LOADING' || !selected || !eligible(selectedAgent)?'disabled':''}>${noPrice?'暂不能确认承办':selected?`确认由${selected}承办`:'请选择承办人'}</button></div>`:''}
