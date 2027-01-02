@@ -106,13 +106,21 @@ export const useHallData = ({
     agentId: agent.agentId, displayName: agent.name, providerDisplayName: agent.providerDisplayName ?? null,
     isMine: agent.boundToMe, availability: agent.status
   })
+  // A first refusal supersedes both picker and ranking snapshots, not their authorization or prices.
+  const refusedAgents = ref(new Set())
+  const markAssigneeNotReady = ({ taskId, taskVersion, agentId }) => {
+    if (selectedTask.value?.id === taskId && selectedTask.value.taskVersion === taskVersion) refusedAgents.value.add(agentId)
+  }
+  const withReadiness = agent => refusedAgents.value.has(agent.agentId)
+    ? { ...agent, availability: 'unavailable', assignmentRefused: true } : agent
   const recommendedAgents = computed(() => ['READY', 'NO_MATCH', 'DEGRADED'].includes(recommendationState.value.state)
-    ? recommendationState.value.result.recommendations.map(item => ({
+    ? recommendationState.value.result.recommendations.map(item => withReadiness({
       ...candidateSummary(item), recommendationReason: item.reason, recommendationEvidence: item.evidence,
       recommendationGaps: item.gaps
     })) : [])
 
-  const assigneeCandidates = ref([])
+  const pickerRows = ref([])
+  const assigneeCandidates = computed(() => refusedAgents.value.size ? pickerRows.value.map(withReadiness) : pickerRows.value)
   const candidatesLoading = ref(false)
   const candidatesError = ref('')
   const candidatesNextAfterAgentId = ref(null)
@@ -147,7 +155,10 @@ export const useHallData = ({
     recommendationRequest?.controller.abort()
     recommendationRequest = null
   }
-  const stopRecommendationTask = watch(() => recommendationTaskKey(selectedTask.value), invalidateRecommendation, { flush: 'sync' })
+  const stopRecommendationTask = watch(() => recommendationTaskKey(selectedTask.value), () => {
+    refusedAgents.value.clear()
+    invalidateRecommendation()
+  }, { flush: 'sync' })
   const stopFilters = watch([taskStatusFilter, taskAgentFilter, taskKeyword], () => {
     listEpoch += 1
     countsEpoch += 1
@@ -221,7 +232,7 @@ export const useHallData = ({
 
   const resetCandidates = () => {
     candidatesEpoch++; candidatesController?.abort(); candidatesController = null
-    assigneeCandidates.value = []; candidatesNextAfterAgentId.value = null
+    pickerRows.value = []; candidatesNextAfterAgentId.value = null
     candidatesTaskId.value = null; candidatesLoading.value = false; candidatesError.value = ''
   }
   const loadAssigneeCandidates = async ({ more = false } = {}) => {
@@ -241,9 +252,9 @@ export const useHallData = ({
       if (!current()) return false
       const page = assigneePage(raw, after)
       if (!page) throw new Error('承办候选返回未核对，请刷新')
-      const previous = more ? assigneeCandidates.value : []
+      const previous = more ? pickerRows.value : []
       if (page.items.some(item => previous.some(old => old.agentId === item.agentId))) throw new Error('候选分页已变化，请刷新')
-      assigneeCandidates.value = [...previous, ...page.items]
+      pickerRows.value = [...previous, ...page.items]
       candidatesTaskId.value = taskId; candidatesNextAfterAgentId.value = page.nextAfterAgentId
       return true
     } catch (cause) {
@@ -326,7 +337,8 @@ export const useHallData = ({
         // A complete, reauthorized result supersedes older picker pages, even when nobody remains.
         if (selectedTask.value.funding?.mode !== 'FUNDED_SINGLE_AGENT') {
           resetCandidates()
-          assigneeCandidates.value = result.recommendations.map(candidateSummary)
+          refusedAgents.value.clear()
+          pickerRows.value = result.recommendations.map(candidateSummary)
           candidatesTaskId.value = task.id
         }
         store(result.state, result)
@@ -655,6 +667,7 @@ export const useHallData = ({
     candidatesError,
     candidatesNextAfterAgentId,
     loadAssigneeCandidates,
+    markAssigneeNotReady,
     catalogError,
     catalogLoading,
     filteredAgents,

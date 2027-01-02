@@ -82,6 +82,34 @@ describe('persisted exact point-and-start source contract', () => {
     expect(h.flow.state.value.errorCode).not.to.equal('TASK_FUNDS_INSUFFICIENT')
   })
 
+  it('distinguishes an unready first target from a preflight, undecodable response or refused recovery', async () => {
+    const reject = (failureClass = 'business') => () => {
+      throw Object.assign(new Error('not ready'), { status: 409, code: 'TASK_DELIBERATION_NOT_READY', failureClass })
+    }
+    const first = harness({ api: { create: reject() } })
+    expect(await first.flow.start(args())).to.equal(false)
+    expect(first.flow.state.value).to.include({ status: 'ASSIGNEE_NOT_READY', intent: null, taskId: 'task-1', taskVersion: '6', agentId: 'agent-1' })
+    expect(first.memory.values.size).to.equal(0)
+    const read = harness({ api: { get: reject() } })
+    expect(await read.flow.start(args())).to.equal(false)
+    expect(read.flow.state.value.status).to.equal('REJECTED')
+    expect(pointAndStartFeedback(read.flow.state.value)).not.to.include('未预占')
+    const protocol = harness({ api: { create: reject('protocol') } })
+    expect(await protocol.flow.start(args())).to.equal(false)
+    const retry = harness({ api: {
+      get: () => { throw Object.assign(new Error('not found'), { status: 404, code: 'ASSIGNMENT_OPERATION_UNAVAILABLE' }) },
+      create: reject()
+    } })
+    retry.seed()
+    expect(await retry.flow.resumeOriginal('task-1')).to.equal(false)
+    for (const h of [protocol, retry]) {
+      expect(h.flow.state.value.status).to.equal('UNKNOWN')
+      expect(pointAndStartFeedback(h.flow.state.value)).not.to.include('未预占')
+      expect(h.flow.state.value.intent.key).to.equal('original-key')
+      expect(h.memory.values.size).to.equal(1)
+    }
+  })
+
   it('only retires the current price on a definitive first POST rejection, not a read or recovery failure', async () => {
     const failure = () => { throw Object.assign(new Error('quote unavailable'), { status: 409, code: 'TASK_QUOTE_UNAVAILABLE' }) }
     const first = harness({ api: { create: failure } })

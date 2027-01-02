@@ -25,4 +25,4 @@ export const assignedTaskTarget = task => {
 }
 export const assigneeProviderText = agent => agent?.providerDisplayName?.trim() || (agent?.isMine ? '我' : '其他用户')
 export const assigneeAvailabilityText = agent => ({ online: '在线', offline: '离线 · 等待运行', busy: '忙碌 · 等待运行',
-  unavailable: '暂不可用，请核对运行与绑定', error: '运行异常，请核对' }[agent?.availability] || '运行状态待核对')
+  unavailable: '暂不能接单', error: '运行异常，请核对' }[agent?.availability] || '运行状态待核对')

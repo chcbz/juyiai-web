@@ -184,7 +184,7 @@
                       <dt>{{ assigneeLabel }}</dt>
                       <dd aria-live="polite">{{ assigneeSummary }}<button
                         v-if="!isFundedTask(detailTask) && hasTaskAction(detailTask, 'ASSIGN') && showRecommendAgain"
-                        type="button" class="matter-recommend-again"
+                        ref="recommendAgainButton" type="button" class="matter-recommend-again"
                         :disabled="recommendationRetryBusy"
                         @click="refreshAssignees"
                       >重新推荐</button></dd>
@@ -198,7 +198,10 @@
                   <HallInitialAction v-if="!teamExclusive && !recoveringAssignment && budgetTarget" :key="JSON.stringify([identityScope, authorizationGeneration, detailTask.id, detailTask.taskVersion, budgetTarget])"
                     :task-id="detailTask.id" :task-version="detailTask.taskVersion" :agent-id="budgetTarget" />
                   <div v-if="!teamExclusive && !recoveringAssignment && quoteMessage" ref="singleQuotePanel" class="matter-quote" role="status" tabindex="-1">
-                    <span>{{ quoteMessage }}<small v-if="isAvailableTaskQuote(selectedQuote)">确认承办时预占，验收后扣除</small></span>
+                    <span>{{ quoteMessage }}
+                      <small v-if="matterAgent?.assignmentRefused">本次未预占费用</small>
+                      <small v-else-if="!assigneeUnavailable && isAvailableTaskQuote(selectedQuote)">确认承办时预占，验收后扣除</small>
+                    </span>
                     <button v-if="budgetAction" ref="budgetActionButton" type="button" :disabled="requirementEditBusy || pointAndStartBusy || Boolean(pointAndStartForDetail)"
                       @click="emit('request-budgets', detailTask, budgetIds, budgetAction.mode)">{{ budgetAction.label }}</button>
                   </div>
@@ -240,7 +243,7 @@
                       <span>{{ recommendationStateText(recommendationState.state) }}</span>
                     </div>
                     <p v-if="recommendationState.state === 'LOADING'" class="recommendation-hint">推荐期间仍可手动选择承办人。</p>
-                    <button v-if="recommendationState.state !== 'LOADING'" type="button" class="matter-recommend-again"
+                    <button v-if="recommendationState.state !== 'LOADING'" ref="recommendAgainButton" type="button" class="matter-recommend-again"
                       :disabled="recommendationRetryBusy" @click="refreshAssignees">重新推荐</button>
                   </section>
 
@@ -805,6 +808,14 @@ const assignableRecommendedAgents = computed(() => props.recommendedAgents.filte
 const matterCandidateId = ref('')
 const matterCandidateExpansion = ref(null)
 const matterCandidateToggle = ref(null)
+const recommendAgainButton = ref(null)
+// A clicked default is now the buyer's explicit choice, even if another match is ready.
+watch(() => props.pointAndStartState, async state => {
+  if (state?.status !== 'ASSIGNEE_NOT_READY' || state.taskId !== detailTask.value?.id || state.taskVersion !== detailTask.value.taskVersion) return
+  matterCandidateId.value = state.agentId
+  await nextTick()
+  if (props.pointAndStartState === state) recommendAgainButton.value?.focus()
+})
 const matterCandidates = computed(() => {
   const seen = new Set()
   return [...assignableRecommendedAgents.value, ...props.assigneeCandidates]
@@ -831,13 +842,17 @@ const matterAgent = computed(() => {
   if (!hasTaskAction(detailTask.value, 'ASSIGN')) return assignedAgentForTask(detailTask.value)
   // A refreshed shortlist may invalidate a choice, but it cannot choose a replacement.
   if (matterCandidateId.value) return matterCandidates.value.find(agent => agent.agentId === matterCandidateId.value) ?? null
-  return currentMatches.value.find(agent => isFundedTask(detailTask.value) ||
-    (currentBudget.value?.state === 'READY' && isAvailableTaskQuote(currentBudget.value.quotesByAgentId?.get(agent.agentId)))) || null
+  if (isFundedTask(detailTask.value)) return currentMatches.value[0] || null
+  if (currentBudget.value?.state !== 'READY') return null
+  const quoted = currentMatches.value.filter(agent => isAvailableTaskQuote(currentBudget.value.quotesByAgentId?.get(agent.agentId)))
+  return quoted.find(agent => agent.availability !== 'unavailable') || quoted[0] || null
 })
+const assigneeUnavailable = computed(() => !isFundedTask(detailTask.value) && matterAgent.value?.availability === 'unavailable')
 const assigneeLabel = computed(() => {
   if (!hasTaskAction(detailTask.value, 'ASSIGN')) return '承办好汉'
   if (!matterAgent.value) return '承办人'
-  return matterAgent.value.agentId === matterCandidateId.value ? '已选承办' : '默认推荐'
+  if (matterAgent.value.agentId === matterCandidateId.value) return '已选承办'
+  return assigneeUnavailable.value ? '承办人' : '默认推荐'
 })
 const assigneeSummary = computed(() => {
   if (matterAgent.value) return agentDisplayName(matterAgent.value)
@@ -867,7 +882,7 @@ const selectMatterCandidate = async agent => {
 watch([() => props.identityScope, () => props.authorizationGeneration, () => detailTask.value?.id, () => detailTask.value?.taskVersion], () => { matterCandidateId.value = ''; matterCandidateExpansion.value = null }, { flush: 'sync' })
 const canConfirmAgent = agent => Boolean(!teamExclusive.value && agent && !requirementEditBusy.value &&
   !props.pointAndStartBusy && !pointAndStartForDetail.value && hasTaskAction(detailTask.value, 'ASSIGN') && props.canAssign(detailTask.value, agent) &&
-  (isFundedTask(detailTask.value) || (props.recommendationState.state !== 'LOADING' &&
+  (isFundedTask(detailTask.value) || (agent.availability !== 'unavailable' && props.recommendationState.state !== 'LOADING' &&
     agent.agentId === budgetTarget.value && isAvailableTaskQuote(selectedQuote.value))))
 const confirmAgent = agent => {
   if (!canConfirmAgent(agent)) return
@@ -941,7 +956,7 @@ const currentBudget = computed(() => props.taskBudget.idsKey === budgetSetKey.va
 const allQuotesUnavailable = computed(() => currentBudget.value?.state === 'READY' && budgetIds.value.length > 0 &&
   budgetIds.value.every(id => currentBudget.value.quotesByAgentId.get(id)?.state === 'UNAVAILABLE'))
 const confirmAgentLabel = computed(() => {
-  if (allQuotesUnavailable.value) return '暂不能确认承办'
+  if (assigneeUnavailable.value || allQuotesUnavailable.value) return '暂不能确认承办'
   return matterAgent.value ? `确认由${agentDisplayName(matterAgent.value)}承办` : '请选择承办人'
 })
 // A failed search says nothing about a candidate's abilities or their independent quote.
@@ -951,6 +966,7 @@ const showRecommendAgain = computed(() =>
   manualOnly.value ||
   ['NO_MATCH', 'NO_CANDIDATES'].includes(props.recommendationState.state) ||
   (props.recommendationState.state === 'READY' && (currentBudget.value?.state === 'CHECK_CANDIDATES' ||
+    matterCandidates.value.some(agent => agent.availability === 'unavailable') ||
     allQuotesUnavailable.value || matterAgent.value?.recommendationEvidence?.length === 0)))
 const recommendationRetryBusy = computed(() => props.recommendationState.state === 'LOADING' ||
   requirementEditBusy.value || props.pointAndStartBusy || Boolean(pointAndStartForDetail.value))

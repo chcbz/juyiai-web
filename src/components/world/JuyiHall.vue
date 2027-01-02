@@ -1531,6 +1531,7 @@ const {
   candidatesError,
   candidatesNextAfterAgentId,
   loadAssigneeCandidates,
+  markAssigneeNotReady,
   catalogError,
   catalogLoading,
   filteredAgents,
@@ -2847,6 +2848,10 @@ const assignTask = async (task, agent) => {
   if (!started && pointAndStartState.value.status === 'TASK_CHANGED') {
     showToast('事项已变化，请核对后再确认。')
     await loadTaskRecommendations(task, { refresh: true, minimumTaskVersion: pointAndStartState.value.minimumTaskVersion })
+    return false
+  }
+  if (!started && pointAndStartState.value.status === 'ASSIGNEE_NOT_READY') {
+    markAssigneeNotReady(pointAndStartState.value)
     return false
   }
   if (!started && pointAndStartState.value.status === 'QUOTE_REJECTED') {

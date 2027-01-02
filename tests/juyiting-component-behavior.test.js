@@ -4790,7 +4790,7 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
         }
       } })
       for (const field of ['loadTaskDetail', 'loadTaskRecommendations', 'recommendedAgents', 'recommendationState',
-        'assigneeCandidates', 'loadAssigneeCandidates', 'canAssign', 'budget', 'requestBudgets', 'clearBudget', 'rejectBudgetQuote']) base[field] = data[field]
+        'markAssigneeNotReady', 'assigneeCandidates', 'loadAssigneeCandidates', 'canAssign', 'budget', 'requestBudgets', 'clearBudget', 'rejectBudgetQuote']) base[field] = data[field]
       return base
     }
     const wrapper = mount(loadActualJuyiHall(mocks), { attachTo: document.body, global: { stubs } })
@@ -5243,6 +5243,91 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
     }
     it(`keeps a scope save locked through a detail refresh and reprices only after its receipt (${layout})`, () => saveWhileRecommended(false))
     it(`blocks lexical retry until the scope save is resolved (${layout})`, () => saveWhileRecommended(true))
+
+    it(`holds both refused targets through a failed ranking and only reopens a rechecked offer (${layout})`, async () => {
+      const read = () => JSON.parse(readFileSync(new URL('./fixtures/billing/hall-supply/two-installed.json', import.meta.url), 'utf8'))
+      const both = read(), taskId = both.task.id, sent = []
+      const [a, b] = both.quotes.data.quotes
+      const pointApi = {
+        get: async url => url.endsWith('/requirements/current')
+          ? { taskId, taskVersion: '1', requirementRevision: '2', title: '核对活动通知', description: null, contentSha256: 'a'.repeat(64), source: 'SCOPED' }
+          : both.task,
+        create: async (url, body, options) => {
+          sent.push({ url, body, key: options.headers['Idempotency-Key'] })
+          throw Object.assign(new Error('not ready'), { status: 409, code: 'TASK_DELIBERATION_NOT_READY' })
+        }
+      }
+      const { task, data, wrapper, counts, changeSupply } = await pendingHall(layout, both, false, pointApi)
+      const click = async control => { await control.trigger('click'); await flushPromises(); await Vue.nextTick() }
+      const confirm = () => wrapper.get('.matter-primary-action')
+      const retry = () => wrapper.get('.matter-recommend-again')
+      const choose = async name => {
+        if (!wrapper.find('.matter-candidate-card').exists()) await click(wrapper.get('.matter-agent-toggle'))
+        await click(wrapper.findAll('.matter-candidate-card').find(card => card.get('strong').text() === name))
+      }
+      const refused = name => {
+        expect(wrapper.get('.matter-assignee-row').text()).to.include('已选承办').and.include(name)
+        expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 4文').and.include('本次未预占费用')
+        expect(wrapper.text()).to.include('暂不能接单')
+        expect(confirm().element.disabled).to.equal(true)
+        expect(wrapper.findAll('.matter-recommend-again')).to.have.length(1)
+      }
+      try {
+        await flushPromises(); await wrapper.vm.$.setupState.openPendingTaskDetail(task); await flushPromises()
+        const quotes = data.budget.value.quotesByAgentId
+        expect(confirm().text()).to.include('Agent-a')
+        await click(confirm()); refused('Agent-a')
+        expect(document.activeElement).to.equal(retry().element)
+        expect(data.assigneeCandidates.value[0].availability).to.equal('unavailable')
+        expect(data.recommendedAgents.value[0].availability).to.equal('unavailable')
+        await click(confirm()); expect(sent).to.have.length(1)
+        await choose('Agent-b'); expect(confirm().element.disabled).to.equal(false)
+        expect(wrapper.text()).not.to.include('本次未预占费用')
+        await click(confirm()); refused('Agent-b')
+        await choose('Agent-a'); refused('Agent-a')
+        expect(counts()).to.deep.equal([1, 1, 1])
+        changeSupply({ ...both, recommend: { data: null } }); await click(retry())
+        expect(data.recommendationState.value.state).to.equal('ERROR'); refused('Agent-a')
+        expect(data.assigneeCandidates.value.map(row => row.availability)).to.deep.equal(['unavailable', 'unavailable'])
+        const partial = read(); partial.recommend.data.recommendations[0].agent.status = 'unavailable'
+        changeSupply(partial); await click(retry())
+        expect(confirm().element.disabled).to.equal(true)
+        expect(wrapper.get('.matter-assignee-row').text()).to.include('Agent-a')
+        expect(wrapper.get('.matter-quote').text()).not.to.include('未预占')
+        expect(wrapper.text()).to.include('暂不能接单')
+        changeSupply(both); await click(retry())
+        expect(wrapper.find('.matter-recommend-again').exists()).to.equal(false)
+        expect(confirm().element.disabled).to.equal(false); expect(confirm().text()).to.include('Agent-a')
+        expect(counts()).to.deep.equal([4, 4, 1]); expect(data.budget.value.quotesByAgentId).to.equal(quotes)
+        expect(sent).to.have.length(2); await click(confirm())
+        expect(sent.map(s => s.body.targetAgentId)).to.deep.equal([a.agentId, b.agentId, a.agentId])
+        expect(sent.map(s => s.body.quoteId)).to.deep.equal([a.quoteId, b.quoteId, a.quoteId])
+        expect(new Set(sent.map(s => s.key)).size).to.equal(3)
+      } finally { wrapper.unmount(); data.dispose() }
+    })
+
+    it(`prefers a ready offer over unavailable but allows offline and busy offers (${layout})`, async () => {
+      const wire = JSON.parse(readFileSync(new URL('./fixtures/billing/hall-supply/two-installed.json', import.meta.url), 'utf8'))
+      const [first, second] = wire.recommend.data.recommendations
+      first.agent.status = 'unavailable'; second.agent.status = 'offline'
+      const { task, data, wrapper, counts } = await pendingHall(layout, wire)
+      const confirm = () => wrapper.get('.matter-primary-action')
+      try {
+        await flushPromises(); await wrapper.vm.$.setupState.openPendingTaskDetail(task); await flushPromises()
+        expect(confirm().text()).to.include('Agent-b'); expect(confirm().element.disabled).to.equal(false)
+        expect(wrapper.text()).not.to.include('本次未预占费用')
+        second.agent.status = 'busy'
+        await wrapper.get('.matter-recommend-again').trigger('click'); await flushPromises()
+        expect(confirm().text()).to.include('Agent-b'); expect(confirm().element.disabled).to.equal(false)
+        expect(wrapper.text()).to.include('忙碌')
+        second.agent.status = 'unavailable'
+        await wrapper.get('.matter-recommend-again').trigger('click'); await flushPromises()
+        expect(confirm().element.disabled).to.equal(true)
+        expect(wrapper.get('.matter-assignee-row').text()).not.to.include('默认推荐')
+        expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 4文').and.not.include('未预占')
+        expect(counts()).to.deep.equal([3, 3, 1])
+      } finally { wrapper.unmount(); data.dispose() }
+    })
 
     it(`keeps a withdrawn manual choice until the buyer switches to the other equal-price provider (${layout})`, async () => {
       const read = name => JSON.parse(readFileSync(new URL(`./fixtures/billing/hall-supply/${name}.json`, import.meta.url), 'utf8'))

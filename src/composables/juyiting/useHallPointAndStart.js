@@ -22,7 +22,7 @@ export const pointAndStartFeedback = state => {
     ADMITTED: '需求已发送，正在进入会话。',
     HISTORICAL: '本次指派已结束，可查看历史记录。',
     FAILED: '点将未完成，请刷新状态查看详情。',
-    REJECTED: '委派未受理，候选已重新核对；请确认目标和事项状态。'
+    REJECTED: '委派未受理，请核对承办人和事项状态。'
   }[state.status] || '正在确认点将结果。')
 }
 
@@ -211,6 +211,10 @@ export const useHallPointAndStart = ({ agentApi, actorScopeKey, storage = null,
         if (error?.status === 409 && error.failureClass !== 'protocol' && current(captured, epoch, contextEpoch) &&
           !state.value.intent?.postAcknowledged && !state.value.projection &&
           store(captured, taskId).forgetRejected(intent)) {
+          if (error.code === 'TASK_DELIBERATION_NOT_READY') {
+            state.value = { ...initialState(), status: 'ASSIGNEE_NOT_READY', taskId, taskVersion: quotedVersion, agentId: targetId }
+            return false
+          }
           if (error.code === 'TASK_QUOTE_UNAVAILABLE') {
             state.value = { ...initialState(), status: 'QUOTE_REJECTED', errorCode: error.code }
             return false
