@@ -189,7 +189,7 @@
                         @click="refreshAssignees"
                       >重新推荐</button></dd>
                     </div>
-                    <div v-if="matterAgent"><dt>所属用户 / 当前状态</dt><dd>{{ assigneeProviderText(matterAgent) }} · {{ assigneeAvailabilityText(matterAgent) }}</dd></div>
+                    <div v-if="matterAgent"><dt>所属用户 / 当前状态</dt><dd>{{ assigneeProviderText(matterAgent) }} · {{ assigneeAvailabilityText(matterAgent, hasTaskAction(detailTask, 'ASSIGN')) }}</dd></div>
                     <div><dt>资料 / 成果</dt><dd>{{ matterResourceSummary?.taskId === String(detailTask.id) ? (['completed', 'archived'].includes(detailTask.status) ? `${matterResourceSummary.materials} 份资料 · 成果见验收记录` : `${matterResourceSummary.materials} 份资料 · ${matterResultCount ?? matterResourceSummary.outputs} 份${matterResultCount == null ? '成果引用' : '成果'}`) : '见下方资料与成果' }}</dd></div>
                   </dl>
                   <p v-if="!teamExclusive && !recoveringAssignment && hasTaskAction(detailTask, 'ASSIGN') && !manualOnly && matterAgent?.recommendationReason" class="matter-selected-reason">{{ matterAgent.recommendationReason }}</p>
@@ -271,7 +271,7 @@
                         <span class="matter-candidate-avatar" aria-hidden="true">{{ agentDisplayName(agent).slice(0, 1) }}</span>
                         <span class="matter-candidate-copy">
                           <strong>{{ agentDisplayName(agent) }}</strong>
-                          <small>{{ assigneeProviderText(agent) }} · {{ assigneeAvailabilityText(agent) }}</small>
+                          <small>{{ assigneeProviderText(agent) }} · {{ assigneeAvailabilityText(agent, true) }}</small>
                           <small v-for="hit in agent.recommendationEvidence" :key="hit.id">{{ hit.label }}</small>
                           <small v-if="!manualOnly && !sharedNoMatch && agent.recommendationReason">{{ agent.recommendationReason }}</small>
                           <small v-if="currentBudget?.state === 'READY' && !isFundedTask(detailTask) && !sharedCapabilityMismatch">{{ taskQuoteText(currentBudget.quotesByAgentId.get(agent.agentId)) }}</small>
@@ -810,11 +810,9 @@ const matterCandidateExpansion = ref(null)
 const matterCandidateToggle = ref(null)
 const recommendAgainButton = ref(null)
 // A clicked default is now the buyer's explicit choice, even if another match is ready.
-watch(() => props.pointAndStartState, async state => {
+watch(() => props.pointAndStartState, state => {
   if (state?.status !== 'ASSIGNEE_NOT_READY' || state.taskId !== detailTask.value?.id || state.taskVersion !== detailTask.value.taskVersion) return
   matterCandidateId.value = state.agentId
-  await nextTick()
-  if (props.pointAndStartState === state) recommendAgainButton.value?.focus()
 })
 const matterCandidates = computed(() => {
   const seen = new Set()
@@ -848,6 +846,10 @@ const matterAgent = computed(() => {
   return quoted.find(agent => agent.availability !== 'unavailable') || quoted[0] || null
 })
 const assigneeUnavailable = computed(() => !isFundedTask(detailTask.value) && matterAgent.value?.availability === 'unavailable')
+// The refusal and the refreshed candidate projection may arrive in separate renders.
+watch(() => !props.pointAndStartBusy && matterAgent.value?.assignmentRefused, refused => {
+  if (refused && props.pointAndStartState?.agentId === matterAgent.value.agentId) recommendAgainButton.value?.focus()
+}, { flush: 'post' })
 const assigneeLabel = computed(() => {
   if (!hasTaskAction(detailTask.value, 'ASSIGN')) return '承办好汉'
   if (!matterAgent.value) return '承办人'
