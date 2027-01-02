@@ -180,15 +180,15 @@ export const useHallData = ({
     suspended: changedSupply.value,
     identity: identityFingerprint, eligible: canAssign, refreshDetail: task => loadTaskDetail(task) })
   const queryFingerprint = () => `${identityFingerprint()}\u0000${taskAgentFilter.value}\u0000${taskKeyword.value}`
-  const invalidateRecommendation = () => {
-    clearBudget()
+  const invalidateRecommendation = nextTask => {
+    clearBudget(nextTask)
     recommendationEpoch += 1
     recommendationRequest?.controller.abort()
     recommendationRequest = null
   }
   const stopRecommendationTask = watch(() => recommendationTaskKey(selectedTask.value), () => {
     refusedAgents.value.clear(); changedSupply.value.clear()
-    invalidateRecommendation()
+    invalidateRecommendation(selectedTask.value)
   }, { flush: 'sync' })
   const stopFilters = watch([taskStatusFilter, taskAgentFilter, taskKeyword], () => {
     listEpoch += 1

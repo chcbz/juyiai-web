@@ -26,6 +26,12 @@
     intent.status = 'LOADING';
     setTimeout(() => {
       if (budget !== intent || page !== 'detail') return;
+      if (sequence===2 && params.get('budgetState')==='STALE') {
+        state.task.description='请核对更新后的活动通知和报名时间';
+        requirement=null; manual=''; alternatives=null; stage='STALE';
+        intent.status='STALE';
+        return renderResponse();
+      }
       intent.status = params.get('budgetState') === 'INACCESSIBLE' ? 'INACCESSIBLE' :
         sequence === 1 && params.get('budgetState') === 'CHECK_CANDIDATES' ? 'CHECK_CANDIDATES' :
         !retry && params.get('budgetState') === 'ERROR' ? 'ERROR' :
@@ -135,14 +141,14 @@
     const expanded = alternatives ?? (!selected && stage !== 'LOADING');
     const quote = a => incapable(a) ? '暂不能承办此事项' : `本次固定报价 ${a.price}`;
     const needsCheck = budget?.status === 'CHECK_CANDIDATES';
-    const batch = {CHECK_CANDIDATES:'暂时无法报价，请重新推荐', RECHECKED:'已核对承办人，请重新取价', INACCESSIBLE:'当前不可取价，请核对访问权限', LOADING:'正在获取报价…', ERROR:'未能获取报价', REJECTED:'原报价已失效', UNAVAILABLE:'暂无法报价'}[budget?.status];
+    const batch = {STALE:'事项已变化，请重新取价', CHECK_CANDIDATES:'暂时无法报价，请重新推荐', RECHECKED:'已核对承办人，请重新取价', INACCESSIBLE:'当前不可取价，请核对访问权限', LOADING:'正在获取报价…', ERROR:'未能获取报价', REJECTED:'原报价已失效', UNAVAILABLE:'暂无法报价'}[budget?.status];
     const noPrice = budget?.status === 'UNAVAILABLE' || (ready && candidates.every(incapable));
     const noneEligible = ready && !selected && noPrice;
     const matches = candidates.filter(a => a.reason);
     const unpricedMatches = ready && hasMatches && matches.length > 0 && matches.every(incapable);
     const price = batch || (noneEligible ? '当前候选人均暂不能承办' : selected ? quote(selectedAgent) : unpricedMatches && !manual ? '匹配人选暂无报价' : '');
     const action = budget?.status === 'ERROR' ? '<button type="button" data-budget-retry>重试报价</button>' :
-      ['RECHECKED','REJECTED','UNAVAILABLE','AVAILABLE'].includes(budget?.status) ? '<button type="button" data-budget-renew>重新取价</button>' : '';
+      ['STALE','RECHECKED','REJECTED','UNAVAILABLE','AVAILABLE'].includes(budget?.status) ? '<button type="button" data-budget-renew>重新取价</button>' : '';
     const prompt = pageError==='reset' ? '待核实' : !candidates.length ? '暂无可选承办人' : manual ? '请重新选择承办人' : stage === 'UNAVAILABLE' ? '暂不能推荐，可手选' : stage === 'NO_MATCH' ? '暂无推荐，可手选' : stage === 'LOADING' ? '正在推荐…' : noPrice ? '暂无可用报价' : '请选择承办人';
     const refresh = (['NO_MATCH','NO_CANDIDATES','UNAVAILABLE'].includes(stage) || ((unavailable || needsCheck || noPrice || unpricedMatches || (selectedAgent && !selectedAgent.reason)) && stage === 'READY')) ? '<button type="button" class="matter-recommend-again" data-model-retry>重新推荐</button>' : '';
     const reason = a => hasMatches && a.reason ? `<small>${a.reason}</small>` : '';

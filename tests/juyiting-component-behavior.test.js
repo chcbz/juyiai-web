@@ -5271,6 +5271,46 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
     it(`submits a short home request, scopes and quotes it, then checks the same assignment (${layout})`, () => exerciseQuickRequest(false))
     it(`recovers the same short home request after skill installation without reposting or auto-renewing (${layout})`, () => exerciseQuickRequest(true))
 
+    for (const retryDetail of [false, true]) {
+      it(`waits for explicit renewal after a quote conflict advances the task (retry detail: ${retryDetail}, ${layout})`, async () => {
+        const read = name => JSON.parse(readFileSync(new URL(`./fixtures/billing/hall-supply/quick-${name}-scope.json`, import.meta.url), 'utf8'))
+        const before = read('before'), after = read('after')
+        const { task, data, wrapper, keys, counts, changeSupply } = await pendingHall(layout, before)
+        const act = async () => { await wrapper.get('.matter-quote button').trigger('click'); await flushPromises() }
+        try {
+          await flushPromises(); await wrapper.vm.$.setupState.openPendingTaskDetail(task); await flushPromises()
+          expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 1文')
+          changeSupply({ ...before, quoteFor: () => {
+            changeSupply(retryDetail ? { ...before, detailRead: () => { throw new Error('offline') } } : after)
+            throw Object.assign(new Error('stale'), { status: 409 })
+          } })
+          await act()
+          if (retryDetail) {
+            expect(counts()).to.deep.equal([2, 1, 2])
+            expect(wrapper.get('.matter-quote button').text()).to.equal('重新核对事项')
+            changeSupply(after); await act()
+          }
+          const reads = retryDetail ? 3 : 2
+          expect(counts()).to.deep.equal([reads, 1, 2])
+          expect(data.budget.value.taskVersion).to.equal('1')
+          expect(wrapper.get('.matter-advice-card').text()).not.to.include('本次固定报价')
+          expect(wrapper.get('.matter-quote').text()).to.include('事项已变化，请重新取价')
+          expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(true)
+          await wrapper.findAll('.matter-candidate-card').find(c => c.text().includes('Agent-b')).trigger('click')
+          await wrapper.get('.matter-recommend-again').trigger('click'); await flushPromises()
+          expect(counts()).to.deep.equal([reads + 1, 2, 2])
+          expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(true)
+          expect(wrapper.get('.matter-quote button').text()).to.equal('重新取价')
+          await act()
+          expect(counts()).to.deep.equal([reads + 1, 2, 3])
+          expect(new Set(keys).size).to.equal(3)
+          expect(wrapper.get('.matter-assignee-row').text()).to.include('Agent-b')
+          expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 4文')
+          expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(false)
+        } finally { wrapper.unmount(); data.dispose() }
+      })
+    }
+
     it(`suspends old assignment details until the newer edit is reconciled (${layout})`, async () => {
       const read = name => JSON.parse(readFileSync(new URL(`./fixtures/billing/hall-supply/quick-${name}-scope.json`, import.meta.url), 'utf8'))
       const before = read('before'), after = read('after'), lag = deferred()

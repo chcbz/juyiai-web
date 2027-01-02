@@ -6,11 +6,16 @@ import { isTaskQuote, recommendationTaskKey } from './hallAssigneeRecommendation
 export function useHallTaskBudget ({ api, getTask, identity, eligible, suspended = new Set(), refreshDetail }) {
   const budget = ref({ state: 'IDLE' })
   let intent, controller
-  function clearBudget () {
+  function clearBudget (nextTask) {
+    const previous = budget.value
     intent = null
     controller?.abort()
     controller = null
-    budget.value = { state: 'IDLE' }
+    // A conflict read can advance the version before refreshDetail resolves.
+    // Carry only the need for an explicit renewal, never the old prices or keys.
+    budget.value = previous.state === 'REFRESHING' && nextTask?.id === previous.taskId && previous.scope === identity()
+      ? { state: 'STALE', scope: previous.scope, taskId: nextTask.id, taskVersion: nextTask.taskVersion }
+      : { state: 'IDLE' }
   }
   // A confirmed withdrawal outlives the response, even across a same-key retry.
   // Retire only this provider's price, keeping the rest of the batch intact.
@@ -36,6 +41,13 @@ export function useHallTaskBudget ({ api, getTask, identity, eligible, suspended
     const scope = identity()
     const key = JSON.stringify([scope, task.id, task.taskVersion, roster])
     if (mode === 'select' && intent?.key === key) return
+    const previous = budget.value
+    if (mode === 'select' && previous.state === 'STALE' && previous.scope === scope &&
+      previous.taskId === task.id && previous.taskVersion === task.taskVersion) {
+      intent = { key }
+      budget.value = { ...previous, idsKey: JSON.stringify(roster) }
+      return
+    }
     if (mode !== 'select' && (intent?.key !== key || controller)) return
     if (mode === 'refresh' && budget.value.state === 'REFRESH_FAILED') {
       const old = intent; budget.value = { ...budget.value, state: 'REFRESHING' }
