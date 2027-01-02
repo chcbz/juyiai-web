@@ -8,6 +8,7 @@
   let manual = removed;
   const labels = { LOADING:'推荐中', READY:'推荐完成', UNAVAILABLE:'推荐暂不可用', LEXICAL_ONLY:'部分推荐依据暂不可用，仍可查看候选并手动选择。', NO_MATCH:'暂无合适推荐', NO_CANDIDATES:'暂无可承办候选', ERROR:'推荐暂不可用', STALE:'推荐已过期' };
   if (labels[params.get('recommendationState')]) stage = params.get('recommendationState');
+  let partial = params.get('partialPicker') === '1' && stage === 'LOADING';
   // Local fixtures only. One visible candidate set, one intent; retry preserves its identity.
   let budget = null, sequence = 0, rejectOnce = params.get('confirmState') === 'QUOTE_UNAVAILABLE';
   let notReadyOnce = params.get('confirmState') === 'NOT_READY', unavailable = '';
@@ -98,14 +99,15 @@
       startRecommendation('READY');
     }
     requirement=current;
+    if (!['LOADING','ERROR','STALE'].includes(stage)) partial=false;
     const candidates = stage === 'NO_CANDIDATES' ? [] : [
       {name:'林冲',mine:true,status:'在线',reason:'已登记资料核对、识图与统计整理能力。',price:'13文'},
       {name:'吴用',mine:false,status:'离线',price:'1文',reason:newEvidence?'已登记资料核对能力。':''}
-    ].filter(a => a.name !== removed);
+    ].filter(a => a.name !== removed && (!partial || !a.mine));
     for (const a of candidates) if (a.name === unavailable) a.status='暂不能接单';
     const setKey = JSON.stringify(candidates.map(a => a.name).sort());
     if (waitingForDetail || !candidates.length) budget = null;
-    else if (setKey !== budget?.name) estimate(setKey);
+    else if (setKey !== budget?.name && !(partial && stage === 'LOADING' && alternatives === null && !manual)) estimate(setKey);
     const ready = budget?.status === 'AVAILABLE';
     const incapable = a => !(params.get('recoverOnRenew') === '1' && sequence > 1) && params.get('budgetReason') === 'CAPABILITY_MISMATCH' && (params.get('allUnavailable') === 'true' || a.mine);
     const eligible = a => ready && !incapable(a) && a.name !== unavailable;

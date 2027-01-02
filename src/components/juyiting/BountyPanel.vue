@@ -1004,8 +1004,11 @@ const quoteMessage = computed(() => {
 })
 const budgetAction = computed(() => ({ ERROR: { mode: 'retry', label: '重试报价' }, REFRESH_FAILED: { mode: 'refresh', label: '重新核对事项' },
   ...Object.fromEntries(['READY', 'STALE', 'REJECTED', 'RECHECKED'].map(s => [s, { mode: 'renew', label: '重新取价' }])) })[currentBudget.value?.state])
-watch([budgetSetKey, () => detailTask.value?.id, () => detailTask.value?.taskVersion, () => props.identityScope, () => props.authorizationGeneration], () => {
-  if (recoveringAssignment.value) return
+// A complete ranking replaces the paged picker. Wait only while its partial list is untouched.
+const deferPartialBudget = computed(() => Boolean(props.candidatesNextAfterAgentId &&
+  props.recommendationState.state === 'LOADING' && matterCandidateExpansion.value === null && !matterCandidateId.value))
+watch([budgetSetKey, deferPartialBudget, () => detailTask.value?.id, () => detailTask.value?.taskVersion, () => props.identityScope, () => props.authorizationGeneration], () => {
+  if (recoveringAssignment.value || (deferPartialBudget.value && budgetIds.value.length)) return
   if (budgetIds.value.length) emit('request-budgets', detailTask.value, budgetIds.value)
   else emit('clear-budget')
 }, { immediate: true })

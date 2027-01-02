@@ -4784,13 +4784,19 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
         },
         create: async (url, body, options) => {
           expect(body.expectedTaskVersion).to.equal(wire.task.taskVersion)
-          if (url.endsWith('/quotes')) { keys.push(options.headers['Idempotency-Key']); return wire.quotes.data }
+          if (url.endsWith('/quotes')) {
+            keys.push(options.headers['Idempotency-Key'])
+            return wire.quoteFor ? wire.quoteFor(body.agentIds) : wire.quotes.data
+          }
           expect(url).to.equal(`/tasks/${task.id}/recommend`)
-          recommendations++; options.onSuccess(wire.recommend.data)
+          recommendations++
+          if (wire.recommend.pending) await wire.recommend.pending
+          options.onSuccess(wire.recommend.data)
         }
       } })
       for (const field of ['loadTaskDetail', 'loadTaskRecommendations', 'recommendedAgents', 'recommendationState',
-        'markAssigneeNotReady', 'assigneeCandidates', 'loadAssigneeCandidates', 'canAssign', 'budget', 'requestBudgets', 'clearBudget', 'rejectBudgetQuote']) base[field] = data[field]
+        'markAssigneeNotReady', 'assigneeCandidates', 'candidatesTaskId', 'candidatesNextAfterAgentId', 'candidatesLoading', 'candidatesError',
+        'loadAssigneeCandidates', 'canAssign', 'budget', 'requestBudgets', 'clearBudget', 'rejectBudgetQuote']) base[field] = data[field]
       return base
     }
     const wrapper = mount(loadActualJuyiHall(mocks), { attachTo: document.body, global: { stubs } })
@@ -4798,6 +4804,69 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
   }
 
   for (const layout of ['portrait-command', 'landscape-map']) {
+    const exercisePagedQuotes = async scenario => {
+      const wire = JSON.parse(readFileSync(new URL('./fixtures/billing/hall-supply/two-installed.json', import.meta.url), 'utf8'))
+      const [first, last] = wire.candidates.data.items
+      const [match, winner] = wire.recommend.data.recommendations
+      const items = Array.from({ length: 49 }, (_, i) => ({ ...first, agentId: `agt_${(i + 1).toString(16).padStart(32, '0')}`, displayName: `Other-${i}` }))
+      items.push(first)
+      wire.candidates.data = { items, nextAfterAgentId: first.agentId }
+      wire.recommend.data.recommendations = [winner, ...items.map(({ agentId, displayName }) => ({
+        ...match, agent: { ...match.agent, agentId, name: displayName }, reason: '暂无匹配依据', evidence: []
+      }))]
+      const ranking = deferred(), requests = [], page = items.map(item => item.agentId), full = [...page, last.agentId]
+      wire.recommend.pending = ranking.promise
+      if (scenario === 'error') wire.recommend.data = null
+      wire.quoteFor = ids => {
+        requests.push([...ids])
+        const batch = `batch-${requests.length}`
+        return { ...wire.quotes.data, quotes: ids.map(agentId => ({ ...wire.quotes.data.quotes[0], agentId,
+          quoteId: `${batch}-${agentId}`, recommendationId: batch, amount: { currency: 'WEN', amountMinor: ids.length === page.length ? '4' : '7' } })) }
+      }
+      const { task, data, wrapper, counts, keys } = await pendingHall(layout, wire)
+      const settle = async () => { await new Promise(resolve => setImmediate(resolve)); await Vue.nextTick() }
+      const selectFirst = async () => {
+        const cards = wrapper.findAll('.matter-candidate-card')
+        expect(cards).to.have.length(50)
+        expect(cards.at(-1).text()).to.include('Agent-a').and.include('本次固定报价 4文')
+        await cards.at(-1).trigger('click'); await settle()
+        expect(wrapper.find('.matter-candidate-card').exists()).to.equal(false)
+        expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 4文')
+      }
+      try {
+        await flushPromises(); await wrapper.vm.$.setupState.openPendingTaskDetail(task); await settle()
+        expect(data.recommendationState.value.state).to.equal('LOADING')
+        expect(data.candidatesNextAfterAgentId.value).to.equal(first.agentId)
+        expect(counts()).to.deep.equal([1, 1, 0])
+        expect(wrapper.find('.matter-quote').exists()).to.equal(false)
+        expect(wrapper.find('.matter-candidate-card').exists()).to.equal(false)
+        if (scenario === 'manual') {
+          await wrapper.get('.matter-agent-toggle').trigger('click'); await settle()
+          await selectFirst()
+          expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(true)
+          expect(requests).to.deep.equal([page])
+        }
+        ranking.resolve(); await settle()
+        if (scenario === 'error') {
+          expect(data.recommendationState.value.state).to.equal('ERROR')
+          await selectFirst()
+          expect(requests).to.deep.equal([page])
+        } else {
+          expect(data.recommendationState.value.state).to.equal('READY')
+          expect(data.candidatesNextAfterAgentId.value).to.equal(null)
+          expect(requests).to.deep.equal(scenario === 'manual' ? [page, full] : [full])
+          expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 7文').and.not.include('4文')
+        }
+        expect(wrapper.get('.matter-primary-action').text()).to.include(scenario === 'auto' ? 'Agent-b' : 'Agent-a')
+        expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(false)
+        expect(counts()).to.deep.equal([1, 1, scenario === 'manual' ? 2 : 1])
+        expect(new Set(keys).size).to.equal(requests.length)
+      } finally { ranking.resolve(); wrapper.unmount(); data.dispose() }
+    }
+    it(`quotes only the complete ranking when a partial picker stays closed (${layout})`, () => exercisePagedQuotes('auto'))
+    it(`quotes the expanded first page and preserves the choice across a fresh full batch (${layout})`, () => exercisePagedQuotes('manual'))
+    it(`quotes the partial picker independently when ranking fails (${layout})`, () => exercisePagedQuotes('error'))
+
     const exerciseQuickRequest = async coldStart => {
       const read = name => JSON.parse(readFileSync(new URL(`./fixtures/billing/hall-supply/quick-${name}.json`, import.meta.url), 'utf8'))
       const before = read('before-scope'), after = read('after-scope'), text = '读书会通知：本周六下午两点在二楼集合。'
