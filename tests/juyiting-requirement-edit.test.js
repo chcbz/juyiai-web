@@ -123,6 +123,44 @@ describe('待承办事项真实需求编辑', () => {
     const f = fixture({ get: async () => ++reads === 1 ? initial() : after(), put: async () => { throw new Error('lost reply') } })
     try { await f.editor.load(); await f.editor.save(values()); expect(await f.editor.check()).to.equal(true); expect(f.saved).to.have.length(1); expect(f.editor.pending.value).to.equal(null) } finally { f.scope.stop() }
   })
+  it('retires a superseded save only on a correlated lookup of the original key', async () => {
+    const keys = [], changed = 'REQUIREMENT_CHANGED'
+    const responses = [[409, changed, 'other'], [403, 'REQUIREMENT_FORBIDDEN'], [404, 'REQUIREMENT_NOT_FOUND'],
+      [503, 'REQUIREMENT_UNAVAILABLE'], [409, 'REQUIREMENT_NOT_EDITABLE'], [409, 'REQUIREMENT_SCOPE_UNAVAILABLE'], [409, changed]]
+    const f = fixture({
+      put: async (_, body, options) => { keys.push(options.headers['Idempotency-Key']); throw new Error('lost') },
+      get: async (_, query, options) => {
+        if (!options.headers) return initial()
+        keys.push(options.headers['Idempotency-Key'])
+        const [status, code, requestId = 'read'] = responses.shift()
+        return decodeHttpResponse(JSON.stringify({ protocolVersion: 1, requestId, code, msg: 'no', data: null }), { status, requestId: 'read' })
+      }
+    })
+    try {
+      await f.editor.load(); await f.editor.save(values())
+      while (responses.length > 1) {
+        expect(await f.editor.check()).to.equal(false)
+        expect(f.editor.pending.value.key).to.equal(keys[0]); expect(f.conflicts).to.be.empty
+      }
+      expect(await f.editor.check()).to.equal(false)
+      expect(f.editor.pending.value).to.equal(null); expect(f.saved).to.be.empty
+      expect(f.editor.error.value).to.include('原保存结果已过时')
+      expect(f.conflicts).to.deep.equal([{ id: '1', taskVersion: '0', changed: true }])
+      expect(keys).to.have.length(8); expect(new Set(keys).size).to.equal(1)
+    } finally { f.scope.stop() }
+  })
+  it('ignores a late superseded save lookup after switching accounts', async () => {
+    let reject
+    const f = fixture({ put: async () => { throw new Error('lost') },
+      get: async (_, query, options) => options.headers ? new Promise((_, fail) => { reject = fail }) : initial() })
+    try {
+      await f.editor.load(); await f.editor.save(values()); const read = f.editor.check()
+      f.identity.value = 'other'
+      reject(Object.assign(new Error('changed'), { status: 409, code: 'REQUIREMENT_CHANGED', failureClass: 'http' }))
+      expect(await read).to.equal(false); expect(f.conflicts).to.be.empty; expect(f.saved).to.be.empty
+      expect(f.editor.error.value).to.equal(''); expect(f.editor.pending.value).to.equal(null)
+    } finally { f.scope.stop() }
+  })
   it('distinguishes a first task conflict from scope rejection and a late response after an identity change', async () => {
     for (const code of ['REQUIREMENT_CHANGED', 'REQUIREMENT_NOT_EDITABLE', 'REQUIREMENT_SCOPE_UNAVAILABLE']) {
       const f = fixture({ put: async () => decodeHttpResponse(JSON.stringify({ protocolVersion: 1, requestId: 'edit', code, msg: 'no', data: null }), { status: 409, requestId: 'edit' }) })

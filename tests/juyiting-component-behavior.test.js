@@ -5349,15 +5349,21 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
       } finally { lag.resolve(); wrapper.unmount(); data.dispose() }
     })
 
-    it(`retires the old quote on an edit conflict and waits for explicit refresh (${layout})`, async () => {
+    for (const lost of [false, true]) it(lost
+      ? `retires the old quote when a lost edit receipt has been superseded (${layout})`
+      : `retires the old quote on an edit conflict and waits for explicit refresh (${layout})`, async () => {
       const read = name => JSON.parse(readFileSync(new URL(`./fixtures/billing/hall-supply/quick-${name}-scope.json`, import.meta.url), 'utf8'))
       const before = read('before'), after = read('after'), writes = []
+      const changed = Object.assign(new Error('changed'), { status: 409, code: 'REQUIREMENT_CHANGED', failureClass: 'http' })
       const editApi = {
-        get: async () => ({ taskId: before.task.id, taskVersion: '0', requirementRevision: '1', title: '通知', description: '核对时间',
-          attachments: [], scopeOptions: [{ capabilityId: 'notice.check', capabilityVersion: '1', fields: {} }] }),
+        get: async (_, query, options) => {
+          if (options.headers) throw changed
+          return { taskId: before.task.id, taskVersion: '0', requirementRevision: '1', title: '通知', description: '核对时间',
+            attachments: [], scopeOptions: [{ capabilityId: 'notice.check', capabilityVersion: '1', fields: {} }] }
+        },
         put: async (_, body) => {
           writes.push(body)
-          throw Object.assign(new Error('changed'), { status: 409, code: 'REQUIREMENT_CHANGED' })
+          throw lost ? new Error('lost') : changed
         }
       }
       const { task, data, wrapper, keys, counts, changeSupply } = await pendingHall(layout, before, false, null, editApi)
@@ -5377,9 +5383,13 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
         form.querySelector('.scope-only button').click(); await Vue.nextTick()
         form.querySelector('.requirement-scope > .scope-check input').click(); await Vue.nextTick()
         form.querySelector('.requirement-edit-save').click(); await flushPromises()
+        if (lost) {
+          expect(form.textContent).to.include('保存结果待核对')
+          Array.from(form.querySelectorAll('footer button')).find(b => b.textContent === '查询保存结果').click(); await flushPromises()
+        }
         expect(form.querySelector('textarea').readOnly).to.equal(true)
         expect(form.querySelector('textarea').value).to.equal('核对时间')
-        expect(form.textContent).to.include('本次未保存'); expect(form.querySelector('.requirement-edit-save')).to.equal(null)
+        expect(form.textContent).to.include(lost ? '原保存结果已过时' : '本次未保存'); expect(form.querySelector('.requirement-edit-save')).to.equal(null)
         stale(); form.querySelector('footer button').click(); await flushPromises()
         stale(); expect(counts()).to.deep.equal([1, 1, 1]); expect(wrapper.text()).to.include('事项已变化，请重新推荐。')
         expect(wrapper.find('.requirement-edit-error').exists()).to.equal(false)

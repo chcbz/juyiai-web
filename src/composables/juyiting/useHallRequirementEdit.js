@@ -68,6 +68,13 @@ export function useHallRequirementEdit({ agentApi, task, identity, enabled, onSa
     snapshot.value = value; pending.value = null; error.value = ''; onSaved(delta === 0n ? { ...value, changed: false } : value)
     return true
   }
+  const showConflict = (id, code, message) => {
+    const taskVersion = pending.value.body.expectedTaskVersion
+    pending.value = null
+    error.value = message + '请复制要保留的内容，关闭后重新推荐。'
+    onConflict?.({ id, taskVersion, changed: code === 'REQUIREMENT_CHANGED' })
+    return false
+  }
   const save = values => run(async (id, options, current) => {
     const retry = Boolean(pending.value)
     if (!retry) {
@@ -93,13 +100,11 @@ export function useHallRequirementEdit({ agentApi, task, identity, enabled, onSa
     } catch (cause) {
       // A retry's rejection says nothing about the first write; malformed responses are not receipts.
       if (!retry && current() && cause?.failureClass !== 'protocol' && [400, 401, 403, 404, 409].includes(Number(cause?.status))) {
-        pending.value = null
         // A scope or material rejection alone does not invalidate the entire task.
         if (cause.status === 409 && ['REQUIREMENT_CHANGED', 'REQUIREMENT_NOT_EDITABLE'].includes(cause.code)) {
-          error.value = '事项已变化，本次未保存。请复制要保留的内容，关闭后重新推荐。'
-          onConflict?.({ id, taskVersion: intent.body.expectedTaskVersion, changed: cause.code === 'REQUIREMENT_CHANGED' })
-          return false
+          return showConflict(id, cause.code, '事项已变化，本次未保存。')
         }
+        pending.value = null
         error.value = Number(cause.status) === 409 ? '事项状态或需求已变化，本次保存未提交；请关闭后重新读取。' : '保存被拒绝，请核对权限及所选资料后重试。'
         return false
       }
@@ -108,9 +113,18 @@ export function useHallRequirementEdit({ agentApi, task, identity, enabled, onSa
   })
   const check = () => run(async (id, options, current) => {
     if (!pending.value) return false
-    const value = await agentApi.get(`/tasks/${encodeURIComponent(id)}/requirements/edit`, undefined, {
-      ...options, headers: { 'Idempotency-Key': pending.value.key }
-    })
+    let value
+    try {
+      value = await agentApi.get(`/tasks/${encodeURIComponent(id)}/requirements/edit`, undefined, {
+        ...options, headers: { 'Idempotency-Key': pending.value.key }
+      })
+    } catch (cause) {
+      // Only readSaved checks the original operation before reporting a changed result.
+      if (current() && cause?.failureClass === 'http' && cause.status === 409 && cause.code === 'REQUIREMENT_CHANGED') {
+        return showConflict(id, cause.code, '事项已变化，原保存结果已过时。')
+      }
+      throw cause
+    }
     if (!current()) return false
     if (accept(value, id)) return true
     error.value = '尚未确认本次修改。可继续原保存操作；若事项已被他人修改，请关闭后重新读取。'
