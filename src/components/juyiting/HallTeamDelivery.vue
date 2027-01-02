@@ -56,6 +56,9 @@
             :key="JSON.stringify([task.taskVersion, team.options.taskVersion, team.options.requirementRevision])"
             :team="team"
           >
+            <template #materials>
+              <button v-if="canEditMaterials" type="button" class="primary" @click="dialog.close('materials')">选择资料</button>
+            </template>
             <template #single>
               <button v-if="singleQuoteAvailable" type="button" class="single-quote" @click="dialog.close('single')">查看单人报价</button>
             </template>
@@ -72,8 +75,8 @@ import { label, needsTeamAnswer, timeText } from '../../composables/juyiting/hal
 import HallTeamOrder from './HallTeamOrder.vue'
 import HallTeamProgress from './HallTeamProgress.vue'
 const props = defineProps({ task: { type: Object, required: true }, active: Boolean, identityScope: String, epoch: Number,
-  discussion: Boolean, thread: String, disabled: Boolean, assignable: Boolean, singleQuoteAvailable: Boolean })
-const emit = defineEmits(['changed', 'review', 'discuss', 'exclusive', 'view-single-quote', 'candidates-read'])
+  discussion: Boolean, thread: String, disabled: Boolean, assignable: Boolean, canEditMaterials: Boolean, singleQuoteAvailable: Boolean })
+const emit = defineEmits(['changed', 'review', 'discuss', 'exclusive', 'choose-materials', 'view-single-quote', 'candidates-read'])
 const team = reactive(useHallTeamDelivery(props, {
   changed: s => emit('changed', s),
   candidatesRead: page => emit('candidates-read', page)
@@ -141,10 +144,11 @@ function check () {
   void team.check()
 }
 function close () {
-  const viewSingle = choosing.value && dialog.value?.returnValue === 'single' && props.singleQuoteAvailable && !team.locked
+  const action = choosing.value && !team.locked && !props.disabled ? dialog.value?.returnValue : ''
   opened.value = false
   team.resetCandidates()
-  if (viewSingle) emit('view-single-quote')
+  if (action === 'materials' && props.canEditMaterials) emit('choose-materials', trigger.value)
+  else if (action === 'single' && props.singleQuoteAvailable) emit('view-single-quote')
   else trigger.value?.focus()
 }
 function forward (event, payload) { dialog.value.close(); emit(event, payload) }

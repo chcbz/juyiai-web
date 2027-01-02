@@ -24,16 +24,19 @@
       <select v-model="template" required><option value="">请选择交付范围</option><option v-for="t in templates" :key="t.template" :value="t.template">{{ label(t.template) }} · {{ t.slots.length }} 人</option></select>
     </label>
     <p v-if="options.maxMembers < 3">本单最多 {{ options.maxMembers }} 人，暂不支持三人交付。</p>
-    <template v-if="spec">
-      <p v-if="!options.files.length">请先补充可转交的文字资料，再刷新事项。</p>
-      <label v-for="slot in spec.sourceSlots" :key="slot">{{ label(slot) }}{{ slot === 'brand' ? '（选填）' : '' }}
-        <select :value="sourceIndex(slot)" :required="slot !== 'brand'" @change="inputs[slot] = fileKeys[$event.target.value]">
+    <p v-if="missingSource" role="alert">所选资料已变化，请重新核对。</p>
+    <template v-if="sourceGap">
+      <p role="status">还需 {{ sourceGap }} 份文字资料。分工需要{{ requiredSources.map(label).join('、') }}{{ requiredSources.length > 1 ? '各一份' : '' }}。</p>
+      <slot name="materials" />
+    </template>
+    <template v-else-if="spec">
+      <label v-for="slot in sourceFields" :key="slot">{{ label(slot) }}{{ optionalSource(slot) ? '（选填）' : '' }}
+        <select :value="sourceIndex(slot)" :required="!optionalSource(slot)" @change="inputs[slot] = fileKeys[$event.target.value]">
           <option v-if="sourceIndex(slot) === -1" value="-1" disabled>请重新选择资料</option>
           <option value="">请选择资料</option>
           <option v-for="(file,i) in options.files" :key="i" :value="i">{{ file.name }} · 第 {{ file.version }} 版</option>
         </select>
       </label>
-      <p v-if="missingSource" role="alert">所选资料已变化，请重新核对。</p>
       <div class="row"><button
         v-for="m in modes"
         :key="m"
@@ -115,10 +118,10 @@
         </div>
         <slot name="single" />
       </template>
-      <button class="primary" :disabled="team.locked || missingSource || missingChoice || !options.files.length">{{ previewLabel }}</button>
+      <button class="primary" :disabled="team.locked || missingSource || missingChoice">{{ previewLabel }}</button>
     </template>
   </form>
-  <p v-if="error" role="alert">{{ error }}</p>
+  <p v-if="error && !sourceGap" role="alert">{{ error }}</p>
 </template>
 <script setup>
 import { computed, onScopeDispose, ref, watch } from 'vue'
@@ -191,6 +194,15 @@ watch([() => options.value?.feeRevision, () => options.value?.feeBps], () => {
   invalidate(); fail(feeChanged)
 }, { flush: 'sync' })
 
+// The team-2 v1 catalogue lists all roles in wire order, including optional ones.
+const optionalSource = slot => slot === 'brand'
+const requiredSources = computed(() => spec.value?.sourceSlots.filter(slot => !optionalSource(slot)) || [])
+const fileCount = computed(() => new Set(options.value.files.map(file => file.fileId)).size)
+const sourceGap = computed(() => Math.max(0, requiredSources.value.length - fileCount.value))
+// Keep an invalid optional selection visible until the user clears or replaces it.
+const sourceFields = computed(() => requiredSources.value.concat(spec.value.sourceSlots.filter(slot =>
+  optionalSource(slot) && (fileCount.value > requiredSources.value.length || inputs.value[slot]))))
+
 // Positions belong to one options response. Keep the selected snapshot across refreshes.
 const fileKeys = computed(() => (options.value?.files || []).map(f => JSON.stringify([f.fileId, f.version, f.sha256])))
 const sourceIndex = slot => inputs.value[slot] ? fileKeys.value.indexOf(inputs.value[slot]) : ''
@@ -234,7 +246,7 @@ watch([offer, () => props.team.clockOffset], ([result, offset], _, onCleanup) =>
 }, { flush: 'sync' })
 
 async function preview () {
-  if (!spec.value || props.team.locked || offer.value || missingSource.value || missingChoice.value) return
+  if (!spec.value || props.team.locked || offer.value || sourceGap.value || missingSource.value || missingChoice.value) return
   const token = ++generation
   error.value = ''
   const { taskVersion, requirementRevision, files } = options.value
@@ -244,7 +256,7 @@ async function preview () {
   const sources = []
   for (const slot of sourceSlots) {
     const file = files[sourceIndex(slot)]
-    if (!file) { if (slot !== 'brand') return fail('请选择所需资料。'); continue }
+    if (!file) { if (!optionalSource(slot)) return fail('请选择所需资料。'); continue }
     const { fileId, version, sha256 } = file
     if (sources.some(s => s.fileId === fileId)) return fail('请为不同用途选择不同资料。')
     sources.push({ slot, fileId, version, sha256 })

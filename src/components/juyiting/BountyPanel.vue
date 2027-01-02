@@ -182,6 +182,8 @@
                   <HallTeamDelivery v-if="!isFundedTask(detailTask) && !scheduleSource" :task="detailTask" :active="resourcesActive"
                     :identity-scope="identityScope" :epoch="authorizationGeneration" :assignable="hasTaskAction(detailTask, 'ASSIGN')"
                     :disabled="requirementEditBusy || pointAndStartBusy || Boolean(pointAndStartForDetail && hasTaskAction(detailTask, 'ASSIGN'))"
+                    :can-edit-materials="canEditRequirement && !awaitingDetail"
+                    @choose-materials="requirementEditor?.open('files', () => $event)"
                     :single-quote-available="currentBudget?.state === 'READY' && canConfirmAgent(matterAgent)"
                     @candidates-read="emit('candidates-read', $event)"
                     @view-single-quote="singleQuotePanel?.focus()"

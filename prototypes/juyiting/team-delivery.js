@@ -10,7 +10,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   const sources = {
     notice: [['初版', '14:00，A 厅，带纸质书。'], ['变更单', '确认改到 15:30，B 厅待定，新增报名码。']],
-    campaign: [['产品简报', '5 月 6 日预告，轻便折叠水杯，预约入口见群公告，未定价。'], ['品牌限制', '不得宣称全网最低，不得许诺赠品。']]
+    campaign: [['共同简报', '5 月 6 日预告，轻便折叠水杯，预约入口见群公告，未定价。'], ['品牌限制', '不得宣称全网最低，不得许诺赠品。']]
   }
   const modes = ['推荐搭配', '我来选人', '授权主责招募']
   // The zero-owned example uses two distinct external providers. Never display their accounts.
@@ -25,6 +25,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const badge = id => agents[id][1] === '甲' ? '我的' : '对外接单'
   const people = t => agents.map((_, i) => i).filter(i => t.mine || badge(i) !== '我的')
   const notice = t => t.kind === 'notice'
+  const requiredFiles = t => notice(t) ? ['初版', '变更单'] : ['共同简报']
+  const availableFiles = t => new Set(t.files.filter(id => asset(id)?.type === 'text')).size
   const roles = t => notice(t) ? ['初版核对', '变更核对'] : t.kind === 'trio' ? ['社群预告', '分镜脚本', '常见问题'] : ['社群预告', '分镜脚本']
   const goals = t => notice(t) ? ['读书会通知', '变更依据'] : roles(t)
   const price = t => quote(t).reduce((sum, line) => sum + line[0], 0)
@@ -233,8 +235,8 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   function preview(t, simulateNone = false) {
     if (!edit || !validSelection(edit)) return
-    if (new Set(edit.files).size !== 2 || edit.files.some(id => !task().files.includes(id) || asset(id)?.type !== 'text')) {
-      $('[data-edit-error]').textContent = '请选择两份不同的有效文字资料。'
+    if (edit.files.length < requiredFiles(edit).length || new Set(edit.files).size !== edit.files.length || edit.files.some(id => !task().files.includes(id) || asset(id)?.type !== 'text')) {
+      $('[data-edit-error]').textContent = '请为每项用途选择不同的有效文字资料。'
       return
     }
     // The URL fixture always refuses. A one-off rejection holds for the same lineup, even after changing modes.
@@ -305,8 +307,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     if (t.teamUnverified) return note('请核对人选后重新预览。', true) + btn('adjust', '调整方案')
     const controls = pick('mode', modes, t.mode)
-    if (t.files.length < 2 || inputs(t).includes('资料已失效')) return note(`请先关联${notice(t) ? '初版和变更单' : '产品简报和品牌限制'}两份资料，再预览分工。`, true) + btn('files', '选择资料')
-    if (t.files.some(id => asset(id)?.type !== 'text')) return note('分工示例只支持文字资料。请改选两份文本后重新预览。', true) + btn('files', '选择文字资料')
+    const required = requiredFiles(t), available = availableFiles(t)
+    if (available < required.length) return `<p role="status">还需 ${required.length - available} 份文字资料。分工需要${required.join('、')}${required.length > 1 ? '各一份' : ''}。</p>` + btn('files', '选择资料', 'primary')
+    if (t.files.some(id => asset(id)?.type !== 'text')) return note('请重新选择有效的文字资料。', true) + btn('files', '选择资料')
     if (t.issue === 'none') return noCombination(t)
     if (t.invalid) return note(`点名的${person(t.named)}暂不能接单。没有替你换人，请手选主责。`, true) + btn('mode:1', '我来选人')
     if (t.issue) return note(reasons[t.issue], true) + (t.issue === 'stale' ? btn('adjust', '调整方案') : btn('retry', '重新预览'))
@@ -320,7 +323,7 @@ document.addEventListener('DOMContentLoaded', () => {
       <p role="status">需求已更新，请刷新分工。</p>${btn('reload-options', '刷新', 'primary')}</section>`
     if (t.issue === 'version-ready') return `<section class="stack panel">${title('分工与交付')}
       <p>请核对新需求和资料，重新预览分工。</p>${btn('adjust', '调整方案', 'primary')}</section>`
-    const choosing = t.stage === 'choose' && t.issue !== 'previewPending', unavailable = t.teamUnverified || t.issue || t.invalid || t.files.length < 2
+    const choosing = t.stage === 'choose' && t.issue !== 'previewPending', unavailable = t.teamUnverified || t.issue || t.invalid || availableFiles(t) < requiredFiles(t).length || t.files.some(id => asset(id)?.type !== 'text')
     return `<section class="stack panel">${title(goals(t).join('、'))}
       ${t.linked ? note('关联新事项 · 原预占已释放，按新报价独立确认。') : ''}
       ${choosing ? pick('side', [t.singleUnverified || t.pausedSingle || t.renewSingle ? '单人办理' : t.only ? '单人 · 暂不可用' : t.side && t.issue === 'none' && commissionEligible().some(a => a.id === task().assignmentCandidate) ? '查看单人报价' : `单人办理 · ${single(t)} 文`, unavailable ? '分工办理' : `分工办理 · ${price(t)} 文`], t.only && !t.side ? -1 : t.side) : ''}
@@ -433,7 +436,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const list = t.batches[index]
     return `<div class="stack">${list.map((a, i) => `<div class="row spread line"><span>${esc(a.name)} · v${a.version}${a.version < index + 1 ? '（保留）' : ''}</span>
       ${btn(`item:${index}:${i}`, '预览', '', 'aria-label="预览' + esc(a.name) + '第' + (index + 1) + '批"')}</div>`).join('')}
-      <details><summary>查看依据与口径</summary><p>${notice(t) ? '依据初版、变更单 v1 和你确认的 ' + t.venue + ' 厅。' : '依据产品简报与品牌限制 v1。统一为 5 月 6 日、轻便折叠、群公告预约；不承诺价格与赠品。'}</p></details></div>`
+      <details><summary>查看依据与口径</summary><p>${notice(t) ? '依据初版、变更单 v1 和你确认的 ' + t.venue + ' 厅。' : '依据' + (t.files.length > 1 ? '共同简报与品牌限制' : '共同简报') + ' v1。统一为 5 月 6 日、轻便折叠、群公告预约；不承诺价格与赠品。'}</p></details></div>`
   }
   function delivery(t) {
     if (!t.batches.length) return ''

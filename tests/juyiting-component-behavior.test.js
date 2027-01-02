@@ -4843,27 +4843,27 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
       await installQuickForm(mocks)
       mocks.agentApi.create = quickCreate
     }
+    let delivery, editor
     if (teamApi) {
       const imports = { '../../composables/juyiting/hallTeamDelivery.js': teamDelivery,
         '../../composables/juyiting/hallDeliveryReviewIntent.js': reviewIntent }
       const order = compile('src/components/juyiting/HallTeamOrder.vue', 'order', imports)
-      const delivery = compile('src/components/juyiting/HallTeamDelivery.vue', 'delivery', {
+      delivery = compile('src/components/juyiting/HallTeamDelivery.vue', 'delivery', {
         ...imports, './HallTeamOrder.vue': order,
         '../../composables/juyiting/useHallTeamDelivery.js': {
           useHallTeamDelivery: (props, hooks) => useHallTeamDelivery(props, { ...hooks, api: teamApi, storage: window.sessionStorage })
         }
       })
-      mocks.BountyPanel = loadSfc('../src/components/juyiting/BountyPanel.vue', undefined, null, delivery)
     }
     if (editApi) {
       const scope = { '@/composables/juyiting/requirementScope.js': requirementScope }
       const fields = compile('src/components/juyiting/HallRequirementScopeFields.vue', 'scope', scope)
-      const editor = compile('src/components/juyiting/HallRequirementEditor.vue', 'editor', {
+      editor = compile('src/components/juyiting/HallRequirementEditor.vue', 'editor', {
         ...scope, '@/composables/useHttp': { agentApi: editApi }, '@/composables/juyiting/useHallRequirementEdit.js': requirementEdit,
-        './HallMaterialPicker.vue': { render: () => null }, './HallRequirementScopeFields.vue': fields
+        './HallMaterialPicker.vue': { methods: { open: trigger => editApi.onPickerOpen(trigger) }, render: () => null }, './HallRequirementScopeFields.vue': fields
       })
-      mocks.BountyPanel = loadSfc('../src/components/juyiting/BountyPanel.vue', undefined, editor)
     }
+    if (editor || delivery) mocks.BountyPanel = loadSfc('../src/components/juyiting/BountyPanel.vue', undefined, editor, delivery)
     if (pointApi) Object.assign(mocks, { createPointAndStartIntentStore, pointAndStartFeedback, pointAndStartIntentReadLane,
       useHallPointAndStart: options => useHallPointAndStart({ ...options, agentApi: pointApi }) })
     const originalData = mocks.useHallData, originalGlobal = mocks.useGlobalStore
@@ -5412,6 +5412,43 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
     it(`reprices a newer scope once before an unchanged save (${layout})`, () => newerScope('save'))
     it(`recovers an unchanged scope receipt without repricing twice (${layout})`, () => newerScope('lost'))
 
+    it(`opens the requirement picker from a source gap without repricing or signing (${layout})`, async () => {
+      const wire = JSON.parse(readFileSync(new URL('./fixtures/billing/hall-supply/pair-both.json', import.meta.url), 'utf8'))
+      const reads = [], writes = [], opened = []
+      const teamApi = {
+        get: async () => wire.candidates.data,
+        execute: async req => {
+          if (req.method !== 'GET') writes.push(req)
+          return { schema: 'team-2', taskId: wire.task.id, taskVersion: '1', requirementRevision: '2', serverTimeMs: String(Date.now()),
+            activePlan: false, maxMembers: 2, templates: [{ template: 'notice:1', slots: ['base', 'change'], sourceSlots: ['base', 'change'], goals: ['basis', 'notice'] }], files: [] }
+        }
+      }
+      const editApi = {
+        get: async (url, query) => {
+          reads.push([url, query])
+          return { taskId: wire.task.id, taskVersion: '1', requirementRevision: '2', title: '核对活动通知', description: null, attachments: [] }
+        },
+        put: async (_, body) => writes.push(body),
+        onPickerOpen: trigger => opened.push([trigger, document.querySelectorAll('section.team dialog[open]').length])
+      }
+      const { task, wrapper, data, counts } = await pendingHall(layout, wire, false, null, editApi, null, teamApi)
+      try {
+        await flushPromises(); await wrapper.vm.$.setupState.openPendingTaskDetail(task); await flushPromises()
+        const trigger = wrapper.get('section.team > button'), dialog = wrapper.get('section.team dialog').element
+        dialog.showModal = () => { dialog.open = true }
+        dialog.close = value => { dialog.open = false; dialog.returnValue = value; dialog.dispatchEvent(new window.Event('close')) }
+        await trigger.trigger('click'); await flushPromises()
+        await wrapper.get('section.team form select').setValue('notice:1')
+        expect(wrapper.get('section.team form').text()).to.include('还需 2 份文字资料').and.not.include('预览分工与报价')
+        expect(reads).to.be.empty
+        await wrapper.get('section.team form button').trigger('click'); await flushPromises()
+        expect(reads).to.deep.equal([[`/tasks/${task.id}/requirements/edit`, undefined]])
+        expect(opened).to.have.length(1); expect(opened[0][0]).to.equal(trigger.element); expect(opened[0][1]).to.equal(0)
+        expect(writes).to.be.empty; expect(counts()).to.deep.equal([1, 1, 1])
+        expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 7文')
+      } finally { wrapper.unmount(); data.dispose() }
+    })
+
     for (const status of [403, 503]) {
       it(`rechecks the same manual choice after a team page error without silently issuing quotes (${layout}, ${status})`, async () => {
         const wire = JSON.parse(readFileSync(new URL('./fixtures/billing/hall-supply/pair-both.json', import.meta.url), 'utf8'))
@@ -5426,7 +5463,8 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
           execute: async req => {
             expect(req.method).to.equal('GET')
             return { schema: 'team-2', taskId: wire.task.id, taskVersion: '1', requirementRevision: '2', serverTimeMs: String(Date.now()),
-              activePlan: false, maxMembers: 2, templates: [{ template: 'notice:1', slots: ['base','change'], sourceSlots: ['base','change'], goals: ['basis','notice'] }], files: [] }
+              activePlan: false, maxMembers: 2, templates: [{ template: 'notice:1', slots: ['base','change'], sourceSlots: ['base','change'], goals: ['basis','notice'] }],
+              files: ['base', 'change'].map(fileId => ({ fileId, name: fileId, version: '1', sha256: 'a'.repeat(64) })) }
           }
         }
         const { task, wrapper, data, counts, keys } = await pendingHall(layout, wire, false, null, null, null, teamApi)

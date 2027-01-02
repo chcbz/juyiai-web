@@ -804,6 +804,44 @@ describe('team-2 actual page consumers', () => {
       expect(calls).to.have.length(3)
     } finally { wrapper.unmount() }
   })
+  it('counts distinct source files before showing people and restores only valid selections', async () => {
+    const { wrapper, team, calls } = mandateOrder()
+    const notice = { template: 'notice:1', goals: ['basis', 'notice'], slots: ['base', 'change'], sourceSlots: ['base', 'change'] }
+    const [base] = options.files, change = { ...base, fileId: 'change' }
+    const files = async files => { team.options = { ...options, templates: [notice], files }; await Vue.nextTick() }
+    try {
+      await files([])
+      await wrapper.get('select').setValue(notice.template)
+      expect(wrapper.get('[role=status]').text()).to.include('还需 2 份文字资料').and.include('初版、变更单各一份')
+      expect(wrapper.find('button, input').exists()).to.equal(false)
+      await files([base, { ...base, version: '3' }])
+      expect(wrapper.get('[role=status]').text()).to.include('还需 1 份文字资料')
+      await wrapper.get('form').trigger('submit')
+      await files([base, change])
+      await wrapper.findAll('select')[1].setValue('0'); await wrapper.findAll('select')[2].setValue('1')
+      await files([base])
+      expect(wrapper.text()).to.include('所选资料已变化').and.include('还需 1 份文字资料')
+      expect(wrapper.find('.team-preferences, .primary').exists()).to.equal(false)
+      await wrapper.get('form').trigger('submit')
+      await files([{ ...change, version: '3' }, base])
+      const [, first, second] = wrapper.findAll('select')
+      expect(first.element.value).to.equal('1'); expect(second.element.value).to.equal('-1')
+      await wrapper.get('form').trigger('submit'); expect(calls).to.be.empty
+      await second.setValue('0'); await wrapper.get('form').trigger('submit')
+      expect(calls.map(c => c.op)).to.deep.equal(['PREVIEW'])
+      expect(calls[0].body.sources.map(s => [s.slot, s.version])).to.deep.equal([['base', '2'], ['change', '3']])
+    } finally { wrapper.unmount() }
+  })
+  it('offers a brief-only preview without asking for an optional second file', async () => {
+    const { wrapper, team, calls } = mandateOrder()
+    try {
+      team.options = { ...options, templates: [{ ...template, sourceSlots: ['brand', 'brief'] }] }
+      await wrapper.get('select').setValue(template.template)
+      expect(wrapper.text()).to.include('共同简报').and.not.include('品牌限制')
+      await wrapper.findAll('select')[1].setValue('0'); await wrapper.get('form').trigger('submit')
+      expect(calls.map(c => c.body.sources.map(s => s.slot))).to.deep.equal([['brief']])
+    } finally { wrapper.unmount() }
+  })
   it('keeps both notice sources bound to their original roles across a reordered refresh', async () => {
     const notice = { template: 'notice:1', goals: ['basis', 'notice'], slots: ['base', 'change'], sourceSlots: ['base', 'change'] }
     const files = notice.sourceSlots.map((slot, i) => ({ fileId: slot, name: '通知', version: '1', sha256: String(i).repeat(64) }))
@@ -861,7 +899,8 @@ describe('team-2 actual page consumers', () => {
     try {
       team.options = { ...options, templates: [campaign], files: [brand, ...options.files] }
       await wrapper.get('select').setValue(campaign.template)
-      const [, optional, required] = wrapper.findAll('select')
+      const [, required, optional] = wrapper.findAll('select')
+      expect(required.element.required).to.equal(true); expect(optional.element.required).to.equal(false)
       await optional.setValue('0'); await required.setValue('1')
       team.options = { ...team.options, files: options.files }; await Vue.nextTick()
       expect(optional.element.selectedOptions[0].disabled).to.equal(true)
