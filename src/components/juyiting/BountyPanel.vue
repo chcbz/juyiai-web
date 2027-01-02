@@ -994,6 +994,9 @@ const currentBudget = computed(() => props.taskBudget.idsKey === budgetSetKey.va
 // A recommendation can outlive its supply. Only the current, complete quote batch can establish this.
 const allQuotesUnavailable = computed(() => currentBudget.value?.state === 'READY' && budgetIds.value.length > 0 &&
   budgetIds.value.every(id => currentBudget.value.quotesByAgentId.get(id)?.state === 'UNAVAILABLE'))
+// Prices and ranking refresh independently. A price outside the matches cannot supply a default.
+const matchesUnpriced = computed(() => currentBudget.value?.state === 'READY' && currentMatches.value.length > 0 &&
+  currentMatches.value.every(agent => currentBudget.value.quotesByAgentId.get(agent.agentId)?.state === 'UNAVAILABLE'))
 const confirmAgentLabel = computed(() => {
   if (assigneeUnavailable.value || allQuotesUnavailable.value || quoteRetired(budgetTarget.value)) return '暂不能确认承办'
   return matterAgent.value ? `确认由${agentDisplayName(matterAgent.value)}承办` : '请选择承办人'
@@ -1006,7 +1009,7 @@ const showRecommendAgain = computed(() =>
   ['NO_MATCH', 'NO_CANDIDATES'].includes(props.recommendationState.state) ||
   (props.recommendationState.state === 'READY' && (currentBudget.value?.state === 'CHECK_CANDIDATES' ||
     matterCandidates.value.some(agent => agent.availability === 'unavailable') ||
-    allQuotesUnavailable.value || matterAgent.value?.recommendationEvidence?.length === 0)))
+    allQuotesUnavailable.value || matchesUnpriced.value || matterAgent.value?.recommendationEvidence?.length === 0)))
 const recommendationRetryBusy = computed(() => props.recommendationState.state === 'LOADING' ||
   requirementEditBusy.value || props.pointAndStartBusy || Boolean(pointAndStartForDetail.value))
 const refreshAssignees = () => {
@@ -1040,7 +1043,7 @@ const quoteMessage = computed(() => {
   if (sharedCapabilityMismatch.value) return '当前候选人均暂不能承办'
   if (currentBudget.value?.state === 'READY') {
     // No default: the only available quotes may belong to people without matching evidence.
-    if (!matterCandidateId.value && currentMatches.value.length && !allQuotesUnavailable.value) return '匹配人选暂无报价'
+    if (!matterCandidateId.value && matchesUnpriced.value && !allQuotesUnavailable.value) return '匹配人选暂无报价'
     for (const quote of currentBudget.value.quotesByAgentId.values()) {
       if (canRenewUnavailableQuote(quote)) return '有候选人暂无法报价'
     }

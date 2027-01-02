@@ -5406,25 +5406,66 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
       } finally { wrapper.unmount(); data.dispose() }
     })
 
+    const mixedOffers = () => {
+      const read = name => JSON.parse(readFileSync(new URL(`./fixtures/billing/hall-supply/pair-${name}.json`, import.meta.url), 'utf8'))
+      const first = read('first'), both = read('both')
+      // Separate observations: only A has evidence now, but only B had a quote in the first batch.
+      const result = { ...first.recommend.data }
+      const missingId = first.quotes.data.quotes.find(q => !q.amount).agentId
+      const a = both.recommend.data.recommendations.find(item => item.agent.agentId === missingId)
+      const b = result.recommendations.find(item => item.agent.agentId !== missingId)
+      const { reason } = result.recommendations.find(item => !item.evidence.length)
+      result.recommendations = [a, { ...b, evidence: [], reason }]
+      const stale = { ...first, recommend: { ...first.recommend, data: result } }
+      return { stale, first, both, a, b }
+    }
+
+    for (const manual of [false, true]) {
+      it(`refreshes evidence when only an unmatched provider has a price (${layout}, ${manual ? 'manual' : 'default'})`, async () => {
+        const { stale, first, both, a, b } = mixedOffers()
+        const { task, wrapper, counts, changeSupply, data } = await pendingHall(layout, { ...stale, quotes: both.quotes })
+        const row = () => wrapper.get('.matter-assignee-row')
+        const confirm = () => wrapper.get('.matter-primary-action')
+        const retry = '.matter-recommend-again'
+        try {
+          await flushPromises(); await wrapper.vm.$.setupState.openPendingTaskDetail(task); await flushPromises()
+          expect(row().text()).to.include('默认推荐').and.include(a.agent.name)
+          expect(wrapper.find(retry).exists()).to.equal(false)
+          changeSupply(first)
+          await wrapper.get('.matter-quote button').trigger('click'); await flushPromises()
+          expect(wrapper.get('.matter-quote').text()).to.include('匹配人选暂无报价')
+          expect(row().text()).not.to.include('默认推荐')
+          if (manual) await wrapper.get('.matter-candidate-card').trigger('click')
+          expect(confirm().element.disabled).to.equal(true)
+          expect(wrapper.findAll(retry)).to.have.length(1)
+          expect(counts()).to.deep.equal([1, 1, 2])
+          const prices = data.budget.value.quotesByAgentId
+          await row().get(retry).trigger('click'); await flushPromises()
+          expect(counts()).to.deep.equal([2, 2, 2])
+          expect(data.budget.value.quotesByAgentId).to.equal(prices)
+          expect(prices.get(b.agent.agentId).quoteId).to.equal(first.quotes.data.quotes.find(q => q.agentId === b.agent.agentId).quoteId)
+          expect(prices.get(a.agent.agentId).state).to.equal('UNAVAILABLE')
+          expect(row().text()).to.include(manual ? '已选承办' : '默认推荐').and.include(manual ? a.agent.name : b.agent.name)
+          expect(wrapper.get('.matter-quote').text()).to.include(manual ? '暂不能承办此事项' : '本次固定报价 7文')
+          expect(confirm().element.disabled).to.equal(manual)
+          expect(wrapper.find(retry).exists()).to.equal(manual)
+          expect(wrapper.getComponent(BountyPanel).emitted('assign-task')).to.equal(undefined)
+        } finally { wrapper.unmount(); data.dispose() }
+      })
+    }
+
     for (const lexical of [false, true]) {
       it(`renews when only unmatched candidates have prices without switching a manual selection (${layout}, ${lexical ? 'lexical' : 'hybrid'})`, async () => {
-        const read = name => JSON.parse(readFileSync(new URL(`./fixtures/billing/hall-supply/pair-${name}.json`, import.meta.url), 'utf8'))
-        const first = read('first'), both = read('both')
-        // Separate observations: only A has evidence now, but only B had a quote in the first batch.
-        const result = first.recommend.data
-        const missingId = first.quotes.data.quotes.find(q => !q.amount).agentId
-        const a = both.recommend.data.recommendations.find(item => item.agent.agentId === missingId)
-        const b = result.recommendations.find(item => item.agent.agentId !== missingId)
-        const { reason } = result.recommendations.find(item => !item.evidence.length)
-        result.recommendations = [a, { ...b, evidence: [], reason }]
-        if (lexical) lexicalOnly(result)
-        const { task, wrapper, keys, counts, changeSupply, data } = await pendingHall(layout, first)
+        const { stale, both, a, b } = mixedOffers()
+        if (lexical) lexicalOnly(stale.recommend.data)
+        const { task, wrapper, keys, counts, changeSupply, data } = await pendingHall(layout, stale)
         const confirm = () => wrapper.get('.matter-primary-action')
         const quote = () => wrapper.get('.matter-quote')
         try {
           await flushPromises(); await wrapper.vm.$.setupState.openPendingTaskDetail(task); await flushPromises()
           expect(quote().text()).to.include('匹配人选暂无报价')
           expect(quote().get('button').text()).to.equal('重新取价')
+          expect(wrapper.findAll('.matter-recommend-again')).to.have.length(1)
           expect(wrapper.findAll('.matter-candidate-card[aria-pressed="true"]')).to.have.length(0)
           expect(confirm().element.disabled).to.equal(true)
           const cards = wrapper.findAll('.matter-candidate-card')
