@@ -783,8 +783,10 @@ describe('team-2 actual page consumers', () => {
       await selects[0].setValue('0'); await selects[1].setValue('1')
       current = [{ ...files[1] }, { ...files[0], name: '初版' }]
       await wrapper.findAll('button').find(b => b.text() === '刷新人选').trigger('click'); await flushPromises()
-      expect(selects.map(s => s.element.value)).to.deep.equal(['1', '0'])
-      expect(selects[0].element.selectedOptions[0].textContent).to.include('初版')
+      const refreshed = wrapper.findAll('select').slice(1, 3)
+      expect(wrapper.get('select').element.value).to.equal(notice.template)
+      expect(refreshed.map(s => s.element.value)).to.deep.equal(['1', '0'])
+      expect(refreshed[0].element.selectedOptions[0].textContent).to.include('初版')
       expect(writes).to.be.empty
       await wrapper.get('form').trigger('submit'); await flushPromises()
       expect(writes).to.have.length(1)
@@ -833,6 +835,21 @@ describe('team-2 actual page consumers', () => {
       await wrapper.get('form').trigger('submit'); await flushPromises()
       expect(calls).to.have.length(1)
       expect(calls[0].body.sources).to.deep.equal([{ slot: 'brief', fileId: 'f', version: '2', sha256: 'a'.repeat(64) }])
+    } finally { wrapper.unmount() }
+  })
+  it('withdraws recruitment terms when the catalogue grows but preserves the selected file and people', async () => {
+    const { wrapper, team, calls } = mandateOrder()
+    try {
+      await chooseMandate(wrapper)
+      await wrapper.get('form').trigger('submit'); await flushPromises()
+      expect(wrapper.text()).to.include('确认授权主责招募一次')
+      team.options = { ...mandateOptions, files: [{ ...options.files[0], fileId: 'more' }, ...options.files] }
+      await Vue.nextTick()
+      expect(wrapper.text()).not.to.include('确认授权主责招募一次').and.not.to.include('所选资料已变化')
+      expect(wrapper.findAll('select')[1].element.value).to.equal('1')
+      expect(wrapper.get('[aria-label="社群文案人选"]').element.value).to.equal('a0')
+      expect(wrapper.get('input[value="a1"]').element.checked).to.equal(true)
+      expect(calls.map(c => c.op)).to.deep.equal(['PREVIEW', 'MANDATE_PREVIEW'])
     } finally { wrapper.unmount() }
   })
   function quotedOrder () {

@@ -53,7 +53,7 @@
           </template>
           <HallTeamOrder
             v-else-if="assignable && team.options && !team.options.activePlan"
-            :key="JSON.stringify([task.taskVersion, team.options.taskVersion, team.options.requirementRevision, team.options.files])"
+            :key="JSON.stringify([task.taskVersion, team.options.taskVersion, team.options.requirementRevision])"
             :team="team"
           >
             <template #single>

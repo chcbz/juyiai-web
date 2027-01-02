@@ -189,10 +189,11 @@ watch([() => options.value?.feeRevision, () => options.value?.feeBps], () => {
 }, { flush: 'sync' })
 
 // Positions belong to one options response. Keep the selected snapshot across refreshes.
-const fileKeys = computed(() => options.value.files.map(f => JSON.stringify([f.fileId, f.version, f.sha256])))
+const fileKeys = computed(() => (options.value?.files || []).map(f => JSON.stringify([f.fileId, f.version, f.sha256])))
 const sourceIndex = slot => inputs.value[slot] ? fileKeys.value.indexOf(inputs.value[slot]) : ''
 const missingSource = computed(() => spec.value?.sourceSlots.some(slot => sourceIndex(slot) === -1))
-watch(missingSource, missing => { if (missing) invalidate() }, { flush: 'sync' })
+// The quote binds the whole input catalogue, not only the chosen slots.
+watch(() => JSON.stringify([...fileKeys.value].sort()), invalidate, { flush: 'sync' })
 
 const listed = computed(() => new Set(props.team.candidates.map(p => p.agentId)))
 const missing = id => id && !listed.value.has(id)
