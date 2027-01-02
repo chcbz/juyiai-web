@@ -846,10 +846,6 @@ const matterAgent = computed(() => {
   return quoted.find(agent => agent.availability !== 'unavailable') || quoted[0] || null
 })
 const assigneeUnavailable = computed(() => !isFundedTask(detailTask.value) && matterAgent.value?.availability === 'unavailable')
-// The refusal and the refreshed candidate projection may arrive in separate renders.
-watch(() => !props.pointAndStartBusy && matterAgent.value?.assignmentRefused, refused => {
-  if (refused && props.pointAndStartState?.agentId === matterAgent.value.agentId) recommendAgainButton.value?.focus()
-}, { flush: 'post' })
 const assigneeLabel = computed(() => {
   if (!hasTaskAction(detailTask.value, 'ASSIGN')) return '承办好汉'
   if (!matterAgent.value) return '承办人'
@@ -1022,6 +1018,11 @@ const taskAssigneeIds = (task) => {
   if (Array.isArray(task.assignedAgentIds)) return task.assignedAgentIds
   return task.assignedAgentId ? [task.assignedAgentId] : []
 }
+
+// The refusal and the refreshed candidate projection may arrive in separate renders.
+watch(() => !props.pointAndStartBusy && matterAgent.value?.assignmentRefused, refused => {
+  if (refused && props.pointAndStartState?.agentId === matterAgent.value.agentId) recommendAgainButton.value?.focus()
+}, { flush: 'post' })
 
 const openTask = (task, trigger, preferredAgentId = null) => {
   if (props.embeddedHall && !props.detailAllowed && !modalTask.value) return false
