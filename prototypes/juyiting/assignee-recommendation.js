@@ -95,6 +95,18 @@
         </section><p class="draft-hint">离线演示：仅核对原请求，不执行、不预占、不扣费。</p>`;
       return;
     }
+    if (waitingForDetail) {
+      budget=null;
+      document.querySelector('.task-material-links')?.remove();
+      const loading=stage==='LOADING';
+      card.innerHTML=`<div class="matter-advice-heading"><span>事项进展</span><strong>待承办</strong></div>
+        <section class="model-recommendation-demo" aria-live="polite">
+          <div class="model-recommendation-status" role="status">${loading?'正在更新事项…':'事项已变化，未能读取最新内容。'}</div>
+          ${loading?'':'<button type="button" class="matter-recommend-again" data-model-retry>重新推荐</button>'}
+        </section>
+        <div class="matter-primary-actions"><button type="button" class="matter-primary-action" data-model-confirm disabled>确认承办</button></div>`;
+      return;
+    }
     const current = JSON.stringify([title,description,files,confirmedScope]);
     if (requirement && requirement !== current) {
       manual=''; alternatives=null; budget=null; unavailable='';
@@ -112,7 +124,7 @@
     }
     for (const a of candidates) if (a.name === unavailable) a.status='暂不能接单';
     const setKey = JSON.stringify(candidates.map(a => a.name).sort());
-    if (waitingForDetail || !candidates.length) budget = null;
+    if (!candidates.length) budget = null;
     else if (setKey !== budget?.name && !(partial && stage === 'LOADING' && alternatives === null && !manual)) estimate(setKey);
     const ready = budget?.status === 'AVAILABLE';
     const incapable = a => !(params.get('recoverOnRenew') === '1' && sequence > 1) && params.get('budgetReason') === 'CAPABILITY_MISMATCH' && (params.get('allUnavailable') === 'true' || a.mine);
@@ -179,7 +191,10 @@
     if(b.hasAttribute('data-model-show-all')){showAll=!showAll;render();document.querySelector('[data-model-show-all]')?.focus();}
     if(b.dataset.modelCandidate){manual=b.dataset.modelCandidate;alternatives=false;render();document.querySelector('[data-model-alternatives]')?.focus();}
     if(b.hasAttribute('data-model-retry')){
-      if(waitingForDetail){readNewVersion();return;}
+      if(waitingForDetail){
+        stage='LOADING';render();
+        setTimeout(()=>{if(waitingForDetail && page==='detail')readNewVersion();},900);return;
+      }
       if(manual) alternatives=true;
       startRecommendation(params.get('retryState'));render();
     }
@@ -199,7 +214,7 @@
     }
     if(b.hasAttribute('data-model-confirm') && budget?.status==='AVAILABLE' && changeOnce){
       changeOnce=false;
-      if(params.get('detailLag')==='1') {waitingForDetail=true;stage='STALE';render();}
+      if(params.get('detailLag')==='1') {waitingForDetail=true;stage='STALE';render();document.querySelector('[data-model-retry]')?.focus();return;}
       else readNewVersion();
       feedback('事项已变化，请核对后再确认。');return;
     }

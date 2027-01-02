@@ -4833,6 +4833,7 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
           if (url.endsWith('/assignee-candidates')) return wire.pageFor ? wire.pageFor(query) : wire.candidates.data
           expect(url).to.equal(`/tasks/${task.id}`)
           if (++reads === 1 && offline) throw new Error('offline')
+          if (wire.detailRead) return wire.detailRead()
           return { ...task, ...wire.task }
         },
         create: async (url, body, options) => {
@@ -5166,6 +5167,35 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
     }
     it(`submits a short home request, scopes and quotes it, then checks the same assignment (${layout})`, () => exerciseQuickRequest(false))
     it(`recovers the same short home request after skill installation without reposting or auto-renewing (${layout})`, () => exerciseQuickRequest(true))
+
+    it(`suspends old assignment details until the newer edit is reconciled (${layout})`, async () => {
+      const read = name => JSON.parse(readFileSync(new URL(`./fixtures/billing/hall-supply/quick-${name}-scope.json`, import.meta.url), 'utf8'))
+      const before = read('before'), after = read('after'), lag = deferred()
+      const editApi = { get: async () => ({ taskId: after.task.id, taskVersion: '1', requirementRevision: '2',
+        title: '核对最新通知', description: '以最新资料为准', attachments: [], scopeOptions: [] }) }
+      const { task, data, wrapper, keys, counts, changeSupply } = await pendingHall(layout, before, false, null, editApi)
+      const inspect = message => {
+        const card = wrapper.get('.matter-advice-card')
+        expect(card.text()).to.include(message).and.not.include('本次固定报价')
+        expect(card.find('h3, dl, .matter-agent-toggle, .matter-scope-trigger, .matter-quote, .matter-candidate-card').exists()).to.equal(false)
+        expect(card.get('.matter-primary-action').element.disabled).to.equal(true)
+        expect(data.canAssign(task, before.candidates.data.items[0])).to.equal(false)
+        expect(counts()).to.deep.equal([2, 1, 1])
+      }
+      try {
+        await flushPromises(); await wrapper.vm.$.setupState.openPendingTaskDetail(task); await flushPromises()
+        expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 1文')
+        changeSupply({ ...before, detailRead: () => lag.promise })
+        await wrapper.get('.matter-scope-trigger').trigger('click'); await flushPromises()
+        inspect('正在更新事项…')
+        expect(wrapper.find('.matter-recommend-again').exists()).to.equal(false)
+        lag.reject(new Error('offline')); await flushPromises(); inspect('事项已变化，未能读取最新内容。')
+        changeSupply(after); await wrapper.get('.matter-recommend-again').trigger('click'); await flushPromises()
+        expect(wrapper.get('.matter-quote').text()).to.include('本次固定报价 4文')
+        expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(false)
+        expect(counts()).to.deep.equal([3, 2, 2]); expect(new Set(keys).size).to.equal(2)
+      } finally { lag.resolve(); wrapper.unmount(); data.dispose() }
+    })
 
     const newerScope = async outcome => {
       const read = name => JSON.parse(readFileSync(new URL(`./fixtures/billing/hall-supply/quick-${name}-scope.json`, import.meta.url), 'utf8'))

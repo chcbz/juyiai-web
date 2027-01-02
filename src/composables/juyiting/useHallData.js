@@ -94,9 +94,13 @@ export const useHallData = ({
 
   const recommendationPreparation = ref(null)
   let recommendationRefresh = null
+  // A preflight may see a newer revision before the detail endpoint does. Keep the floor across retries in this visit.
+  const pendingDetailVersion = ref(null)
   const recommendationState = computed(() => {
-    if (recommendationPreparation.value?.taskId === selectedTask.value?.id &&
-        recommendationPreparation.value?.identity === identityFingerprint()) return { state: 'LOADING', result: null }
+    const preparing = recommendationPreparation.value?.taskId === selectedTask.value?.id &&
+      recommendationPreparation.value?.identity === identityFingerprint()
+    if (pendingDetailVersion.value !== null) return { state: preparing ? 'LOADING' : 'STALE', result: null, detailOutdated: true }
+    if (preparing) return { state: 'LOADING', result: null }
     const task = selectedTask.value
     const entry = task && taskRecommendations.value[task.id]
     if (!entry) return { state: 'IDLE', result: null }
@@ -148,7 +152,7 @@ export const useHallData = ({
   const candidateIds = computed(() => new Set(assigneeCandidates.value.map(item => item.agentId)))
   const recommendedIds = computed(() => new Set(recommendedAgents.value.map(item => item.agentId)))
   const canAssign = (task, agent) => {
-    if (!task || typeof agent?.agentId !== 'string' || !agent.agentId.trim()) return false
+    if (pendingDetailVersion.value !== null || !task || typeof agent?.agentId !== 'string' || !agent.agentId.trim()) return false
     if (!projectHallTask({ task }).actions.includes('ASSIGN')) return false
     const result = recommendationState.value.result
     return (candidatesTaskId.value === task.id && candidateIds.value.has(agent.agentId)) ||
@@ -157,8 +161,6 @@ export const useHallData = ({
 
   let detailEpoch = 0
   let detailController = null
-  // A preflight may see a newer revision before the detail endpoint does. Keep the floor across retries in this visit.
-  let pendingDetailVersion = null
   let listEpoch = 0
   let countsEpoch = 0
   let recommendationEpoch = 0
@@ -166,7 +168,7 @@ export const useHallData = ({
   const identityFingerprint = () => `${toValue(authorizationGeneration)}\u0000${toValue(identityScope)}`
   const { budget, requestBudgets, clearBudget, retireQuote, rejectBudgetQuote, candidatesRechecked } = useHallTaskBudget({ api: agentApi, getTask: () => selectedTask.value,
     suspended: changedSupply.value,
-    identity: identityFingerprint, eligible: (task, agent) => !pendingDetailVersion && canAssign(task, agent), refreshDetail: task => loadTaskDetail(task) })
+    identity: identityFingerprint, eligible: canAssign, refreshDetail: task => loadTaskDetail(task) })
   const queryFingerprint = () => `${identityFingerprint()}\u0000${taskAgentFilter.value}\u0000${taskKeyword.value}`
   const invalidateRecommendation = () => {
     clearBudget()
@@ -220,7 +222,7 @@ export const useHallData = ({
   const stopDetailScope = watch(() => JSON.stringify([identityFingerprint(), selectedTask.value?.id]), () => {
     detailEpoch++; detailController?.abort(); detailController = null
     // Eligibility can change without a new task version. Coalesce within a visit, not across visits.
-    pendingDetailVersion = null
+    pendingDetailVersion.value = null
     recommendationRefresh = null; recommendationPreparation.value = null
     if (selectedTask.value?.id) delete taskRecommendations.value[selectedTask.value.id]
   }, { flush: 'sync' })
@@ -236,11 +238,11 @@ export const useHallData = ({
       if (!current()) return false
       if (snapshot?.id !== task.id || !pointAndStartLong(snapshot.taskVersion, true) ||
         (pointAndStartLong(selectedTask.value?.taskVersion, true) && BigInt(snapshot.taskVersion) < BigInt(selectedTask.value.taskVersion)) ||
-        (pendingDetailVersion !== null && BigInt(snapshot.taskVersion) < BigInt(pendingDetailVersion)) ||
+        (pendingDetailVersion.value !== null && BigInt(snapshot.taskVersion) < BigInt(pendingDetailVersion.value)) ||
         (minimumTaskVersion !== null && BigInt(snapshot.taskVersion) < BigInt(minimumTaskVersion))) {
         throw new Error('事项详情版本尚未核对，请重查')
       }
-      pendingDetailVersion = null
+      pendingDetailVersion.value = null
       selectedTask.value = snapshot
       return true
     } catch (cause) {
@@ -390,7 +392,7 @@ export const useHallData = ({
     if (!refresh) return generateTaskRecommendations(task)
     if (!task?.id || selectedTask.value?.id !== task.id) return Promise.resolve([])
     if (minimumTaskVersion !== null) {
-      if (pendingDetailVersion === null || BigInt(minimumTaskVersion) > BigInt(pendingDetailVersion)) pendingDetailVersion = minimumTaskVersion
+      if (pendingDetailVersion.value === null || BigInt(minimumTaskVersion) > BigInt(pendingDetailVersion.value)) pendingDetailVersion.value = minimumTaskVersion
       invalidateRecommendation()
     } else if (recommendationRequest?.key === `${identity}\u0000${recommendationTaskKey(task)}`) return recommendationRequest.promise
     const previousBudget = budget.value
@@ -401,7 +403,7 @@ export const useHallData = ({
       if (recommendationRefresh !== operation || identity !== identityFingerprint() || selectedTask.value?.id !== task.id) return []
       if (!loaded) {
         taskRecommendations.value = { ...taskRecommendations.value, [task.id]: {
-          state: pendingDetailVersion ? 'STALE' : 'ERROR', result: null, taskKey: recommendationTaskKey(selectedTask.value)
+          state: pendingDetailVersion.value ? 'STALE' : 'ERROR', result: null, taskKey: recommendationTaskKey(selectedTask.value)
         } }
         return []
       }

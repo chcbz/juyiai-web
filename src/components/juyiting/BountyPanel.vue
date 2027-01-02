@@ -158,7 +158,16 @@
 
           <div class="bounty-modal-body">
             <div class="modal-task-info">
-              <section v-if="embeddedHall || (pointAndStartForDetail && !isTerminalMatter(detailTask))" class="matter-advice-card" aria-label="事项进展">
+              <section v-if="awaitingDetail" class="matter-advice-card" aria-label="事项进展">
+                <div class="matter-advice-heading"><span>事项进展</span><strong>{{ simpleMatterStatus(detailTask) }}</strong></div>
+                <section class="matter-recommendation" aria-live="polite">
+                  <div class="recommendation-status" role="status">{{ recommendationState.state === 'LOADING' ? '正在更新事项…' : '事项已变化，未能读取最新内容。' }}</div>
+                  <button v-if="recommendationState.state !== 'LOADING'" ref="recommendAgainButton" type="button" class="matter-recommend-again"
+                    :disabled="recommendationRetryBusy" @click="refreshAssignees">重新推荐</button>
+                </section>
+                <button type="button" class="matter-primary-action" disabled>确认承办</button>
+              </section>
+              <section v-else-if="embeddedHall || (pointAndStartForDetail && !isTerminalMatter(detailTask))" class="matter-advice-card" aria-label="事项进展">
                 <template v-if="embeddedHall">
                   <div class="matter-advice-heading"><span>事项进展</span><strong>{{ simpleMatterStatus(detailTask) }}</strong></div>
                   <div class="matter-edit-row" :class="{ 'matter-short-request': sameRequestText }">
@@ -405,7 +414,7 @@
                 @scope-notice="scopeNotice = $event" @busy="requirementEditBusy = $event" @saved="requirementSaved" />
               <HallTaskResources
                 ref="taskResources"
-                v-if="embeddedHall && resourcesActive"
+                v-if="embeddedHall && resourcesActive && !awaitingDetail"
                 :key="`${identityScope}:${authorizationGeneration}:${detailTask.id}:${detailTask.taskVersion}`"
                 :task-id="String(detailTask.id)"
                 :identity-scope="identityScope"
@@ -817,7 +826,13 @@ const assignableRecommendedAgents = computed(() => props.recommendedAgents.filte
 const matterCandidateId = ref('')
 const matterCandidateExpansion = ref(null)
 const matterCandidateToggle = ref(null)
+// Keep recovery of an existing operation separate from preparing a new assignment.
+const awaitingDetail = computed(() => props.embeddedHall && props.recommendationState.detailOutdated &&
+  !teamExclusive.value && !recoveringAssignment.value && hasTaskAction(detailTask.value, 'ASSIGN'))
 const recommendAgainButton = ref(null)
+watch(recommendAgainButton, button => {
+  if (button && awaitingDetail.value && document.activeElement === document.body) button.focus()
+}, { flush: 'post' })
 // A clicked default is now the buyer's explicit choice, even if another match is ready.
 watch(() => props.pointAndStartState, state => {
   if (state?.status !== 'ASSIGNEE_NOT_READY' || state.taskId !== detailTask.value?.id || state.taskVersion !== detailTask.value.taskVersion) return
