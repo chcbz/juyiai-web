@@ -13,7 +13,7 @@ describe('Juyi Hall hosted point flow', () => {
     expect(bounty).to.include("'recruit-agent'")
     expect(bounty).to.include(`@click="$emit('recruit-agent', detailTask)"`)
     expect(bounty).to.include('v-if="showNoAssigneeRecruitment"')
-    expect(bounty).to.include('!matterCandidates.value.length')
+    expect(bounty).to.include('!hasCandidatePicker.value && !props.candidatesLoading && !props.candidatesError')
     expect(bounty).to.include('props.candidatesTaskId === detailTask.value?.id')
   })
 

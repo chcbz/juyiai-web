@@ -264,7 +264,7 @@ describe('mounted Bounty read/manage surface and original recovery', () => {
       else delete globalThis[key]
     }
   })
-  const panel = (props = {}) => { const wrapper = mount(Panel, { props: { ...panelProps(), ...props } }); wrappers.push(wrapper); return wrapper }
+  const panel = (props = {}) => { const wrapper = mount(Panel, { props: { ...panelProps(), ...props }, global: { stubs: { 'var-dialog': true } } }); wrappers.push(wrapper); return wrapper }
   it('separates loading, request failure, empty lists and filter misses', async () => {
     const wrapper = panel({ tasks: [], loading: true })
     expect(wrapper.find('.empty-list').exists()).to.equal(false)
