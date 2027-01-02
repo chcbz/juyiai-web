@@ -2354,6 +2354,35 @@ describe('JuyiHall component behavior', () => {
     expect(prices.budget.value.retired.size).to.equal(0)
   })
 
+  it('freezes a reduced quote request for replay and checks the exact submitted set', async () => {
+    const task = { id: 'switch', taskVersion: '1' }, roster = ['a', 'b'], suspended = new Set(roster), calls = []
+    const prices = useHallTaskBudget({ getTask: () => task, identity: () => 'buyer', eligible: () => true, suspended,
+      api: { create: async (url, body, { headers }) => {
+        calls.push({ body, headers })
+        if (calls.length === 1) throw new Error('lost')
+        const ids = calls.length === 2 ? ['a'] : body.agentIds
+        return { taskId: task.id, taskVersion: task.taskVersion, observedAt: 1,
+          quotes: ids.map(agentId => ({ ...syntheticTaskQuote(), agentId, quoteId: 'price-' + agentId })) }
+      } } })
+    await prices.requestBudgets(task, roster)
+    expect(calls).to.have.length(0)
+    suspended.delete('b')
+    await prices.requestBudgets(task, roster)
+    expect(calls[0].body.agentIds).to.deep.equal(['b'])
+    suspended.clear()
+    await prices.requestBudgets(task, roster, 'retry')
+    expect(calls[1]).to.deep.equal(calls[0])
+    expect(prices.budget.value.state).to.equal('ERROR') // wrong person, same count
+    await prices.requestBudgets(task, roster, 'retry')
+    expect(calls[2]).to.deep.equal(calls[0])
+    expect([...prices.budget.value.quotesByAgentId.keys()]).to.deep.equal(['b'])
+    expect(prices.budget.value.retired.has('a')).to.equal(true)
+    await prices.requestBudgets(task, roster, 'renew')
+    expect(calls[3].body.agentIds).to.deep.equal(roster)
+    expect(calls[3].headers['Idempotency-Key']).not.to.equal(calls[0].headers['Idempotency-Key'])
+    expect(prices.budget.value.retired.size).to.equal(0)
+  })
+
   it('renews an entirely mismatched roster only on demand, then uses the new quote without assigning', async () => {
     const task = { id: 'same-roster', status: 'open', taskVersion: '1' }
     const agents = ['甲', '乙'].map((displayName, i) => ({ agentId: `a${i}`, displayName, recommendationEvidence: [] }))
@@ -5120,6 +5149,43 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
         expect(counts()).to.deep.equal([2, 2, 1])
         await wrapper.get('.matter-quote button').trigger('click'); await flushPromises(); check(false)
         expect(counts()).to.deep.equal([2, 2, 2])
+      } finally { wrapper.unmount(); data.dispose() }
+    })
+
+    it(`renews only remaining providers after a manual switch without mixing old prices (${layout})`, async () => {
+      const wire = JSON.parse(readFileSync(new URL('./fixtures/billing/hall-supply/pair-both.json', import.meta.url), 'utf8'))
+      const [a, b] = wire.candidates.data.items, batches = []
+      wire.quoteFor = ids => {
+        batches.push(ids)
+        return { ...wire.quotes.data, quotes: wire.quotes.data.quotes.filter(q => ids.includes(q.agentId))
+          .map(q => ({ ...q, quoteId: `${q.quoteId}-${batches.length}` })) }
+      }
+      const { task, wrapper, data, keys } = await pendingHall(layout, wire)
+      try {
+        await flushPromises(); await wrapper.vm.$.setupState.openPendingTaskDetail(task); await flushPromises()
+        const choose = async agent => {
+          await wrapper.get('.matter-agent-toggle').trigger('click')
+          await wrapper.findAll('.matter-candidate-card').find(c => c.text().includes(agent.displayName)).trigger('click')
+        }
+        const update = async items => {
+          data.reconcileAssignees({ taskId: task.id, taskVersion: task.taskVersion, items, more: false }); await Vue.nextTick()
+        }
+        await choose(a); await update([b]); await choose(b)
+        expect(batches).to.deep.equal([[a.agentId, b.agentId]])
+        expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(false)
+        await wrapper.get('.matter-quote button').trigger('click'); await flushPromises()
+        expect(batches[1]).to.deep.equal([b.agentId])
+        expect(data.budget.value.quotesByAgentId.size).to.equal(1)
+        expect(data.budget.value.quotesByAgentId.get(b.agentId).quoteId).to.match(/-2$/)
+        expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(false)
+        await update([a, b]); await choose(a)
+        expect(wrapper.get('.matter-quote').text()).to.include('人选已恢复，请重新取价。')
+        expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(true)
+        expect(batches).to.have.length(2)
+        await wrapper.get('.matter-quote button').trigger('click'); await flushPromises()
+        expect(batches[2]).to.deep.equal(batches[0])
+        expect(new Set(keys).size).to.equal(3)
+        expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(false)
       } finally { wrapper.unmount(); data.dispose() }
     })
 

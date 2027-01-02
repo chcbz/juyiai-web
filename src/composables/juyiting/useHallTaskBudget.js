@@ -3,7 +3,7 @@ import { resolveRequestId } from '../useRequestRum.js'
 import { isTaskQuote, recommendationTaskKey } from './hallAssigneeRecommendation.js'
 
 // One authorized candidate set per intent. The server owns all prices, evidence and confirmation bindings.
-export function useHallTaskBudget ({ api, getTask, identity, eligible, refreshDetail }) {
+export function useHallTaskBudget ({ api, getTask, identity, eligible, suspended = new Set(), refreshDetail }) {
   const budget = ref({ state: 'IDLE' })
   let intent, controller
   function clearBudget () {
@@ -28,13 +28,13 @@ export function useHallTaskBudget ({ api, getTask, identity, eligible, refreshDe
     if (previous.idsKey === JSON.stringify(rows.map(row => row.agent.agentId).sort())) budget.value = { ...previous, state: 'RECHECKED' }
   }
   async function requestBudgets (task, eligibleIds, mode = 'select') {
-    const ids = Array.isArray(eligibleIds) ? [...new Set(eligibleIds)].sort() : []
-    if (!task || !ids.length || recommendationTaskKey(task) !== recommendationTaskKey(getTask()) || !ids.every(agentId => eligible(task, { agentId }))) {
+    const roster = Array.isArray(eligibleIds) ? [...new Set(eligibleIds)].sort() : []
+    if (!task || !roster.length || recommendationTaskKey(task) !== recommendationTaskKey(getTask()) || !roster.every(agentId => eligible(task, { agentId }))) {
       clearBudget(); return
     }
     task = { id: task.id, taskVersion: task.taskVersion }
     const scope = identity()
-    const key = JSON.stringify([scope, task.id, task.taskVersion, ids])
+    const key = JSON.stringify([scope, task.id, task.taskVersion, roster])
     if (mode === 'select' && intent?.key === key) return
     if (mode !== 'select' && (intent?.key !== key || controller)) return
     if (mode === 'refresh' && budget.value.state === 'REFRESH_FAILED') {
@@ -47,14 +47,20 @@ export function useHallTaskBudget ({ api, getTask, identity, eligible, refreshDe
     if (mode === 'retry' && budget.value.state !== 'ERROR') return
     if (mode === 'renew' && !['READY', 'STALE', 'REJECTED', 'RECHECKED'].includes(budget.value.state)) return
     if (mode !== 'retry') {
+      // Keep the displayed roster stable for manual choices. Freeze only the
+      // active subset for this request, including any same-key retry.
+      const retired = new Set(roster.filter(id => suspended.has(id)))
+      const ids = roster.filter(id => !retired.has(id))
+      if (!ids.length) return
       clearBudget()
-      intent = { key, retired: new Set(), requestId: resolveRequestId(), idempotencyKey: resolveRequestId() }
+      intent = { key, ids, retired, requestId: resolveRequestId(), idempotencyKey: resolveRequestId() }
     }
+    const { ids } = intent
     const original = intent, own = new AbortController()
     controller = own
     const current = () => intent === original && !own.signal.aborted && identity() === scope &&
       recommendationTaskKey(task) === recommendationTaskKey(getTask())
-    const show = (state, quotesByAgentId = new Map()) => { budget.value = { state, scope, retired: original.retired, idsKey: JSON.stringify(ids), taskId: task.id, taskVersion: task.taskVersion, quotesByAgentId } }
+    const show = (state, quotesByAgentId = new Map()) => { budget.value = { state, scope, retired: original.retired, idsKey: JSON.stringify(roster), taskId: task.id, taskVersion: task.taskVersion, quotesByAgentId } }
     show('LOADING')
     try {
       const result = await api.create(`/tasks/${encodeURIComponent(task.id)}/quotes`, { expectedTaskVersion: task.taskVersion, agentIds: ids }, {

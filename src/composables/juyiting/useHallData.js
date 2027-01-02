@@ -165,6 +165,7 @@ export const useHallData = ({
   let recommendationRequest = null
   const identityFingerprint = () => `${toValue(authorizationGeneration)}\u0000${toValue(identityScope)}`
   const { budget, requestBudgets, clearBudget, retireQuote, rejectBudgetQuote, candidatesRechecked } = useHallTaskBudget({ api: agentApi, getTask: () => selectedTask.value,
+    suspended: changedSupply.value,
     identity: identityFingerprint, eligible: (task, agent) => !pendingDetailVersion && canAssign(task, agent), refreshDetail: task => loadTaskDetail(task) })
   const queryFingerprint = () => `${identityFingerprint()}\u0000${taskAgentFilter.value}\u0000${taskKeyword.value}`
   const invalidateRecommendation = () => {

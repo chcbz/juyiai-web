@@ -288,15 +288,16 @@ document.addEventListener('DOMContentLoaded', () => {
       const candidates = commissionEligible().filter(a => t.mine || a.owner !== commissionViewer)
       const chosen = candidates.find(a => a.id === task().assignmentCandidate) || candidates[0]
       if (!chosen || t.only) return note('暂无一位好汉能完整交付。选择分工办理可先查看分工和总价，不会直接签约。', true) + btn('side:1', '查看分工方案')
-      if (t.pausedSingle === chosen.id) return `${note(chosen.name + ' · 暂不能接单，请重新推荐或更换承办人。', true)}
+      const picker = `<label class="field">单人承办 · 独立交付全部 ${goals(t).length} 件<select data-single>${candidates.map(a => `<option value="${a.id}" ${a === chosen ? 'selected' : ''} ${a.id === t.pausedSingle ? 'disabled' : ''}>${esc(a.name)} · ${a.id === t.pausedSingle ? '暂不能接单' : a.owner === commissionViewer ? '我的' : '对外接单'}</option>`).join('')}</select></label>`
+      if (t.pausedSingle === chosen.id) return `${picker}${note(chosen.name + ' · 暂不能接单，请重新推荐或更换承办人。', true)}
         ${btn('refresh-single', '重新推荐')}${btn('single', '暂不能确认承办', 'primary', 'disabled')}`
       if (t.renewSingle === chosen.id) return `${note(chosen.name + ' · 人选已恢复，请重新取价。')}
         ${btn('renew-single', '重新取价')}${btn('single', '暂不能确认承办', 'primary', 'disabled')}`
       task().assignmentCandidate = chosen.id
       const mention = t.named < 0 ? '' : note(t.invalid ? `点名的${person(t.named)}目前无法接单。请另选承办，或修改需求。` : `已在分工方案中优先安排${person(t.named)}为主责。单人方案请核对下方人选。`, t.invalid)
-      return `${mention}<label class="field">单人承办 · 独立交付全部 ${goals(t).length} 件<select data-single>${candidates.map(a => `<option value="${a.id}" ${a === chosen ? 'selected' : ''}>${esc(a.name)} · ${a.owner === commissionViewer ? '我的' : '对外接单'}</option>`).join('')}</select></label>
+      return `${mention}${picker}
         <p class="hint">确认后可读本事项需求与全部 ${task().files.length} 份资料。先预占，验收后扣款，取消释放。</p>
-        ${btn('single', `确认${esc(chosen.name)}单人办理 · ${single(t)} 文`, 'primary')}<small>多份成果也可选择分工办理，由一位主责合稿后整批提交。</small>`
+        ${t.pausedSingle ? btn('renew-single', '重新取价') : ''}${btn('single', `确认${esc(chosen.name)}单人办理 · ${single(t)} 文`, 'primary')}<small>多份成果也可选择分工办理，由一位主责合稿后整批提交。</small>`
     }
     const controls = pick('mode', modes, t.mode)
     if (t.files.length < 2 || inputs(t).includes('资料已失效')) return note(`请先关联${notice(t) ? '初版和变更单' : '产品简报和品牌限制'}两份资料，再预览分工。`, true) + btn('files', '选择资料')
@@ -658,6 +659,7 @@ document.addEventListener('DOMContentLoaded', () => {
     else if (el.matches('[data-opt]') && edit) changeOption(el)
     else if (el.matches('[data-single]')) {
       task().assignmentCandidate = el.value
+      if (plan().pausedSingle) return repaint(page, '[data-single]')
       $('[data-t22=single]').textContent = `确认${el.selectedOptions[0].text.split(' · ')[0]}单人办理 · ${single(plan())} 文`
     } else if (el.matches('[data-revision]')) impact(plan())
     else if (el.matches('.t22 [name=venue]')) $('[data-t22=answer]').disabled = false
