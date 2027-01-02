@@ -202,9 +202,12 @@
                       >重新推荐</button></dd>
                     </div>
                     <div v-if="matterAgent"><dt>所属用户 / 当前状态</dt><dd>{{ assigneeProviderText(matterAgent) }} · {{ assigneeAvailabilityText(matterAgent, hasTaskAction(detailTask, 'ASSIGN')) }}</dd></div>
+                    <div v-if="!showMatterCandidates && selectedEvidence.length" class="matter-selected-evidence">
+                      <dt>匹配能力</dt><dd>{{ selectedEvidence[0].label }}<template v-if="selectedEvidence.length > 1"> 等 {{ selectedEvidence.length }} 项</template></dd>
+                    </div>
                     <div><dt>资料 / 成果</dt><dd>{{ matterResourceSummary?.taskId === String(detailTask.id) ? (['completed', 'archived'].includes(detailTask.status) ? `${matterResourceSummary.materials} 份资料 · 成果见验收记录` : `${matterResourceSummary.materials} 份资料 · ${matterResultCount ?? matterResourceSummary.outputs} 份${matterResultCount == null ? '成果引用' : '成果'}`) : '见下方资料与成果' }}</dd></div>
                   </dl>
-                  <p v-if="!teamExclusive && !recoveringAssignment && hasTaskAction(detailTask, 'ASSIGN') && !manualOnly && matterAgent?.recommendationReason" class="matter-selected-reason">{{ matterAgent.recommendationReason }}</p>
+                  <p v-if="!teamExclusive && !recoveringAssignment && hasTaskAction(detailTask, 'ASSIGN') && !manualOnly && matterAgent?.recommendationReason" :id="selectedReasonId" class="matter-selected-reason">{{ matterAgent.recommendationReason }}</p>
                   <button v-if="canEditRequirement" type="button" class="matter-edit-button matter-scope-trigger" :disabled="requirementEditBusy" @click="requirementEditor?.open('scope')">确认交付范围</button>
                   <p v-if="canEditRequirement && scopeNotice" class="matter-scope-notice" role="status">{{ scopeNotice }}</p>
                   <HallInitialAction v-if="!teamExclusive && !recoveringAssignment && budgetTarget" :key="JSON.stringify([identityScope, authorizationGeneration, detailTask.id, detailTask.taskVersion, budgetTarget])"
@@ -283,6 +286,7 @@
                         v-for="agent in (showUnavailable ? matterCandidates : compactCandidates)"
                         :key="agent.agentId"
                         class="matter-candidate-card"
+                        :aria-describedby="sharedMatchReason ? selectedReasonId : undefined"
                         type="button"
                         :aria-pressed="matterAgent?.agentId === agent.agentId"
                         :disabled="requirementEditBusy || pointAndStartBusy || Boolean(pointAndStartForDetail) || !canAssign(detailTask, agent)"
@@ -293,7 +297,7 @@
                           <strong>{{ agentDisplayName(agent) }}</strong>
                           <small>{{ assigneeProviderText(agent) }} · {{ assigneeAvailabilityText(agent, true) }}</small>
                           <small v-for="hit in agent.recommendationEvidence" :key="hit.id">{{ hit.label }}</small>
-                          <small v-if="!manualOnly && !sharedNoMatch && agent.recommendationReason">{{ agent.recommendationReason }}</small>
+                          <small v-if="!manualOnly && !sharedNoMatch && !sharedMatchReason && agent.recommendationReason">{{ agent.recommendationReason }}</small>
                           <small v-if="currentBudget?.state === 'READY' && !isFundedTask(detailTask) && !sharedCapabilityMismatch && !agent.supplyChanged">{{ quoteRetired(agent.agentId) ? '需重新取价' : taskQuoteText(currentBudget.quotesByAgentId.get(agent.agentId)) }}</small>
                         </span>
                         <span class="matter-candidate-check" aria-hidden="true">{{ matterAgent?.agentId === agent.agentId ? '✓' : '' }}</span>
@@ -872,6 +876,18 @@ const matterAgent = computed(() => {
   const quoted = currentMatches.value.filter(agent => isAvailableTaskQuote(currentBudget.value.quotesByAgentId?.get(agent.agentId)))
   // A picker read may suspend the current default, not rank another agent in its place.
   return quoted.find(agent => agent.supplyChanged || agent.availability !== 'unavailable') || quoted[0] || null
+})
+const selectedReasonId = useId()
+const selectedEvidence = computed(() => {
+  if (isFundedTask(detailTask.value)) return []
+  const id = matterAgent.value?.agentId
+  return id ? currentMatches.value.find(agent => agent.agentId === id)?.recommendationEvidence ?? [] : []
+})
+// Keep one shared explanation in the summary; each card still lists its own evidence and price.
+const sharedMatchReason = computed(() => {
+  const reason = matterAgent.value?.recommendationReason
+  return Boolean(reason && selectedEvidence.value.length && matterCandidates.value.length > 1 &&
+    matterCandidates.value.every(agent => agent.recommendationEvidence?.length && agent.recommendationReason === reason))
 })
 const assigneeUnavailable = computed(() => !isFundedTask(detailTask.value) && matterAgent.value?.availability === 'unavailable')
 // Presentation only: keep server order, full pricing scope and the buyer's choice.

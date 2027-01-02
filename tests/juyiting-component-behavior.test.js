@@ -5732,6 +5732,44 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
       })
     }
 
+    it(`shows selected evidence and shares only identical matched reasons without repricing (${layout})`, async () => {
+      const wire = JSON.parse(readFileSync(new URL('./fixtures/billing/hall-supply/pair-both.json', import.meta.url), 'utf8'))
+      const [first, second] = wire.recommend.data.recommendations
+      const { task, data, wrapper, counts, changeSupply } = await pendingHall(layout, wire)
+      const summary = () => wrapper.find('.matter-selected-evidence')
+      const cards = () => wrapper.findAll('.matter-candidate-card')
+      try {
+        await flushPromises(); await wrapper.vm.$.setupState.openPendingTaskDetail(task); await flushPromises()
+        expect(summary().text()).to.include(first.evidence[0].label).and.not.include('等 1 项')
+        const initial = counts()
+        await wrapper.get('.matter-agent-toggle').trigger('click')
+        expect(summary().exists()).to.equal(false)
+        expect(wrapper.get('.matter-advice-card').text().split(first.reason)).to.have.length(2)
+        const id = wrapper.get('.matter-selected-reason').attributes('id')
+        expect(id).to.be.a('string').and.not.empty
+        expect(cards()).to.have.length(2)
+        for (const card of cards()) {
+          expect(card.attributes('aria-describedby')).to.equal(id)
+          expect(card.text()).to.include('通知核对').and.include('本次固定报价 7文')
+        }
+        await cards()[1].trigger('click')
+        expect(summary().text()).to.include(second.evidence[0].label)
+        expect(counts()).to.deep.equal(initial)
+        const updated = JSON.parse(JSON.stringify(wire))
+        const chosen = updated.recommend.data.recommendations[1]
+        chosen.reason = '可协助校对两版通知。'
+        chosen.evidence.unshift({ ...second.evidence[0], id: 'skill:revision', label: '版本比对' })
+        changeSupply(updated)
+        await data.loadTaskRecommendations(task, { refresh: true }); await flushPromises()
+        expect(summary().text()).to.include('版本比对 等 2 项')
+        await wrapper.get('.matter-agent-toggle').trigger('click')
+        expect(cards()[0].text()).to.include(first.reason).and.not.include('版本比对')
+        expect(cards()[1].text()).to.include(chosen.reason).and.include('版本比对').and.include('通知核对')
+        expect(cards().every(card => !card.attributes('aria-describedby'))).to.equal(true)
+        expect(counts()[2]).to.equal(initial[2])
+      } finally { wrapper.unmount(); data.dispose() }
+    })
+
     const refreshManualChoice = async lexical => {
       const read = name => JSON.parse(readFileSync(new URL(`./fixtures/billing/hall-supply/pair-${name}.json`, import.meta.url), 'utf8'))
       const first = read('first'), both = read('both')
@@ -5750,6 +5788,7 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
         await wrapper.get('.matter-agent-toggle').trigger('click')
         await wrapper.findAll('.matter-candidate-card').find(card => card.get('strong').text() === chosen.agent.name).trigger('click')
         expect(row().text()).to.include('已选承办').and.include(chosen.agent.name)
+        expect(wrapper.find('.matter-selected-evidence').exists()).to.equal(false)
         expect(wrapper.get('.matter-selected-reason').text()).to.equal(chosen.reason)
         expect(wrapper.findAll('.matter-recommend-again')).to.have.length(1)
         expect(wrapper.find('.matter-candidates').exists()).to.equal(false)

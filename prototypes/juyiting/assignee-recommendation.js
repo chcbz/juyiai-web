@@ -120,9 +120,11 @@
     }
     requirement=current;
     if (!['LOADING','ERROR','STALE'].includes(stage)) {partial=false;pageError='';}
+    const paired = params.get('pairedEvidence') === '1';
+    const common = '检索命中以下能力，尚未核实本事项的可执行性。';
     const candidates = stage === 'NO_CANDIDATES' || pageError === 'reset' ? [] : [
-      {name:'林冲',mine:true,status:'在线',reason:'已登记资料核对、识图与统计整理能力。',price:'13文'},
-      {name:'吴用',mine:false,status:'离线',price:'1文',reason:newEvidence?'已登记资料核对能力。':''}
+      {name:'林冲',mine:true,status:'在线',skills:['资料核对','识图','统计整理'],reason:paired?common:'已登记资料核对、识图与统计整理能力。',price:'13文'},
+      {name:'吴用',mine:false,status:'离线',price:'1文',skills:['资料核对'],reason:paired?common:newEvidence?'已登记资料核对能力。':''}
     ].filter(a => a.name !== removed && (!partial || (mixed ? a.mine : !a.mine)));
     if (mixed && ['NO_MATCH','ERROR','LOADING','STALE'].includes(stage)) {
       unavailable = '林冲';
@@ -153,6 +155,8 @@
     const sharedChange = stage === 'STALE' && budget?.status === 'STALE';
     const refresh = (sharedChange || ['NO_MATCH','NO_CANDIDATES','UNAVAILABLE'].includes(stage) || ((unavailable || needsCheck || noPrice || unpricedMatches || (selectedAgent && !selectedAgent.reason)) && stage === 'READY')) ? '<button type="button" class="matter-recommend-again" data-model-retry>重新推荐</button>' : '';
     const reason = a => hasMatches && a.reason ? `<small>${a.reason}</small>` : '';
+    const commonReason = hasMatches && selectedAgent?.reason && candidates.length > 1 && candidates.every(a => a.reason === selectedAgent.reason);
+    const skills = hasMatches && selectedAgent?.reason ? selectedAgent.skills : [];
     const same = title === description, editable = canEditMatterRequirement();
     const edits = `<span class="matter-short-edits">${button('改标题','complete-edit-requirement','class="matter-edit-button" data-field="title"')}${button('改描述','complete-edit-requirement','class="matter-edit-button" data-field="description"')}</span>`;
     const visible = ['NO_MATCH','ERROR','LOADING','STALE'].includes(stage) && selectedAgent?.name !== unavailable ? candidates.filter(a => a.name !== unavailable) : candidates;
@@ -164,6 +168,7 @@
       ${same?'':`<div class="matter-edit-row matter-description-row"><p class="matter-request">${esc(description)}</p>${editable?matterEditButton('description','修改需求描述'):''}</div>`}
       <dl><div><dt>${selected?(manual?'已选承办':'默认推荐'):'承办人'}</dt><dd aria-live="polite">${selected || prompt}${refresh}</dd></div>
       ${selectedAgent?`<div><dt>所属用户 / 当前状态</dt><dd>${selectedAgent.mine?'我的':'外部'} · ${selectedAgent.status}</dd></div>`:''}
+      ${!expanded && skills.length?`<div class="matter-selected-evidence"><dt>匹配能力</dt><dd>${skills[0]}${skills.length>1?` 等 ${skills.length} 项`:''}</dd></div>`:''}
       <div><dt>资料 / 成果</dt><dd data-model-resources>${state.task.files.length} 份资料 · 0 份成果引用</dd></div></dl>
       ${selectedAgent?(stage==='NO_MATCH'?'<small>未检索到该候选的相关能力依据。</small>':reason(selectedAgent)):''}
       ${editable?button('确认交付范围','complete-edit-requirement','data-field="scope" class="matter-edit-button matter-scope-trigger"')+'<p class="mmd-muted" role="status" data-scope-notice hidden></p>':''}
@@ -171,7 +176,7 @@
       ${!sharedChange && ['LOADING','ERROR','STALE','LEXICAL_ONLY'].includes(stage)?`<section class="model-recommendation-demo" aria-live="polite"><div class="model-recommendation-status" role="status">${stage==='LOADING'?'<span class="model-recommendation-spinner" aria-hidden="true"></span>':''}<strong>${stage==='LOADING'?'正在为你挑选合适的好汉…':stage==='ERROR'?(candidates.length?'智能推荐暂不可用，可重试或手动选择承办。':'智能推荐暂不可用。'):labels[stage]}</strong></div>${stage==='LOADING'?(candidates.length?'<p class="model-recommendation-hint">推荐期间仍可手动选择承办人。</p>':''):'<button type="button" class="matter-recommend-again" data-model-retry>重新推荐</button>'}</section>`:''}
       ${pageError==='reset'?'<div role="alert"><button type="button" class="matter-more-candidates" data-model-reload>候选暂不可用，重新加载</button></div>':''}
       ${candidates.length?`<button type="button" data-model-alternatives aria-expanded="${expanded}">${expanded?'收起候选列表':selected?'更换承办人':'选择承办人'}</button>
-      ${expanded?`<div class="matter-roster-summary">${shared?'<small class="matter-common-reason">暂无匹配的能力信息。</small>':''}${canFold?`<button type="button" data-model-show-all aria-expanded="${showAll}">${showAll?'收起暂不能接单者':partial?`查看暂不能接单的 ${candidates.length-visible.length} 人`:`查看全部 ${candidates.length} 人`}</button>`:''}</div><div class="model-manual-options">${list.map(a=>`<button type="button" data-model-candidate="${a.name}" aria-pressed="${selected===a.name}"><span class="model-candidate-avatar" aria-hidden="true">${a.name.slice(0,1)}</span><span><strong>${a.name}</strong><small>${a.mine?'我的':'外部'} · ${a.status}</small>${reason(a)}${ready && !noneEligible?`<small>${quote(a)}</small>`:''}</span><span aria-hidden="true">${selected===a.name?'✓':''}</span></button>`).join('')}</div>${partial?`<button type="button" class="matter-more-candidates" data-model-more aria-live="polite">${pageError?'加载失败，重试':'加载更多候选'}</button>`:''}`:''}
+      ${expanded?`<div class="matter-roster-summary">${shared?'<small class="matter-common-reason">暂无匹配的能力信息。</small>':''}${canFold?`<button type="button" data-model-show-all aria-expanded="${showAll}">${showAll?'收起暂不能接单者':partial?`查看暂不能接单的 ${candidates.length-visible.length} 人`:`查看全部 ${candidates.length} 人`}</button>`:''}</div><div class="model-manual-options">${list.map(a=>`<button type="button" data-model-candidate="${a.name}" aria-pressed="${selected===a.name}"><span class="model-candidate-avatar" aria-hidden="true">${a.name.slice(0,1)}</span><span><strong>${a.name}</strong><small>${a.mine?'我的':'外部'} · ${a.status}</small>${hasMatches && a.reason?a.skills.map(label=>`<small>${label}</small>`).join(''):''}${commonReason?'':reason(a)}${ready && !noneEligible?`<small>${quote(a)}</small>`:''}</span><span aria-hidden="true">${selected===a.name?'✓':''}</span></button>`).join('')}</div>${partial?`<button type="button" class="matter-more-candidates" data-model-more aria-live="polite">${pageError?'加载失败，重试':'加载更多候选'}</button>`:''}`:''}
       <div class="matter-primary-actions"><button type="button" class="matter-primary-action" data-model-confirm ${stage==='LOADING' || !selected || !eligible(selectedAgent)?'disabled':''}>${noPrice || selected===unavailable?'暂不能确认承办':selected?`确认由${selected}承办`:'请选择承办人'}</button></div>`:''}
       <p class="draft-hint">离线演示：人物、能力和报价均为合成示例，不执行、不预占、不扣费。</p><details><summary>切换演示状态</summary><div class="model-state-options">${removed?'<button type="button" data-model-return>恢复原名单</button>':manual?'<button type="button" data-model-remove>手选人退出</button>':''}${Object.entries(labels).map(([key,label])=>`<button type="button" data-recommendation-stage="${key}" aria-pressed="${key===stage}">${label}</button>`).join('')}</div></details>`;
   };
