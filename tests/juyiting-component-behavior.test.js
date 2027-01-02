@@ -4795,7 +4795,7 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
         }
       } })
       for (const field of ['loadTaskDetail', 'loadTaskRecommendations', 'recommendedAgents', 'recommendationState',
-        'markAssigneeNotReady', 'assigneeCandidates', 'candidatesTaskId', 'candidatesNextAfterAgentId', 'candidatesLoading', 'candidatesError',
+        'markAssigneeNotReady', 'reconcileAssignees', 'assigneeCandidates', 'candidatesTaskId', 'candidatesNextAfterAgentId', 'candidatesLoading', 'candidatesError',
         'loadAssigneeCandidates', 'canAssign', 'budget', 'requestBudgets', 'clearBudget', 'rejectBudgetQuote']) base[field] = data[field]
       return base
     }
@@ -5039,6 +5039,61 @@ describe('O04 actual-mounted JuyiHall panel identity', () => {
     it(`drops the old quote on a newer scope read despite cancellation and detail lag (${layout})`, () => newerScope('cancel'))
     it(`reprices a newer scope once before an unchanged save (${layout})`, () => newerScope('save'))
     it(`recovers an unchanged scope receipt without repricing twice (${layout})`, () => newerScope('lost'))
+
+    it(`reconciles the single assignee with team pages without replacing a manual choice or reissuing prices (${layout})`, async () => {
+      const wire = JSON.parse(readFileSync(new URL('./fixtures/billing/hall-supply/pair-both.json', import.meta.url), 'utf8'))
+      const [a, b] = wire.candidates.data.items
+      let page = { items: [a], nextAfterAgentId: a.agentId }
+      const teamApi = {
+        get: async () => page,
+        execute: async req => {
+          expect(req.method).to.equal('GET')
+          return { schema: 'team-2', taskId: wire.task.id, taskVersion: '1', requirementRevision: '2', serverTimeMs: String(Date.now()),
+            activePlan: false, maxMembers: 2, templates: [{ template: 'notice:1', slots: ['base','change'], sourceSlots: ['base','change'], goals: ['basis','notice'] }], files: [] }
+        }
+      }
+      const { task, wrapper, data, counts } = await pendingHall(layout, wire, false, null, null, null, teamApi)
+      try {
+        await flushPromises(); await wrapper.vm.$.setupState.openPendingTaskDetail(task); await flushPromises()
+        const snapshot = { taskId: task.id, taskVersion: task.taskVersion, items: [b], more: false }
+        data.reconcileAssignees({ ...snapshot, taskVersion: '0' }); await Vue.nextTick()
+        expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(false)
+        data.reconcileAssignees(snapshot); await Vue.nextTick()
+        expect(wrapper.get('.matter-assignee-row').text()).to.include(a.displayName)
+        expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(true)
+        data.reconcileAssignees({ ...snapshot, items: [a, b] }); await Vue.nextTick()
+        await wrapper.get('.matter-agent-toggle').trigger('click')
+        await wrapper.findAll('.matter-candidate-card').find(c => c.text().includes(b.displayName)).trigger('click')
+        const dialog = wrapper.get('section.team dialog').element
+        dialog.showModal = () => { dialog.open = true }
+        dialog.close = () => { dialog.open = false; dialog.dispatchEvent(new window.Event('close')) }
+        const check = blocked => {
+          expect(wrapper.get('.matter-assignee-row').text()).to.include(b.displayName)
+          expect(wrapper.get('.matter-primary-action').element.disabled).to.equal(blocked)
+          expect(wrapper.get('.matter-quote').text()).to.include(blocked ? '请重新推荐或更换承办人' : '本次固定报价 7文')
+          expect(wrapper.find('.matter-quote button').exists()).to.equal(!blocked)
+          expect(data.assigneeCandidates.value[1].availability).to.equal(blocked ? 'unavailable' : 'online')
+        }
+        const refresh = async next => {
+          page = next
+          await wrapper.get('section.team header button:last-child').trigger('click'); await flushPromises()
+        }
+        await wrapper.get('section.team > button').trigger('click'); await flushPromises(); check(false)
+        await refresh({ items: [a], nextAfterAgentId: null }); check(true)
+        await refresh(null); check(true)
+        await refresh({ items: [a], nextAfterAgentId: a.agentId }); check(true)
+        await refresh(wire.candidates.data); check(false)
+        await refresh({ items: [{ ...b, availability: 'unavailable' }], nextAfterAgentId: b.agentId }); check(true)
+        await wrapper.get('section.team header button:first-child').trigger('click'); await flushPromises(); check(true)
+        await wrapper.get('.matter-agent-toggle').trigger('click')
+        const cards = wrapper.findAll('.matter-candidate-card')
+        expect(cards.find(c => c.text().includes(b.displayName)).text()).not.to.include('本次固定报价')
+        expect(cards.find(c => c.text().includes(a.displayName)).text()).to.include('本次固定报价 7文')
+        expect(counts()).to.deep.equal([1, 1, 1])
+        await wrapper.get('.matter-recommend-again').trigger('click'); await flushPromises(); check(false)
+        expect(counts()).to.deep.equal([2, 2, 1])
+      } finally { wrapper.unmount(); data.dispose() }
+    })
 
     it(`returns from an ineligible pair to the same manual single quote without signing or repricing (${layout})`, async () => {
       const wire = JSON.parse(readFileSync(new URL('./fixtures/billing/hall-supply/pair-both.json', import.meta.url), 'utf8'))

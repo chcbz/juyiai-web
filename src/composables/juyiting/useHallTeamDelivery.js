@@ -19,7 +19,7 @@ const enc = encodeURIComponent
 
 // Only the authenticated identity, its epoch and the visible matter own this lifetime.
 // The event cursor is NOT the team's eventVersion. Events invalidate, never mutate, the view.
-export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, storage, stream = useTaskEventStream, changed = () => {} } = {}) {
+export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, storage, stream = useTaskEventStream, changed = () => {}, candidatesRead } = {}) {
   const options = shallowRef(null), snapshot = shallowRef(null), mandate = shallowRef(null)
   const knownMandateId = ref('')
   const candidates = ref([]), more = ref(true), loadingPeople = ref(false), peopleError = ref('')
@@ -196,6 +196,7 @@ export function useHallTeamDelivery (props, { api = agentApi, chat = chatApi, st
       if (!page) invalid()
       candidates.value = [...new Map([...candidates.value, ...page.items].map(p => [p.agentId, p])).values()]
       after = page.nextAfterAgentId; more.value = Boolean(after)
+      candidatesRead?.({ taskId, taskVersion: options.value?.taskVersion, items: candidates.value, more: more.value })
     } catch { if (valid()) peopleError.value = '未能读取可接单人选，请重试。' }
     finally { if (valid()) loadingPeople.value = false }
   }

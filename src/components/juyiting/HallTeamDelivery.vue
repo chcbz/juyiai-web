@@ -73,8 +73,11 @@ import HallTeamOrder from './HallTeamOrder.vue'
 import HallTeamProgress from './HallTeamProgress.vue'
 const props = defineProps({ task: { type: Object, required: true }, active: Boolean, identityScope: String, epoch: Number,
   discussion: Boolean, thread: String, disabled: Boolean, assignable: Boolean, singleQuoteAvailable: Boolean })
-const emit = defineEmits(['changed', 'review', 'discuss', 'exclusive', 'view-single-quote'])
-const team = reactive(useHallTeamDelivery(props, { changed: s => emit('changed', s) }))
+const emit = defineEmits(['changed', 'review', 'discuss', 'exclusive', 'view-single-quote', 'candidates-read'])
+const team = reactive(useHallTeamDelivery(props, {
+  changed: s => emit('changed', s),
+  candidatesRead: page => emit('candidates-read', page)
+}))
 const snapshot = computed(() => team.snapshot)
 const waiting = computed(() => !snapshot.value && (team.mandate?.status === 'ACTIVE' ||
   (!team.mandate && (team.options?.activeMandateId || team.knownMandateId))))

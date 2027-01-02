@@ -288,6 +288,8 @@ document.addEventListener('DOMContentLoaded', () => {
       const candidates = commissionEligible().filter(a => t.mine || a.owner !== commissionViewer)
       const chosen = candidates.find(a => a.id === task().assignmentCandidate) || candidates[0]
       if (!chosen || t.only) return note('暂无一位好汉能完整交付。选择分工办理可先查看分工和总价，不会直接签约。', true) + btn('side:1', '查看分工方案')
+      if (t.pausedSingle === chosen.id) return `${note(chosen.name + ' · 暂不能接单，请重新推荐或更换承办人。', true)}
+        ${btn('refresh-single', '重新推荐')}${btn('single', '暂不能确认承办', 'primary', 'disabled')}`
       task().assignmentCandidate = chosen.id
       const mention = t.named < 0 ? '' : note(t.invalid ? `点名的${person(t.named)}目前无法接单。请另选承办，或修改需求。` : `已在分工方案中优先安排${person(t.named)}为主责。单人方案请核对下方人选。`, t.invalid)
       return `${mention}<label class="field">单人承办 · 独立交付全部 ${goals(t).length} 件<select data-single>${candidates.map(a => `<option value="${a.id}" ${a === chosen ? 'selected' : ''}>${esc(a.name)} · ${a.owner === commissionViewer ? '我的' : '对外接单'}</option>`).join('')}</select></label>
@@ -313,7 +315,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const choosing = t.stage === 'choose' && t.issue !== 'previewPending', unavailable = t.issue || t.invalid || t.files.length < 2
     return `<section class="stack panel">${title(goals(t).join('、'))}
       ${t.linked ? note('关联新事项 · 原预占已释放，按新报价独立确认。') : ''}
-      ${choosing ? pick('side', [t.only ? '单人 · 暂不可用' : t.side && t.issue === 'none' && commissionEligible().some(a => a.id === task().assignmentCandidate) ? '查看单人报价' : `单人办理 · ${single(t)} 文`, unavailable ? '分工办理' : `分工办理 · ${price(t)} 文`], t.only && !t.side ? -1 : t.side) : ''}
+      ${choosing ? pick('side', [t.pausedSingle ? '单人办理' : t.only ? '单人 · 暂不可用' : t.side && t.issue === 'none' && commissionEligible().some(a => a.id === task().assignmentCandidate) ? '查看单人报价' : `单人办理 · ${single(t)} 文`, unavailable ? '分工办理' : `分工办理 · ${price(t)} 文`], t.only && !t.side ? -1 : t.side) : ''}
       ${offer(t)}</section>
       <section class="stack panel"><div class="row spread"><strong>原需求</strong>${choosing ? btn('edit', '修改需求', 'link') : ''}</div><p>${esc(task().description)}</p>
       <div class="row">${task().files.map((id, i) => btn('source:' + i, esc(asset(id)?.name || '失效资料'))).join('')}${choosing ? btn('files', '选择资料', 'link') : ''}</div>
@@ -543,7 +545,12 @@ document.addEventListener('DOMContentLoaded', () => {
       case 'preview': return preview(t)
       case 'preview-none': return preview(t, true)
       case 'none': t.issue = 'none'; t.notice = ''; break
+      case 'refresh-single': delete t.pausedSingle; break
       case 'refresh-people':
+        if (params.get('team') === 'withdraw' && task().assignmentCandidate) {
+          t.pausedSingle = task().assignmentCandidate
+          t.notice = '单人承办人暂不能接单。没有替你换人。'; break
+        }
         t.notice = '已刷新人选，原选择已保留。尚未重新预览。'; break
       case 'unpriced': case 'limit': case 'funds': case 'budget': t.issue = key; break
       case 'stale': t.unavailable = t.ids[1]; t.issue = key; break

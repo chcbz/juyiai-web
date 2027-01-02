@@ -111,8 +111,23 @@ export const useHallData = ({
   const markAssigneeNotReady = ({ taskId, taskVersion, agentId }) => {
     if (selectedTask.value?.id === taskId && selectedTask.value.taskVersion === taskVersion) refusedAgents.value.add(agentId)
   }
-  const withReadiness = agent => refusedAgents.value.has(agent.agentId)
-    ? { ...agent, availability: 'unavailable', assignmentRefused: true } : agent
+  // The team picker reads the same task candidates. A newer page can veto a stale
+  // choice, never grant readiness or replace a ranking with a partial list.
+  const changedSupply = ref(new Set())
+  const reconcileAssignees = ({ taskId, taskVersion, items, more }) => {
+    if (selectedTask.value?.id !== taskId || selectedTask.value.taskVersion !== taskVersion) return
+    const states = new Map(items.map(agent => [agent.agentId, agent.availability]))
+    for (const id of new Set([...candidateIds.value, ...recommendedIds.value])) {
+      if (more && !states.has(id)) continue
+      if (!states.has(id) || states.get(id) === 'unavailable') changedSupply.value.add(id)
+      else changedSupply.value.delete(id)
+    }
+  }
+  const withReadiness = agent => {
+    if (refusedAgents.value.has(agent.agentId)) return { ...agent, availability: 'unavailable', assignmentRefused: true }
+    if (agent.availability !== 'unavailable' && changedSupply.value.has(agent.agentId)) return { ...agent, availability: 'unavailable', supplyChanged: true }
+    return agent
+  }
   const recommendedAgents = computed(() => ['READY', 'NO_MATCH', 'DEGRADED'].includes(recommendationState.value.state)
     ? recommendationState.value.result.recommendations.map(item => withReadiness({
       ...candidateSummary(item), recommendationReason: item.reason, recommendationEvidence: item.evidence,
@@ -120,7 +135,7 @@ export const useHallData = ({
     })) : [])
 
   const pickerRows = ref([])
-  const assigneeCandidates = computed(() => refusedAgents.value.size ? pickerRows.value.map(withReadiness) : pickerRows.value)
+  const assigneeCandidates = computed(() => refusedAgents.value.size || changedSupply.value.size ? pickerRows.value.map(withReadiness) : pickerRows.value)
   const candidatesLoading = ref(false)
   const candidatesError = ref('')
   const candidatesNextAfterAgentId = ref(null)
@@ -156,7 +171,7 @@ export const useHallData = ({
     recommendationRequest = null
   }
   const stopRecommendationTask = watch(() => recommendationTaskKey(selectedTask.value), () => {
-    refusedAgents.value.clear()
+    refusedAgents.value.clear(); changedSupply.value.clear()
     invalidateRecommendation()
   }, { flush: 'sync' })
   const stopFilters = watch([taskStatusFilter, taskAgentFilter, taskKeyword], () => {
@@ -337,7 +352,7 @@ export const useHallData = ({
         // A complete, reauthorized result supersedes older picker pages, even when nobody remains.
         if (selectedTask.value.funding?.mode !== 'FUNDED_SINGLE_AGENT') {
           resetCandidates()
-          refusedAgents.value.clear()
+          refusedAgents.value.clear(); changedSupply.value.clear()
           pickerRows.value = result.recommendations.map(candidateSummary)
           candidatesTaskId.value = task.id
         }
@@ -668,6 +683,7 @@ export const useHallData = ({
     candidatesNextAfterAgentId,
     loadAssigneeCandidates,
     markAssigneeNotReady,
+    reconcileAssignees,
     catalogError,
     catalogLoading,
     filteredAgents,
