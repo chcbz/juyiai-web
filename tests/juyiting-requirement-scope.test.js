@@ -27,6 +27,95 @@ describe('published delivery scope form and actual edit consumer', () => {
     window.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
   })
   afterEach(() => { wrapper?.unmount(); wrapper = null; document.body.innerHTML = '' })
+  const optionalScope = () => {
+    const view = initial()
+    Object.assign(view.scopeOptions[0].fields, {
+      'deliverables.copies': { type: 'INTEGER', unit: 'unit/copies', required: false, min: '1', max: '3' },
+      'parameters.note': { type: 'TEXT', unit: 'unit/text', required: false, maxLength: 100 },
+      'parameters.flag': { type: 'BOOLEAN', unit: 'unit/boolean', required: false }
+    })
+    return view
+  }
+  it('folds untouched optional fields without changing the confirmed payload or consent', async () => {
+    const view = optionalScope(), before = draft()
+    let model = fresh(before)
+    wrapper = mount(ScopeFields, { props: { modelValue: model, options: view.scopeOptions,
+      'onUpdate:modelValue': value => { model = value; wrapper.setProps({ modelValue: value }) } } })
+    const more = wrapper.get('.scope-more')
+    expect(more.attributes('aria-expanded')).to.equal('false')
+    expect(wrapper.findAll('fieldset label')).to.have.length(1)
+    expect(wrapper.get('fieldset label').text()).to.include('words')
+    await more.trigger('click')
+    expect(more.attributes('aria-expanded')).to.equal('true')
+    expect(wrapper.findAll('fieldset label')).to.have.length(4)
+    expect(wrapper.findAll('fieldset label')[0].text()).to.include('words')
+    await more.trigger('click')
+    expect(wrapper.emitted('update:modelValue')).to.equal(undefined)
+    expect(model).to.deep.equal(before)
+    expect(scopeHelpers.buildScopeConfirmation(model, view.scopeOptions, view.attachments)).to.deep.equal(payload())
+  })
+  it('keeps edited optional values visible on collapse, including false and explicit empty text', async () => {
+    const view = optionalScope()
+    let model = draft()
+    Object.assign(model.items[0].values, { 'parameters.note': '', 'parameters.flag': 'false' })
+    wrapper = mount(ScopeFields, { props: { modelValue: model, options: view.scopeOptions,
+      'onUpdate:modelValue': value => { model = value; wrapper.setProps({ modelValue: value }) } } })
+    expect(wrapper.get('fieldset textarea').element.value).to.equal('')
+    expect(wrapper.get('fieldset select').element.value).to.equal('false')
+    await wrapper.get('.scope-more').trigger('click')
+    await wrapper.get('fieldset textarea').setValue('保留标题')
+    expect(model.confirmed).to.equal(false)
+    await wrapper.get('.scope-more').trigger('click')
+    expect(wrapper.get('fieldset textarea').element.value).to.equal('保留标题')
+    expect(wrapper.text()).not.to.include('copies')
+    await wrapper.get('.requirement-scope > .scope-check input').setValue(true)
+    const item = scopeHelpers.buildScopeConfirmation(model, view.scopeOptions, view.attachments).workItems[0]
+    expect(item.parameters.note.value).to.equal('保留标题'); expect(item.parameters.flag.value).to.equal('false')
+    expect(item.deliverables).not.to.have.property('copies')
+  })
+  it('isolates optional controls by work item and resets them on a change of capability', async () => {
+    const view = optionalScope()
+    let model = draft()
+    model.items.push({ ...fresh(model.items[0]), itemId: 'second' })
+    wrapper = mount(ScopeFields, { props: { modelValue: model, options: view.scopeOptions,
+      'onUpdate:modelValue': value => { model = value; wrapper.setProps({ modelValue: value }) } } })
+    const [first, second] = wrapper.findAll('fieldset')
+    await first.get('.scope-more').trigger('click')
+    expect(first.text()).to.include('copies'); expect(second.text()).not.to.include('copies')
+    await first.get('.scope-only button').trigger('click'); await first.get('.scope-only button').trigger('click')
+    expect(first.get('.scope-more').attributes('aria-expanded')).to.equal('false')
+    await wrapper.setProps({ issue: { itemId: 'second', path: 'deliverables.copies', message: '请核对份数' } })
+    expect(second.get('[role=alert]').text()).to.equal('请核对份数')
+    expect(first.text()).not.to.include('copies')
+  })
+  it('focuses a folded optional value that needs correction before saving the original edit', async () => {
+    const writes = [], view = optionalScope()
+    const api = { get: async () => view, put: async (_, body) => {
+      writes.push(fresh(body)); return { ...wire.save.response.data, confirmedScope: fresh(body.scopeConfirmation) }
+    } }
+    const Editor = compile('HallRequirementEditor', { ...scopeHelpers, agentApi: api, useHallRequirementEdit, requirementPickerMaterials,
+      HallMaterialPicker: { render: () => null }, HallRequirementScopeFields: ScopeFields })
+    wrapper = mount(Editor, { props: { task: { id: '1' }, enabled: true }, attachTo: document.body })
+    await wrapper.vm.open('scope'); await flushPromises()
+    const root = document.querySelector('dialog')
+    const click = async selector => { root.querySelector(selector).click(); await Vue.nextTick() }
+    const fill = async (input, value) => { input.value = value; input.dispatchEvent(new window.Event('input')); await Vue.nextTick() }
+    await click('.scope-only button'); await click('.scope-more')
+    const [words, copies] = root.querySelectorAll('fieldset input[inputmode=numeric]')
+    await fill(words, '800'); await fill(copies, '4'); await click('.scope-more')
+    expect(root.querySelector('fieldset textarea')).to.equal(null)
+    const consent = '.requirement-scope > .scope-check input'
+    await click(consent); await click('.requirement-edit-save'); await flushPromises()
+    expect(writes).to.be.empty; expect(document.activeElement).to.equal(copies)
+    expect(copies.getAttribute('aria-invalid')).to.equal('true')
+    await fill(copies, '2'); expect(root.querySelector(consent).checked).to.equal(false)
+    await click(consent); await click('.requirement-edit-save'); await flushPromises()
+    expect(writes).to.have.length(1)
+    const [item] = writes[0].scopeConfirmation.workItems
+    expect(item.parameters).to.deep.equal({}); expect(item.deliverables.copies.value).to.equal('2')
+    expect(item.deliverables.words.value).to.equal('800')
+    expect(wrapper.emitted('saved')).to.have.length(1)
+  })
   it('renders declaration-driven controls, requires explicit consent, and saves through the original editor', async () => {
     const calls = [], reads = []
     const api = { get: async (_url, params) => { reads.push(params); return initial() }, put: async (url, body, options) => {

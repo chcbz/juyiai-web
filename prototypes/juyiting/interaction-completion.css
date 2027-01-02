@@ -845,6 +845,7 @@ body[data-current-page=workspace] .treasure-intro p { margin:6px 0 0; color:#596
 .matter-scope-fields .scope-only button[aria-pressed=true]::before{content:'✓';font:600 14px/1 sans-serif;background:var(--hall-brand,#923f30);color:white;border-color:transparent}
 .matter-scope-fields .scope-only button:focus-visible{outline:2px solid var(--hall-brand,#923f30);outline-offset:2px}
 .matter-scope-fields [hidden]{display:none!important}
+.matter-scope-fields .scope-more{min-height:44px;padding:7px 10px;background:transparent;color:var(--hall-brand,#923f30);font:inherit;border:1px solid var(--hall-border,#e3e5dc);border-radius:7px;cursor:pointer}
 .matter-scope-fields :is(input:not([type=checkbox]),select,textarea){width:100%;max-width:100%;min-width:0;min-height:44px;box-sizing:border-box;font:inherit;font-weight:400;padding:10px;border:1px solid #d8dbd1;border-radius:8px;background:#fff;color:inherit;scroll-margin-block:76px}
 .matter-scope-fields fieldset{min-width:0;margin:0;padding:0;border:0}
 .matter-scope-fields label.scope-tick{display:flex;align-items:center;min-height:44px;gap:10px;margin:0;cursor:pointer;font-weight:400}

@@ -22,31 +22,35 @@
           </select>
         </label>
         <template v-if="selected(item)">
-          <label v-for="[path, definition] in fields(item)" :key="path">
-            {{ path.startsWith('deliverables.') ? '交付' : '要求' }} · {{ path.slice(path.indexOf('.') + 1) }}{{ definition.required ? '（必填）' : '（可选）' }} · {{ definition.unit }}
-            <select v-if="definition.type === 'ENUM' || definition.type === 'BOOLEAN'" :aria-invalid="fieldError(item, path) ? true : undefined" :value="item.values[path] || ''" @change="changeValue(index, path, $event.target.value)">
-              <option value="">请选择</option>
-              <template v-if="definition.type === 'BOOLEAN'"><option value="true">是</option><option value="false">否</option></template>
-              <template v-else><option v-for="value in definition.values" :key="value" :value="value">{{ value }}</option></template>
-            </select>
-            <textarea
-              v-else-if="definition.type === 'TEXT'"
-              :value="item.values[path] || ''"
-              :aria-invalid="fieldError(item, path) ? true : undefined"
-              rows="2"
-              @input="changeValue(index, path, $event.target.value)"
-            ></textarea>
-            <input
-              v-else
-              :value="item.values[path] || ''"
-              :aria-invalid="fieldError(item, path) ? true : undefined"
-              :inputmode="definition.type === 'INTEGER' ? 'numeric' : 'decimal'"
-              @input="changeValue(index, path, $event.target.value)"
-            />
-            <span v-if="fieldError(item, path)" role="alert">{{ issue.message }}</span>
-            <small v-else-if="definition.min != null">允许范围：{{ definition.min }} — {{ definition.max }}</small>
-            <small v-if="definition.maxLength != null">最多 {{ definition.maxLength }} 字符</small>
-          </label>
+          <template v-for="group in fieldGroups(item)" :key="group.kind">
+            <button v-if="group.more" type="button" class="scope-more" :aria-expanded="expanded.has(item.itemId)"
+              @click="toggleOptional(item.itemId)">{{ expanded.has(item.itemId) ? '收起未填项' : '更多要求（选填）' }}</button>
+            <label v-for="[path, definition] in group.fields" :key="path">
+              {{ path.startsWith('deliverables.') ? '交付' : '要求' }} · {{ path.slice(path.indexOf('.') + 1) }}{{ definition.required ? '（必填）' : '（可选）' }} · {{ definition.unit }}
+              <select v-if="definition.type === 'ENUM' || definition.type === 'BOOLEAN'" :aria-invalid="fieldError(item, path) ? true : undefined" :value="item.values[path] || ''" @change="changeValue(index, path, $event.target.value)">
+                <option value="">请选择</option>
+                <template v-if="definition.type === 'BOOLEAN'"><option value="true">是</option><option value="false">否</option></template>
+                <template v-else><option v-for="value in definition.values" :key="value" :value="value">{{ value }}</option></template>
+              </select>
+              <textarea
+                v-else-if="definition.type === 'TEXT'"
+                :value="item.values[path] || ''"
+                :aria-invalid="fieldError(item, path) ? true : undefined"
+                rows="2"
+                @input="changeValue(index, path, $event.target.value)"
+              ></textarea>
+              <input
+                v-else
+                :value="item.values[path] || ''"
+                :aria-invalid="fieldError(item, path) ? true : undefined"
+                :inputmode="definition.type === 'INTEGER' ? 'numeric' : 'decimal'"
+                @input="changeValue(index, path, $event.target.value)"
+              />
+              <span v-if="fieldError(item, path)" role="alert">{{ issue.message }}</span>
+              <small v-else-if="definition.min != null">允许范围：{{ definition.min }} — {{ definition.max }}</small>
+              <small v-if="definition.maxLength != null">最多 {{ definition.maxLength }} 字符</small>
+            </label>
+          </template>
           <div v-if="attachments.length" class="scope-choices"><span>使用哪些资料？</span>
             <label v-for="file in attachments" :key="`${file.fileId}@${file.version}`" class="scope-check">
               <input type="checkbox" :checked="item.inputRefs.includes(`${file.fileId}@${file.version}`)" @change="toggle(index, 'inputRefs', `${file.fileId}@${file.version}`, $event.target.checked)" />
@@ -82,7 +86,7 @@
   </section>
 </template>
 <script setup>
-import { computed } from 'vue'
+import { computed, reactive } from 'vue'
 import { scopeOptionKey } from '@/composables/juyiting/requirementScope.js'
 const props = defineProps({ issue: { type: Object, default: null }, modelValue: { type: Object, required: true }, options: { type: Array, default: null }, attachments: { type: Array, default: () => [] }, disabled: Boolean })
 const emit = defineEmits(['update:modelValue'])
@@ -91,14 +95,38 @@ const blank = () => ({ itemId: crypto.randomUUID(), optionKey: '', values: {}, i
 const items = computed(() => props.modelValue.items.length ? props.modelValue.items : [blank()])
 const selected = item => props.options?.find(option => scopeOptionKey(option) === item.optionKey)
 const fieldError = (item, path) => props.issue?.itemId === item.itemId && props.issue?.path === path
-const fields = item => Object.entries(selected(item)?.fields || {}).sort(([a], [b]) => a.localeCompare(b))
+// Disclosure is local to one work item, not part of the confirmed scope or its identity.
+const expanded = reactive(new Set())
+const toggleOptional = id => expanded.has(id) ? expanded.delete(id) : expanded.add(id)
+const fieldGroups = item => {
+  const required = [], optional = []
+  let more = false
+  for (const entry of Object.entries(selected(item).fields || {}).sort(([a], [b]) => a.localeCompare(b))) {
+    const [path, field] = entry
+    if (field.required !== false) required.push(entry)
+    else {
+      // An explicit empty TEXT value is distinct from an omitted field. Never hide either an edit or its error.
+      const present = Object.hasOwn(item.values, path) || fieldError(item, path)
+      if (!present) more = true
+      if (present || expanded.has(item.itemId)) optional.push(entry)
+    }
+  }
+  return [{ kind: 'required', fields: required }, { kind: 'optional', fields: optional, more }]
+}
 const patch = value => emit('update:modelValue', { ...props.modelValue, ...value, confirmed: false })
 const changeItem = (index, value) => patch({ items: items.value.map((item, i) => i === index ? { ...item, ...value } : item) })
-const choose = (index, optionKey) => changeItem(index, { optionKey, values: {} })
+const choose = (index, optionKey) => {
+  expanded.delete(items.value[index].itemId)
+  changeItem(index, { optionKey, values: {} })
+}
 const changeValue = (index, path, value) => changeItem(index, { values: { ...props.modelValue.items[index].values, [path]: value } })
 const toggle = (index, field, value, checked) => changeItem(index, { [field]: checked ? [...props.modelValue.items[index][field], value] : props.modelValue.items[index][field].filter(v => v !== value) })
 const add = () => patch({ items: [...props.modelValue.items, blank()] })
-const remove = index => { const id = props.modelValue.items[index].itemId; patch({ items: props.modelValue.items.filter((_, i) => i !== index).map(item => ({ ...item, dependsOn: item.dependsOn.filter(ref => ref !== id) })) }) }
+const remove = index => {
+  const id = props.modelValue.items[index].itemId
+  expanded.delete(id)
+  patch({ items: props.modelValue.items.filter((_, i) => i !== index).map(item => ({ ...item, dependsOn: item.dependsOn.filter(ref => ref !== id) })) })
+}
 </script>
 <style scoped>
 .requirement-scope { min-width: 0; overflow-wrap: anywhere; }

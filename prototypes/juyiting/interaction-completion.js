@@ -805,6 +805,9 @@ function matterScopeEditor(task,direct){
   ${choice}
   <div data-scope-extra hidden>
    <label data-scope-volume hidden>交付字数<input data-scope-quantity inputmode="numeric" value="${esc(prior?.quantity||'')}" placeholder="填写字数"><small>允许范围：1 — 10000</small></label>
+   <button type="button" class="scope-more" data-scope-more aria-expanded="false">更多要求（选填）</button>
+   <label data-scope-optional hidden>语气（可选）<select data-scope-pref="tone"><option value="">请选择</option><option>简洁</option><option>正式</option></select></label>
+   <label data-scope-optional hidden>格式（可选）<select data-scope-pref="layout"><option value="">请选择</option><option>分段</option><option>列表</option></select></label>
    ${files?`<fieldset><legend>使用哪些资料？</legend>${files}</fieldset>`:''}
    <label>验收要求<textarea data-scope-acceptance maxlength="20000" rows="2" placeholder="怎样算完成？">${esc(acceptance)}</textarea></label>
    <label class="scope-tick scope-consent"><input type="checkbox" data-scope-consent><span>我已核对，按此范围估价</span></label>
@@ -835,8 +838,21 @@ function openMatterRequirementEditor(field){
  d.classList.add('matter-requirement-dialog');
  d.requirementEdit={task,field,direct,original:task[field]};
  const select=$('[data-scope-capability]',d),consent=$('[data-scope-consent]',d),save=$('[data-action=complete-save-requirement]',d);
+ const more=$('[data-scope-more]',d),optional=$$('[data-scope-pref]',d);
+ const showOptional=expanded=>{
+  more.hidden=select.value!=='summary'||optional.every(input=>input.value);
+  more.setAttribute('aria-expanded',String(expanded));
+  more.textContent=expanded?'收起未填项':'更多要求（选填）';
+  for(const input of optional)input.closest('label').hidden=select.value!=='summary'||(!expanded&&!input.value);
+ };
+ if(more){
+  for(const input of optional)input.value=task.confirmedScope?.preferences?.[input.dataset.scopePref]||'';
+  more.addEventListener('click',()=>showOptional(more.getAttribute('aria-expanded')!=='true'));
+ }
  const sync=event=>{
   if(select){
+   if(event?.target===select)for(const input of optional)input.value='';
+   showOptional(event?.target!==select&&more.getAttribute('aria-expanded')==='true');
    if(event?.target!==consent)consent.checked=false;
    $('[data-scope-extra]',d).hidden=!select.value;
    $('[data-scope-volume]',d).hidden=!select.selectedOptions?.[0]?.hasAttribute('data-quantity');
@@ -875,7 +891,8 @@ function saveMatterRequirementEditor(t){
   }
   if(!criteria.value.trim())return fail('请填写验收要求。',criteria);
   const files=$$('[data-scope-file]:checked',d).map(file=>file.value);
-  edit.task.confirmedScope={capability,quantity,files,acceptance:criteria.value.trim(),offline:true};
+  const preferences=Object.fromEntries($$('[data-scope-pref]',d).filter(input=>capability==='summary'&&input.value).map(input=>[input.dataset.scopePref,input.value]));
+  edit.task.confirmedScope={capability,quantity,files,...(Object.keys(preferences).length?{preferences}:{}),acceptance:criteria.value.trim(),offline:true};
  }else if(value!==edit.original)edit.task.confirmedScope=null;
  edit.task[edit.field]=value;
  if(!persist()){edit.task[edit.field]=edit.original;edit.task.confirmedScope=beforeScope;return fail('浏览器会话保存失败，请重试；本次修改未保存。');}
